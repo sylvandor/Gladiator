@@ -1,0 +1,51 @@
+{
+  "source": "Avalon Hill Gladiator (1981) tables card net-attack DRM charts 17.34, 17.45, 17.55",
+  "toss": [
+    { "drm": "+?", "condition": "Positional Advantage Modifier (see 8.2 diagram)" },
+    { "drm": -2, "condition": "Per CF loss to Retiarius' arms" },
+    { "drm": 1, "condition": "Per CF loss to target's legs" },
+    { "drm": 2, "condition": "Target is adjacent to Retiarius" },
+    { "drm": 1, "condition": "Target is two hexes away from Retiarius" },
+    { "drm": -6, "condition": "Target is in written PN position" },
+    { "drm": 4, "condition": "Target is kneeling" },
+    { "drm": 1, "condition": "Per hex target moved backwards this phase (including sidestep)" },
+    { "drm": 2, "condition": "Target did not leave hex he started phase in" },
+    { "drm": 1, "condition": "Target is heavy gladiator" },
+    { "drm": -1, "condition": "Target is light gladiator" },
+    { "drm": "+?", "condition": "Retiarius' Net Defense minus target's Net Defense rating" }
+  ],
+  "tossKey": "H = Ensnare (17.35); P, P* = Check for Stumble (14.1)",
+  "swing": [
+    { "drm": "+?", "condition": "Positional Advantage Modifier (8.2)" },
+    { "drm": -2, "condition": "Per CF loss to Retiarius' arms" },
+    { "drm": 2, "condition": "Per CF loss to target's legs" },
+    { "drm": -2, "condition": "Target is adjacent to Retiarius" },
+    { "drm": -6, "condition": "Target is in written PN position" },
+    { "drm": 3, "condition": "Per hex target moved backwards" },
+    { "drm": 2, "condition": "Per hex target sidestepped" },
+    { "drm": 2, "condition": "Per hexside target changed in hex of attack" },
+    { "drm": 1, "condition": "Per hex moved forwards" },
+    { "drm": 1, "condition": "Target is heavy gladiator" },
+    { "drm": -1, "condition": "Target is light gladiator" },
+    { "drm": "+?", "condition": "Retiarius' Net Defense minus target's Net Defense rating" }
+  ],
+  "swingKey": "H = Stumble (14.3); P, P* = Check for Stumble (14.1)",
+  "lay": [
+    { "drm": "+?", "condition": "Positional Advantage Modifier (8.2)" },
+    { "drm": -2, "condition": "Per CF loss to Retiarius' arm" },
+    { "drm": 2, "condition": "Per CF loss to target's legs" },
+    { "drm": -6, "condition": "Target is in written PN position" },
+    { "drm": 5, "condition": "Per hex moved directly backward" },
+    { "drm": 4, "condition": "Per hex sidestepped backward" },
+    { "drm": 2, "condition": "Per hex sidestepped forward" },
+    { "drm": 1, "condition": "Per hex moved directly forward" },
+    { "drm": 1, "condition": "Target is heavy gladiator" },
+    { "drm": -1, "condition": "Target is light gladiator" },
+    { "drm": "+?", "condition": "Retiarius' Net Defense minus target's Net Defense rating" }
+  ],
+  "layKey": "H = Stumble (14.3); P, P* = Check for Stumble (14.1)",
+  "netFree": "3 dice - NF <= 6 / > 0",
+  "draggedProne": "3 dice + ST + CF >= 19",
+  "grabbedNet": "die + ST vs Die + ST",
+  "tridentParry": "2 dice + ST >= 12; die >= 5 = useless"
+}

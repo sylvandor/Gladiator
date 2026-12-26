@@ -1,0 +1,37 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Critical Hit Table, rulebook 9.4-9.5 and Tables Back",
+  "procedure": "2 dice + max(0, wounds sustained in that attack - 1); look up the modified roll in the row of the body area hit. This is a result lookup, not a pass/fail threshold.",
+  "columns": ["2-6", "7", "8", "9", "10", "11", "12", "13", "14+"],
+  "table": {
+    "1": ["-", "1", "V", "S", "H", "2x", "2xM", "3xM", "K"],
+    "2": ["-", "-", "1", "1", "ST", "2x", "2xM", "3xM", "K"],
+    "3": ["-", "-", "1", "1", "AG", "2x", "2xM", "3xM", "K"],
+    "4": ["-", "-", "-", "1", "ST", "WD", "SD", "SAM", "2xM"],
+    "5": ["-", "-", "-", "1", "AG", "LMP", "STU", "SAM", "2xM"]
+  },
+  "areaNames": {
+    "1": "Head",
+    "2": "Chest",
+    "3": "Groin",
+    "4": "Arms",
+    "5": "Legs"
+  },
+  "results": {
+    "-": "No additional effect",
+    "1": "Deep Cut; increase total number of wounds by one",
+    "V": "Vision obstructed; reduce CFs by one for duration of match",
+    "S": "Stunned; stun factors = 2 dice minus defender's Constitution (0 or less treated as 1; see 11.2)",
+    "H": "Helmet lost; no further armor protection for area 1. If no helmet treat as 3xM. Helmets cannot be recovered.",
+    "M": "Mortal wound; used with multiple wounds or a SA. Gladiator may continue match but dies at end of match and may not advance in the Campaign Game",
+    "2x": "Double number of wounds sustained in this attack",
+    "3x": "Triple number of wounds sustained in this attack",
+    "K": "Killed instantly",
+    "ST": "Reduce Strength rating by one",
+    "AG": "Reduce Agility rating by one",
+    "LMP": "Loses movement capability in one phase of every turn commencing with the next game turn",
+    "STU": "Stumble",
+    "SA": "Severed artery",
+    "WD": "Weapon dropped",
+    "SD": "Shield dropped"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "source": "Avalon Hill Gladiator (1981) armor tables, Tables Front/Back and rulebook section 3.6",
+  "codeMeaning": "Letter A/B/C = armor class. Letter alone = complete armor. Letter+number = partial armor; the number is the penetration threshold (9.22). '-' = no armor.",
+  "bodyAreas": [
+    { "id": 1, "name": "Head" },
+    { "id": 2, "name": "Chest" },
+    { "id": 3, "name": "Groin" },
+    { "id": 4, "name": "Arms" },
+    { "id": 5, "name": "Legs" }
+  ],
+  "armorDrms": { "A": -8, "B": -6, "C": -3 },
+  "partialArmor": {
+    "rule": "9.22",
+    "dice": 2,
+    "protectsWhen": "roll <= armorNumber",
+    "penetratesWhen": "roll > armorNumber"
+  },
+  "tables": {
+    "light": {
+      "1": { "areas": ["A5", "-", "-", "-", "-"], "shield": "small" },
+      "2": { "areas": ["C6", "-", "-", "-", "-"], "shield": "small" },
+      "3": { "areas": ["-", "-", "C", "-", "-"], "shield": "large" },
+      "4": { "areas": ["-", "-", "-", "-", "-"], "shield": "small" },
+      "5": { "areas": ["-", "-", "-", "-", "-"], "shield": "small" },
+      "6": { "areas": ["A7", "-", "C", "-", "-"], "shield": "small" }
+    },
+    "medium": {
+      "1": { "areas": ["A7", "C", "C", "C8", "C8"], "shield": "large" },
+      "2": { "areas": ["A8", "B7", "-", "B7", "A6"], "shield": "large" },
+      "3": { "areas": ["A", "-", "C", "C8", "A7"], "shield": "large" },
+      "4": { "areas": ["A", "-", "C", "C", "C8"], "shield": "large" },
+      "5": { "areas": ["A", "C6", "-", "C7", "B7"], "shield": "large" },
+      "6": { "areas": ["A", "B8", "-", "B7", "A7"], "shield": "large" }
+    },
+    "heavy": {
+      "1": { "areas": ["A7", "B8", "C", "B7", "B7"], "shield": "large" },
+      "2": { "areas": ["A", "B8", "C", "B7", "B7"], "shield": "large" },
+      "3": { "areas": ["A", "B7", "C", "B7", "A8"], "shield": "large" },
+      "4": { "areas": ["A", "B7", "A5", "B7", "A7"], "shield": "large" },
+      "5": { "areas": ["A", "B7", "C", "B7", "A7"], "shield": "large" },
+      "6": { "areas": ["A", "C7", "C", "B7", "A7"], "shield": "large" }
+    }
+  },
+  "retiarius": {
+    "armorTable": "medium",
+    "startingShield": null,
+    "note": "1981 rules 3.6 and 17.1: Retiarius uses the Medium armor table and never receives a starting shield. A Retiarius opponent is always equipped with a small shield."
+  }
+}

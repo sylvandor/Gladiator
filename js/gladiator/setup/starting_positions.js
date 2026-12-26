@@ -1,5 +1,2 @@
-export const STARTING_POSITIONS = {
-  2: [[0, -2, 2], [0, 2, -2]],
-  3: [[1, -2, 1], [1, 2, -3], [-3, 2, 1]],
-  4: [[2, -4, 2], [2, 0, -2], [-2, 4, -2], [-2, 0, 2]]
-}
+export {STARTING_POSITIONS} from '../../../src/engine/placement.js';
+export {startingPlacement} from '../../../src/engine/placement.js';

@@ -1,0 +1,11 @@
+{
+  "source": "The General, Question Box official errata for Avalon Hill Gladiator (1981)",
+  "items": [
+    { "rule": "6.1", "text": "Delete the last sentence." },
+    { "rule": "6.3", "text": "Add to Stumble definition: This check should be made after movement notation but prior to movement execution and supercedes any marked movement if a fall results." },
+    { "rule": "6.4", "text": "Add to QUICK MOVE definition: \"or used more than once.\"" },
+    { "rule": "7.5", "text": "Add: If both gladiators moved, and end their movement in the same hex, a collision occurs but no modifiers for positional advantage are received by either gladiator. This is not true if one gladiator does not leave his hex and does not change his facing." },
+    { "rule": "7.53", "text": "Add: This check should be made immediately after stun resolution, but the stumble results/attacker benefits do not go into effect until the next phase." },
+    { "rule": "18.3", "text": "Add: Combat factors are not halved for defensive purposes." }
+  ]
+}

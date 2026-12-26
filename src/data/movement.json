@@ -1,0 +1,43 @@
+{
+  "source": "Avalon Hill Gladiator (1981) rules 3.4, 6.x, tables card special-actions matrix, Attack Sequence Chart 8.42",
+  "allowancePhasesPerTurn": {
+    "light": 6,
+    "medium": 5,
+    "heavy": 4,
+    "retiarius": 4
+  },
+  "phasesPerTurn": 8,
+  "standardActions": {
+    "F": { "name": "Forward", "specialAllowed": "All" },
+    "B": { "name": "Backward", "specialAllowed": "No (K#)" },
+    "SFL": { "name": "Sidestep Forward Left", "specialAllowed": "All" },
+    "SFR": { "name": "Sidestep Forward Right", "specialAllowed": "All" },
+    "SBL": { "name": "Sidestep Backward Left", "specialAllowed": "No (K#)" },
+    "SBR": { "name": "Sidestep Backward Right", "specialAllowed": "No (K#)" },
+    "C": { "name": "Charge", "specialAllowed": "None" },
+    "X": { "name": "Pause", "specialAllowed": "No (Q)" },
+    "S": { "name": "Stumble", "specialAllowed": "Only one (L) or (R)" },
+    "R": { "name": "Recover", "specialAllowed": "Only (L) or (R)" },
+    "KN": { "name": "Kneeling", "specialAllowed": "No (Q) or (K#)" },
+    "RO": { "name": "Roll (Right or Left: R or L)", "specialAllowed": "Only (Q)" }
+  },
+  "specialActions": {
+    "(Q)": "Quick Move",
+    "(L)": "Left Turn",
+    "(R)": "Right Turn",
+    "(K#)": "Kick item",
+    "(TN)": "Toss Net (6 CF)",
+    "(SN)": "Swing Net (4 CF)",
+    "(LN)": "Lay Net (2 CF)",
+    "(RN)": "Repel Net"
+  },
+  "attackSequenceChart": {
+    "note": "columns = number of attacks 1..5; listed sub-phases are those in which an attack occurs",
+    "1": [1],
+    "2": [2, 4],
+    "3": [1, 3, 5],
+    "4": [1, 2, 3, 4],
+    "5": [1, 2, 3, 4, 5]
+  },
+  "combatFactor": "CF + Positional Advantage (8.2) - Stun (11.2) = CF"
+}
