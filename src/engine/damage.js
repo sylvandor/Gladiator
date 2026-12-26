@@ -56,12 +56,41 @@ export const shieldBoxes = (size) => {
   return [...display.numberedRightToLeft, ...display.statusRightToLeft];
 };
 
+const clampShieldChecked = (size, checked) => {
+  const display = shieldDisplay(size);
+  const displayMax = display.numberedRightToLeft.length + display.statusRightToLeft.length;
+  return Math.max(0, Math.min(displayMax, checked ?? 0));
+};
+
+const throwAwayRuinedShield = (state, defender, rng) => {
+  if (!defender.shield) {
+    return;
+  }
+  defender.shield.ruined = true;
+  if (defender.shield.present) {
+    dropHeldItem(state, defender, 'shield', rng, '10.3 / 12.4');
+  }
+  defender.shield.present = false;
+  defender.shield.dropped = true;
+};
+
+const normalizeShieldState = (state, defender, rng) => {
+  if (!defender.shield) {
+    return;
+  }
+  const display = shieldDisplay(defender.shield.size);
+  defender.shield.checked = clampShieldChecked(defender.shield.size, defender.shield.checked);
+  if (defender.shield.ruined === true || defender.shield.checked >= display.numberedRightToLeft.length) {
+    throwAwayRuinedShield(state, defender, rng);
+  }
+};
+
 export const currentShieldThreshold = (gladiator) => {
   if (!gladiator?.shield?.present || gladiator.shield.ruined) {
     return null;
   }
   const numbered = shieldDisplay(gladiator.shield.size).numberedRightToLeft;
-  const checked = gladiator.shield.checked ?? 0;
+  const checked = clampShieldChecked(gladiator.shield.size, gladiator.shield.checked);
   return checked < numbered.length ? numbered[checked] : null;
 };
 
@@ -517,20 +546,9 @@ export const resolveShieldDamage = (state, {
   combatState = null,
   applyCombatCfLoss = null,
 }) => {
-  if (defender.shield?.present && defender.shield.ruined !== true) {
-    const display = shieldDisplay(defender.shield.size);
-    const numberedCount = display.numberedRightToLeft.length;
-    const displayMax = numberedCount + display.statusRightToLeft.length;
-    const checked = defender.shield.checked ?? 0;
-    if (checked > displayMax) {
-      defender.shield.checked = displayMax;
-    }
-    if ((defender.shield.checked ?? 0) >= numberedCount) {
-      defender.shield.ruined = true;
-    }
-  }
+  normalizeShieldState(state, defender, rng);
   if (!defender.shield?.present || defender.shield.ruined) {
-    return resolveStatusResult(state, {attacker, defender, area: 4, attackCf, defenseCf, rng, combatState, applyCombatCfLoss}, 'P');
+    return resolveStatusResult(state, {attacker, defender, area, attackCf, defenseCf, rng, combatState, applyCombatCfLoss}, 'P');
   }
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
@@ -558,7 +576,7 @@ export const resolveShieldDamage = (state, {
   const display = shieldDisplay(defender.shield.size);
   const numberedCount = display.numberedRightToLeft.length;
   const displayMax = numberedCount + display.statusRightToLeft.length;
-  const before = Math.min(defender.shield.checked ?? 0, displayMax);
+  const before = clampShieldChecked(defender.shield.size, defender.shield.checked);
   const after = Math.min(before + boxes, displayMax);
   defender.shield.checked = after;
   detail.damaged = true;

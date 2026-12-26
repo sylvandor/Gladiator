@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
+  applyCrtDamage,
   applyWounds,
   availableCombatFactors,
   beginCombatPhase,
@@ -685,6 +686,82 @@ describe('shield damage, stun, and victory', () => {
     });
     expect(defender.shield.checked).toBe(21);
     expect(defender.shield.ruined).toBe(true);
+    expect(defender.shield.present).toBe(false);
+    expect(defender.shield.dropped).toBe(true);
+  });
+
+  it('throws away an out-of-range shield and resolves a later P* on the attacked area', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: 25, ruined: false},
+      weapon: {kind: 'sword', held: false, dropped: true},
+    }));
+    const defender = state.gladiators[1];
+    const recovery = resolveShieldDamage(state, {
+      attacker: state.gladiators[0],
+      defender,
+      attackCf: 4,
+      defenseCf: 0,
+      area: 2,
+      rng: sequenceRng([1, 1, 6, 6, 3, 3, 3]),
+    });
+    expect(defender.shield.checked).toBe(21);
+    expect(defender.shield.ruined).toBe(true);
+    expect(defender.shield.present).toBe(false);
+    expect(defender.shield.dropped).toBe(true);
+    expect(recovery.area).toBe(2);
+    expect(defender.wounds[2]).toBeGreaterThan(0);
+    expect(defender.wounds[4]).toBe(0);
+    expect(defender.alive).not.toBe(false);
+
+    const followUp = applyCrtDamage(state, {
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 2,
+      attackCf: 4,
+      defenseCf: 0,
+      result: 'P*',
+    }, sequenceRng([6, 6, 4, 4, 4]));
+    expect(followUp.area).toBe(2);
+    expect(defender.wounds[2]).toBeGreaterThan(1);
+    expect(defender.wounds[4]).toBe(0);
+  });
+
+  it('clamps an already ruined shield checked count and clears present', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: 25, ruined: true},
+    }));
+    const defender = state.gladiators[1];
+    resolveShieldDamage(state, {
+      attacker: state.gladiators[0],
+      defender,
+      attackCf: 1,
+      defenseCf: 0,
+      area: 2,
+      rng: sequenceRng([1, 1, 1, 1, 1]),
+    });
+    expect(defender.shield.checked).toBe(21);
+    expect(defender.shield.ruined).toBe(true);
+    expect(defender.shield.present).toBe(false);
+  });
+
+  it('normalizes a negative shield checked count before reading the threshold', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: -1, ruined: false},
+    }));
+    const defender = state.gladiators[1];
+    expect(currentShieldThreshold(defender)).toBe(17);
+    const result = resolveShieldDamage(state, {
+      attacker: state.gladiators[0],
+      defender,
+      attackCf: 0,
+      defenseCf: 0,
+      area: 2,
+      rng: sequenceRng([6, 6, 1]),
+    });
+    expect(result.threshold).toBe(17);
+    expect(result.damaged).toBe(false);
+    expect(defender.shield.checked).toBe(0);
+    expect(defender.shield.present).toBe(true);
   });
 
   it('ends the match when only one living gladiator remains and survives JSON round-trip', () => {
