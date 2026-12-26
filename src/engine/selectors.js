@@ -1,0 +1,141 @@
+import {armor} from '../data/index.js';
+import {BODY_AREAS} from './setupDraft.js';
+
+export const GLADIATOR_COLORS = ['#9b2c2c', '#1f4e79', '#1f7a4d', '#6b3fa0'];
+
+export const FACING_LABELS = [
+  'North',
+  'Northeast',
+  'Southeast',
+  'South',
+  'Southwest',
+  'Northwest',
+];
+
+export const typeLabel = (type) => {
+  if (!type) {
+    return '';
+  }
+  return type.charAt(0).toUpperCase() + type.slice(1);
+};
+
+export const postureLabel = (posture) => {
+  if (!posture) {
+    return 'Standing';
+  }
+  return posture.charAt(0).toUpperCase() + posture.slice(1);
+};
+
+export const formatHex = (position) => {
+  if (!position) {
+    return '—';
+  }
+  return `(${position.q}, ${position.r}, ${position.s})`;
+};
+
+export const formatFacing = (facing) => {
+  const index = ((facing % 6) + 6) % 6;
+  return `${index} · ${FACING_LABELS[index]}`;
+};
+
+export const formatArmorPiece = (piece) => {
+  if (!piece) {
+    return {
+      code: '—',
+      rating: 'None',
+      detail: 'No armor',
+    };
+  }
+
+  if (piece.complete) {
+    return {
+      code: piece.display,
+      rating: `${piece.class} complete`,
+      detail: `Class ${piece.class}, complete coverage`,
+    };
+  }
+
+  return {
+    code: piece.display,
+    rating: `${piece.class} partial ≤${piece.penetration}`,
+    detail: `Class ${piece.class}, protects on ${piece.penetration} or less`,
+  };
+};
+
+export const formatShieldStatus = (shield) => {
+  if (!shield?.present) {
+    return 'No shield';
+  }
+  const size = shield.size === 'large' ? 'Large' : 'Small';
+  if (shield.dropped) {
+    return `${size} shield dropped`;
+  }
+  return `${size} shield · ${shield.integrity} DP`;
+};
+
+export const formatWeaponStatus = (weapon) => {
+  if (!weapon) {
+    return 'Unarmed';
+  }
+  const kind = weapon.kind === 'trident' ? 'Trident' : 'Sword';
+  if (weapon.dropped || !weapon.held) {
+    return `${kind} dropped`;
+  }
+  return `${kind} held`;
+};
+
+export const formatStunStatus = (stun) => {
+  if (!stun) {
+    return 'None';
+  }
+  return `${stun} CF`;
+};
+
+export const gladiatorColor = (index) => GLADIATOR_COLORS[index % GLADIATOR_COLORS.length];
+
+export const logSheetModel = (gladiator, index = 0) => {
+  const characteristics = gladiator.characteristics ?? {};
+
+  return {
+    id: gladiator.id,
+    index,
+    color: gladiatorColor(index),
+    name: gladiator.name,
+    type: gladiator.type,
+    typeLabel: typeLabel(gladiator.type),
+    counterId: gladiator.counterId,
+    hex: formatHex(gladiator.position),
+    facing: gladiator.facing,
+    facingLabel: formatFacing(gladiator.facing),
+    cfCurrent: gladiator.cf?.current ?? 0,
+    cfMax: gladiator.cf?.max ?? 0,
+    nf: gladiator.nf,
+    tr: characteristics.tr,
+    st: characteristics.st,
+    ag: characteristics.ag,
+    con: characteristics.con,
+    w: characteristics.w,
+    moveAllowance: gladiator.moveAllowance,
+    posture: gladiator.posture,
+    postureLabel: postureLabel(gladiator.posture),
+    stun: gladiator.stun ?? 0,
+    stunLabel: formatStunStatus(gladiator.stun),
+    weaponLabel: formatWeaponStatus(gladiator.weapon),
+    shieldLabel: formatShieldStatus(gladiator.shield),
+    shieldSize: gladiator.shield?.size ?? null,
+    woundCapacity: gladiator.woundCapacity,
+    areas: BODY_AREAS.map((area) => {
+      const piece = gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
+      return {
+        id: area.id,
+        name: area.name,
+        wounds: gladiator.wounds?.[area.id] ?? gladiator.wounds?.[String(area.id)] ?? 0,
+        armor: formatArmorPiece(piece),
+      };
+    }),
+    armorTableNote: armor.codeMeaning,
+  };
+};
+
+export const matchLogSheets = (state) =>
+  (state.gladiators ?? []).map((gladiator, index) => logSheetModel(gladiator, index));

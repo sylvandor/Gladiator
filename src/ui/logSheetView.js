@@ -1,0 +1,82 @@
+import {matchLogSheets} from '../engine/index.js';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+const woundPips = (wounds, capacity) => {
+  const total = Math.max(capacity ?? 0, wounds, 1);
+  return Array.from({length: total}, (_, index) =>
+    `<span class="wound-pip${index < wounds ? ' is-hit' : ''}"></span>`,
+  ).join('');
+};
+
+const logSheetCard = (sheet, selected) => `
+  <article class="log-sheet${selected ? ' is-active' : ''}" data-action="select-gladiator" data-index="${sheet.index}" tabindex="0">
+    <header class="log-sheet__header">
+      <span class="color-badge" style="background:${sheet.color}"></span>
+      <div>
+        <h2>${escapeHtml(sheet.name)}</h2>
+        <p>${escapeHtml(sheet.typeLabel)} · ID ${sheet.counterId} · Move ${sheet.moveAllowance}</p>
+      </div>
+    </header>
+    <p class="log-sheet__place">Hex ${escapeHtml(sheet.hex)} · Facing ${escapeHtml(sheet.facingLabel)}</p>
+    <dl class="stat-grid">
+      <div><dt>CF</dt><dd>${sheet.cfCurrent} / ${sheet.cfMax}</dd></div>
+      <div><dt>NF</dt><dd>${sheet.nf}</dd></div>
+      <div><dt>TR</dt><dd>${sheet.tr}</dd></div>
+      <div><dt>ST</dt><dd>${sheet.st}</dd></div>
+      <div><dt>AG</dt><dd>${sheet.ag}</dd></div>
+      <div><dt>CON</dt><dd>${sheet.con}</dd></div>
+      <div><dt>W</dt><dd>${sheet.w}</dd></div>
+      <div><dt>Move</dt><dd>${sheet.moveAllowance}</dd></div>
+    </dl>
+    <ul class="status-list">
+      <li><span>Posture</span><strong>${escapeHtml(sheet.postureLabel)}</strong></li>
+      <li><span>Stun</span><strong>${escapeHtml(sheet.stunLabel)}</strong></li>
+      <li><span>Weapon</span><strong>${escapeHtml(sheet.weaponLabel)}</strong></li>
+      <li><span>Shield</span><strong>${escapeHtml(sheet.shieldLabel)}</strong></li>
+    </ul>
+    <table class="wound-table">
+      <thead>
+        <tr>
+          <th>Area</th>
+          <th>Armor</th>
+          <th>Wounds</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sheet.areas.map((area) => `
+          <tr>
+            <td>${area.id} ${escapeHtml(area.name)}</td>
+            <td>
+              <strong>${escapeHtml(area.armor.code)}</strong>
+              <small>${escapeHtml(area.armor.rating)}</small>
+            </td>
+            <td>
+              <span>${area.wounds} / ${sheet.woundCapacity}</span>
+              <div class="wound-pips">${woundPips(area.wounds, sheet.woundCapacity)}</div>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    <section class="plot-block">
+      <h3>Attack &amp; Defense</h3>
+      <div class="alloc-row"><span>Attack</span>${[1, 2, 3, 4, 5].map((n) => `<i>${n}</i>`).join('')}</div>
+      <div class="alloc-row"><span>Defense</span>${[1, 2, 3, 4, 5].map((n) => `<i>${n}</i>`).join('')}</div>
+    </section>
+    <section class="plot-block">
+      <h3>Turn Plot</h3>
+      <div class="plot-row">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<i>${n}</i>`).join('')}</div>
+    </section>
+  </article>
+`;
+
+export const renderLogSheets = (root, state, selectedIndex) => {
+  const sheets = matchLogSheets(state);
+  root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex)).join('');
+};
