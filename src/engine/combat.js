@@ -18,7 +18,6 @@ import {
 } from './frontage.js';
 import {applyCrtDamage, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
-import {remainingAllowance} from './legality.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 
@@ -139,13 +138,14 @@ const beginHotseatCombat = (state) => {
   }
 };
 
-const cannotMoveThisPhase = (gladiator) =>
-  gladiator.conscious === false || remainingAllowance(gladiator) <= 0;
+const legalAttackCf = (available) => (available === 1 ? 1 : Math.floor(available / 2));
 
 const applyHelplessProneSurrender = (state) => {
   const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
   for (const defender of living) {
-    if (defender.posture !== 'prone' || !cannotMoveThisPhase(defender)) {
+    // Combat starts after movement. A gladiator who is still prone cannot move
+    // again until the next movement phase (15.2), including leftover turn allowance.
+    if (defender.posture !== 'prone') {
       continue;
     }
     const opponent = living.find((gladiator) =>
@@ -160,7 +160,7 @@ const applyHelplessProneSurrender = (state) => {
     if (!opponent) {
       continue;
     }
-    const attackCf = availableCombatFactors(state, opponent.id).available;
+    const attackCf = legalAttackCf(availableCombatFactors(state, opponent.id).available);
     const defenseBase = Math.max(0, (defender.cf?.current ?? 0) - (defender.stun ?? 0));
     const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
@@ -196,6 +196,15 @@ export const beginCombatPhase = (state) => {
 
   const {engagements, rotations} = applyCombatRotations(next);
   next.combat = {engagements, rotations};
+  rotations.forEach((rotation) => {
+    next.log = [
+      ...(next.log ?? []),
+      {
+        type: 'combatRotated',
+        ...rotation,
+      },
+    ];
+  });
   if (applyHelplessProneSurrender(next)) {
     next.combat = null;
     next.phaseStep = 'plot';
@@ -237,12 +246,6 @@ export const beginCombatPhase = (state) => {
       rotations,
     },
   ];
-  rotations.forEach((rotation) => {
-    next.log.push({
-      type: 'combatRotated',
-      ...rotation,
-    });
-  });
   return {state: next, skipped: false};
 };
 

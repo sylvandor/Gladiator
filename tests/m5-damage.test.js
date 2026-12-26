@@ -517,6 +517,108 @@ describe('shield damage, stun, and victory', () => {
     expect(positionalEnd.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
   });
 
+  it('does not surrender when the legal half-CF attack cannot beat halved prone defense', () => {
+    let state = createMatch({
+      seed: 21,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        cf: index === 0 ? {current: 6, max: gladiator.cf.max} : {current: 10, max: gladiator.cf.max},
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        moveAllowance: 0,
+        phasesMovedThisTurn: 0,
+        lostMovementPhases: 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ready');
+    expect(begun.skipped).toBe(false);
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
+  });
+
+  it('surrenders a still-prone gladiator who has leftover turn allowance after movement', () => {
+    let state = createMatch({
+      seed: 22,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 10, max: gladiator.cf.max},
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        moveAllowance: index === 1 ? 4 : gladiator.moveAllowance,
+        phasesMovedThisTurn: 0,
+        lostMovementPhases: 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ended');
+    expect(begun.state.victory?.winnerId).toBe('g1');
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
+  it('clamps shield checked boxes to the printed Display 13 length', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: 0, ruined: false},
+    }));
+    const defender = state.gladiators[1];
+    const result = resolveShieldDamage(state, {
+      attacker: {...state.gladiators[0], characteristics: {st: 6}},
+      defender,
+      attackCf: 100,
+      defenseCf: 0,
+      rng: sequenceRng([6, 6, 6]),
+    });
+    expect(result.damaged).toBe(true);
+    expect(defender.shield.ruined).toBe(true);
+    expect(defender.shield.checked).toBe(21);
+    expect(result.checked).toBe(21);
+  });
+
+  it('logs an 8.12 rotation that happens before a helpless prone surrender', () => {
+    let state = createMatch({
+      seed: 23,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: 3,
+        conscious: index === 1 ? false : true,
+        posture: index === 1 ? 'prone' : 'standing',
+        stun: index === 1 ? 4 : 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ended');
+    expect(begun.state.log.some((entry) => entry.type === 'combatRotated' && entry.gladiatorId === 'g1')).toBe(true);
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
   it('ends the match when only one living gladiator remains and survives JSON round-trip', () => {
     const state = {...arena(), version: 1, players: [{id: 'p1', gladiatorId: 'g1'}, {id: 'p2', gladiatorId: 'g2'}]};
     state.gladiators[1].alive = false;

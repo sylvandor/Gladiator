@@ -545,8 +545,9 @@ export const resolveShieldDamage = (state, {
   const boxes = total === threshold ? 1 : (total - threshold) + 1;
   const display = shieldDisplay(defender.shield.size);
   const numberedCount = display.numberedRightToLeft.length;
-  const before = defender.shield.checked ?? 0;
-  const after = before + boxes;
+  const displayMax = numberedCount + display.statusRightToLeft.length;
+  const before = Math.min(defender.shield.checked ?? 0, displayMax);
+  const after = Math.min(before + boxes, displayMax);
   defender.shield.checked = after;
   detail.damaged = true;
   detail.boxesChecked = boxes;
