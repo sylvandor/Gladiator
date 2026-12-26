@@ -377,6 +377,7 @@ const dropCollisionItem = (state, gladiator, kind, rng) => {
     kind,
     position,
     ownerId: gladiator.id,
+    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
   });
 
   if (kind === 'weapon' && gladiator.weapon) {

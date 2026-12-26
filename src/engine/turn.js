@@ -145,6 +145,35 @@ const centroidOf = (hexes) => {
   return cubeRound(sum.q / hexes.length, sum.r / hexes.length, sum.s / hexes.length);
 };
 
+const collidedIdsAfterMovement = (state, traces) => {
+  const ids = new Set();
+  const living = (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.alive !== false && gladiator.position,
+  );
+  living.forEach((left, index) => {
+    living.slice(index + 1).forEach((right) => {
+      if (cubeEquals(left.position, right.position)) {
+        ids.add(left.id);
+        ids.add(right.id);
+      }
+    });
+  });
+  (traces ?? []).forEach((left, index) => {
+    (traces ?? []).slice(index + 1).forEach((right) => {
+      if (
+        left.start && right.start && left.end && right.end
+        && cubeEquals(left.end, right.start)
+        && cubeEquals(right.end, left.start)
+        && !cubeEquals(left.start, right.start)
+      ) {
+        ids.add(left.gladiatorId);
+        ids.add(right.gladiatorId);
+      }
+    });
+  });
+  return ids;
+};
+
 const translateGladiators = (gladiators, delta) => {
   gladiators.forEach((gladiator) => {
     if (gladiator.position) {
@@ -340,8 +369,6 @@ export const executeMovementStep = (state, options = {}) => {
     });
   });
 
-  resolveKicks(next, rng);
-
   const traces = next.gladiators.map((gladiator) => {
     const executed = next.executed[gladiator.id][next.phase];
     const trace = buildMovementTrace(gladiator, executed?.notation ?? '', starts[gladiator.id]);
@@ -350,6 +377,17 @@ export const executeMovementStep = (state, options = {}) => {
     }
     return trace;
   });
+
+  // 4.321 recovery, then 4.322 kicking, then 4.33 collision resolution.
+  // Same-hex or swap occupancy after movement counts as collided for the 12.61 +4 DRM.
+  const collidedBeforeRecovery = collidedIdsAfterMovement(next, traces);
+  next.pending.collisions = [...collidedBeforeRecovery].map((gladiatorId) => ({
+    attackerId: gladiatorId,
+    defenderId: gladiatorId,
+  }));
+  resolveRecoveries(next, rng, traces);
+  resolveKicks(next, rng);
+  next.pending.collisions = [];
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
@@ -366,8 +404,6 @@ export const executeMovementStep = (state, options = {}) => {
     executed.facing = gladiator.facing;
     executed.posture = gladiator.posture;
   });
-
-  resolveRecoveries(next, rng, collisionResult.traces ?? traces);
 
   const recenter = recenterIfNeeded(next);
   if (recenter.shifted) {

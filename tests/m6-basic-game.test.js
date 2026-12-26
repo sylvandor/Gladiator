@@ -12,12 +12,15 @@ import {
   dropItem,
   executeOrderOnGladiator,
   lockCombatAllocation,
+  neighborInDirection,
   plotPhaseOrder,
   recoveryModifiers,
   reduce,
   resolveKicks,
+  resolveShieldDamage,
   serializeGameState,
   throwHeldItem,
+  turnMoveAllowance,
   validateOrder,
   voluntarySurrender,
 } from '../src/engine/index.js';
@@ -105,13 +108,10 @@ describe('throwing, recovery, and kicking', () => {
     const drmTotal = modifiers.reduce((sum, entry) => sum + entry.drm, 0);
     const result = attemptRecovery(state, gladiator, item, sequenceRng([1]), {recoverMove: true});
     expect(result.total).toBe(1 + drmTotal);
-    if (result.total <= 0) {
-      expect(result.recovered).toBe(true);
-      expect(gladiator.weapon.held).toBe(true);
-      expect(gladiator.weapon.recoveredThisPhase).toBe(true);
-    } else {
-      expect(result.recovered).toBe(false);
-    }
+    expect(result.total).toBeLessThanOrEqual(0);
+    expect(result.recovered).toBe(true);
+    expect(gladiator.weapon.held).toBe(true);
+    expect(gladiator.weapon.recoveredThisPhase).toBe(true);
   });
 
   it('succeeds a recover move when the modified roll is 0 or less', () => {
@@ -186,6 +186,66 @@ describe('throwing, recovery, and kicking', () => {
     state = advancePhase(state);
     expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(true);
   });
+
+  it('attempts recovery from an adjacent hex without an R move (12.61)', () => {
+    let state = startedMatch(['light', 'medium']);
+    const start = {...state.gladiators[0].position};
+    const adjacent = neighborInDirection(start, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g1', {
+      type: 'light',
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: adjacent});
+    state = plotPhaseOrder(state, 'g1', 'X');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    const attempt = state.log.find((entry) => entry.type === 'itemRecoveryAttempted');
+    expect(attempt).toBeTruthy();
+    expect(attempt.recovered).toBe(true);
+    expect(state.gladiators[0].weapon.held).toBe(true);
+    expect(state.droppedItems).toHaveLength(0);
+  });
+
+  it('resolves recovery before kicking in the same movement step (4.321 / 4.322)', () => {
+    let state = startedMatch(['light', 'medium']);
+    state = withGladiator(state, 'g1', {
+      type: 'light',
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: state.gladiators[0].position});
+    state = plotPhaseOrder(state, 'g1', 'X(K1)');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    const recoveryIndex = state.log.findIndex((entry) => entry.type === 'itemRecoveryAttempted');
+    const kickIndex = state.log.findIndex((entry) => entry.type === 'itemKickResolved');
+    expect(recoveryIndex).toBeGreaterThanOrEqual(0);
+    expect(kickIndex).toBeGreaterThan(recoveryIndex);
+    expect(state.gladiators[0].weapon.held).toBe(true);
+  });
+
+  it('keeps a ruined shield ruined after it is dropped and recovered (10.3 / 12.6)', () => {
+    const state = startedMatch();
+    const defender = state.gladiators[1];
+    defender.shield = {size: 'large', present: true, dropped: false, checked: 16, ruined: false};
+    resolveShieldDamage(state, {
+      attacker: state.gladiators[0],
+      defender,
+      attackCf: 8,
+      defenseCf: 0,
+      rng: sequenceRng([6, 6, 6]),
+    });
+    expect(defender.shield.ruined).toBe(true);
+    const droppedShield = state.droppedItems.find((item) => item.kind === 'shield');
+    expect(droppedShield.ruined).toBe(true);
+    defender.position = {...droppedShield.position};
+    defender.weapon = {kind: 'sword', held: false, dropped: true};
+    const recovered = attemptRecovery(state, defender, droppedShield, sequenceRng([1]), {recoverMove: true});
+    expect(recovered.recovered).toBe(true);
+    expect(defender.shield.present).toBe(true);
+    expect(defender.shield.ruined).toBe(true);
+  });
 });
 
 describe('postures, unarmed combat, endurance, and surrender', () => {
@@ -219,6 +279,37 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
     expect(light.total).toBe(6 + 2 - 1 - 4);
     expect(heavy.total).toBe(6 + 2 + 1 - 4);
     expect(state.gladiators[0].cf.current).toBe(before[0] - (light.lost ? 1 : 0));
+  });
+
+  it('reduces next-turn allowance by two after exceeding the move allowance (16.4)', () => {
+    let state = startedMatch(['light', 'medium']);
+    expect(turnMoveAllowance(state.gladiators[0])).toBe(6);
+    for (let phase = 0; phase < 8; phase += 1) {
+      state = plotPhaseOrder(state, 'g1', phase < 7 ? 'X' : '');
+      state = plotPhaseOrder(state, 'g2', '');
+      state = advancePhase(state);
+      if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
+        state.gladiators.forEach((gladiator) => {
+          if (!state.combat.locked?.[gladiator.id]) {
+            state = lockCombatAllocation(state, gladiator.id, {
+              attacks: [{area: 2, cf: 1, order: 1}],
+              defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+            });
+          }
+        });
+      }
+      if (state.combat?.revealed && state.combat.stage !== 'resolved') {
+        state = advancePhase(state);
+      }
+      if (state.combat?.stage === 'resolved') {
+        state = advancePhase(state);
+      }
+    }
+    expect(state.turn).toBe(2);
+    expect(state.gladiators[0].endurance.allowancePenalty).toBe(2);
+    expect(turnMoveAllowance(state.gladiators[0])).toBe(4);
+    const check = state.log.find((entry) => entry.type === 'enduranceChecked' && entry.gladiatorId === 'g1');
+    expect(check.turnNumber).toBe(3);
   });
 
   it('ends the match on voluntary surrender and keeps forced 15.6 surrender', () => {

@@ -89,6 +89,7 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     kind,
     position,
     ownerId: gladiator.id,
+    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
   });
   if (kind === 'weapon') {
     gladiator.weapon = {...gladiator.weapon, held: false, dropped: true};

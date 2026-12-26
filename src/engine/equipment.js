@@ -295,9 +295,9 @@ export const resolveRecoveries = (state, rng, traces = []) => {
     if (!item) {
       return;
     }
-    const sameHex = cubeEquals(item.position, gladiator.position);
     const recoverMove = order.family === 'R';
-    if (!recoverMove && !sameHex) {
+    // 12.61: recovery may be attempted once per phase from the current or an adjacent hex.
+    if (cubeDistance(gladiator.position, item.position) > 1) {
       return;
     }
     const result = attemptRecovery(state, gladiator, item, rng, {
