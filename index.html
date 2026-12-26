@@ -25,29 +25,69 @@
   <div id="setup-root"></div>
 
   <div id="match-root" hidden>
-    <section class="arena-controls" aria-label="Arena sandbox controls">
+    <section class="arena-controls" aria-label="Turn and movement controls">
+      <div class="phase-banner" id="phase-banner">
+        <strong id="turn-phase-label">Turn 1 · Phase 1 / 8</strong>
+        <span id="allowance-label">Move left: —</span>
+        <span id="plot-label">Order: none</span>
+      </div>
       <label for="gladiator">Gladiator
         <select name="gladiator" id="gladiator"></select>
       </label>
-      <label for="action">Action
-        <select name="action" id="action">
-          <option value="forward">Forward</option>
-          <option value="backward">Backward</option>
-          <option value="charge">Charge</option>
-          <option value="fsl">Sidestep Front Left</option>
-          <option value="fsr">Sidestep Front Right</option>
-          <option value="bsl">Sidestep Back Left</option>
-          <option value="bsr">Sidestep Back Right</option>
-        </select>
-      </label>
-      <button id="action-click" type="button">Act</button>
-      <label for="special-action">Facing
-        <select name="special-action" id="special-action">
-          <option value="left">Turn Left</option>
-          <option value="right">Turn Right</option>
-        </select>
-      </label>
-      <button id="sa-click" type="button">Turn</button>
+      <fieldset class="action-group">
+        <legend>Standard actions</legend>
+        <div class="action-grid" id="standard-actions">
+          <button type="button" data-standard="F">F Forward</button>
+          <button type="button" data-standard="B">B Backward</button>
+          <button type="button" data-standard="SFL">SFL</button>
+          <button type="button" data-standard="SFR">SFR</button>
+          <button type="button" data-standard="SBL">SBL</button>
+          <button type="button" data-standard="SBR">SBR</button>
+          <button type="button" data-standard="C">C Charge</button>
+          <button type="button" data-standard="X">X Pause</button>
+          <button type="button" data-standard="S">S Stumble</button>
+          <button type="button" data-standard="R">R Recover</button>
+          <button type="button" data-standard="KN">KN Kneel</button>
+          <button type="button" data-standard="RO">RO Roll</button>
+        </div>
+        <div class="action-grid" id="roll-directions" hidden>
+          <button type="button" data-roll="FL">RO-FL</button>
+          <button type="button" data-roll="FR">RO-FR</button>
+          <button type="button" data-roll="BL">RO-BL</button>
+          <button type="button" data-roll="BR">RO-BR</button>
+        </div>
+      </fieldset>
+      <fieldset class="action-group">
+        <legend>Special actions</legend>
+        <div class="action-grid">
+          <button type="button" data-special="Q" id="quick-move"> (Q) Quick Move</button>
+          <button type="button" data-turn-before="L">(L) before</button>
+          <button type="button" data-turn-before="R">(R) before</button>
+          <button type="button" data-turn-after="L">(L) after</button>
+          <button type="button" data-turn-after="R">(R) after</button>
+          <button type="button" data-special="TN">(TN) Toss Net</button>
+          <button type="button" data-special="SN">(SN) Swing Net</button>
+          <button type="button" data-special="RN">(RN) Repel Net</button>
+          <button type="button" data-lay="1">(LN1)</button>
+          <button type="button" data-lay="2">(LN2)</button>
+          <button type="button" data-lay="3">(LN3)</button>
+        </div>
+        <div class="action-grid" id="kick-directions">
+          <button type="button" data-kick="1">(K1)</button>
+          <button type="button" data-kick="2">(K2)</button>
+          <button type="button" data-kick="3">(K3)</button>
+          <button type="button" data-kick="4">(K4)</button>
+          <button type="button" data-kick="5">(K5)</button>
+          <button type="button" data-kick="6">(K6)</button>
+        </div>
+      </fieldset>
+      <div class="phase-actions">
+        <button type="button" id="plot-order">Plot Order</button>
+        <button type="button" id="clear-order">No Movement</button>
+        <button type="button" id="advance-phase" class="primary-btn">Advance Phase</button>
+      </div>
+      <p class="order-preview" id="order-preview">Draft: —</p>
+      <p class="order-hint" id="order-hint" hidden></p>
     </section>
 
     <div class="match-layout">

@@ -54,7 +54,7 @@ The game simulates gladiatorial combat in ancient Rome. Two or more players each
 Each gladiator has a log sheet:
 
 - 3.1 Name, 3.2 Type (light / medium / heavy / Retiarius), 3.3 ID number, 3.4 Move (movement allowance in phases per turn).
-- Move allowance by type: Light = 6 phases per turn; Medium = 5; Heavy = 4; Retiarius = 4.
+- Move allowance by type: Light = 6 phases per turn; Medium = 5; Heavy = 4. A Retiarius is a medium gladiator (3.2, 17.1) and therefore moves 5 phases per turn.
 - 3.5 Body areas: 1 Head, 2 Chest, 3 Groin, 4 Arms, 5 Legs.
 - 3.6 Armor is rolled on the armor table for the gladiator's type. Armor codes are a letter (A, B, C) plus an optional number, or no armor. A letter with no number means complete coverage. A number is the partial-armor threshold (see 9.22). Shield size is Small or Large. The Retiarius uses the Medium armor table and never receives a starting shield (3.6, 17.1). The opponent of a Retiarius is always equipped with a small shield.
 - 3.7 Physical characteristics come from the Physical Characteristics Chart (two dice, indexed by first die then second die):
@@ -141,18 +141,18 @@ Each phase, in order:
 
 ## 6. Movement
 
-- 6.1 Turn Plot: each gladiator may move in a limited number of phases per turn. At the start of each turn, players write orders for the phases in which the gladiator will move; unused phases are crossed out.
+- 6.1 Turn Plot: each gladiator may move in a limited number of phases per turn. **Errata 6.1:** delete the last sentence of the printed Turn Plot rule, so unused phases need not be crossed out in advance.
 - 6.2 Phase Plot: secret orders per phase. Orders are revealed simultaneously.
 - 6.3 Standard actions (one standard action per movement phase; special actions may be added):
   - **F** Forward: one hex directly forward.
   - **B** Backwards: one hex directly back, facing unchanged.
-  - **SFL** Sidestep Forward Left; **SFR** Sidestep Forward Right; **SBL** Sidestep Backwards Left; **SBR** Sidestep Backwards Right: one hex diagonally, facing unchanged. Backwards sidesteps are not allowed to a kneeling gladiator.
+  - **SFL** Sidestep Forward Left; **SFR** Sidestep Forward Right; **SBL** Sidestep Backwards Left; **SBR** Sidestep Backwards Right: one hex diagonally, facing unchanged.
   - **C** Charge: advance directly forward three hexes. No special actions are allowed with a charge.
-  - **X** Pause: hold position. A pause counts against the movement allowance. **Errata 6.1: delete the last sentence** of the pause rule.
-  - **S** Stumble: the gladiator must take a standard action next movement phase even if not normally able to move then (see 14.2). During a stumble phase, the only special action allowed is one turn (L) or (R).
-  - **R** Recover Weapon/Shield: deliberate and slow. No special action is allowed except turning (L) or (R).
-  - **KN** Kneeling: place a kneeling counter. Must be combined with a (Q) special action, and must be made before a prone gladiator can regain his feet. Kneeling movement restrictions are in section 13.
-  - **RO** Roll: a prone gladiator rolls onto his side or back. Direction is written as RO-FL, RO-FR, RO-BL, or RO-BR. The gladiator must end prone. A roll is not a turn.
+  - **X** Pause: hold position. A pause counts against the movement allowance because special actions other than (Q) may still be used with it.
+  - **S** Stumble: the gladiator must take a standard action next movement phase even if not normally able to move then (see 14.2). During a stumble phase the gladiator remains in the present hex, and the only special action allowed is one turn (L) or (R). **Errata 6.3:** the fall-prone check is made after movement notation but before execution, and a fall supersedes the marked move.
+  - **R** Recover Weapon/Shield: deliberate and slow, from the current or an adjacent hex. No special action is allowed except turning (L) or (R).
+  - **KN** Kneeling: place a kneeling counter. Cannot combine with (Q). Must be made before a prone gladiator can regain his feet. A kneeling gladiator may perform any move except RO (13.1). Plotting KN again while already kneeling stands the gladiator.
+  - **RO** Roll: a prone gladiator rolls one hex, or two with (Q). Direction is written as RO-FL, RO-FR, RO-BL, or RO-BR. The gladiator must end prone. A roll is not a turn.
 - 6.4 Special actions (added to a standard action unless prohibited):
   - **(Q) Quick Move**: increase the standard action's movement by one hex, traveling two hexes in a given direction. Cannot combine with C, KN, or X. **Errata 6.4: add "or used more than once."**
   - **(L) Left Turn** / **(R) Right Turn**: rotate one hexside. May occur before or after the standard move; the player notes the order. If the gladiator rotates before moving, the move uses the new facing.
@@ -160,7 +160,8 @@ Each phase, in order:
   - **(K#) Kicking**: kick a dropped shield or weapon away (12.7). Cannot combine with any backward standard action.
 - 6.5 Reaction time: optional ten-second limit for writing phase orders.
 - 6.6 Illegal moves: an illegal order is replaced by both players and revealed again. After acceptance, illegal orders are treated as no movement.
-- 6.7 Map edges: the map is only part of the arena. If gladiators approach an edge, shift everyone back toward the center by an equal number of hexes, preserving relative positions. No map edge stops movement.
+- 6.7 Map edges: the map is only part of the arena. If gladiators are about to move off any map edge, shift all gladiators back toward the center by an equal number of hexes, preserving relative positions and facings. Dropped weapons and shields are not shifted and may leave the printed map. No map edge stops movement.
+- 13.1 A kneeling gladiator who starts a phase kneeling may perform any move except RO. A second KN while already kneeling stands the gladiator.
 
 ### Special actions allowed by standard action
 

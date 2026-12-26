@@ -15,7 +15,13 @@ export const deserializeGameState = (payload) => {
     throw new Error('Game state is missing players or gladiators');
   }
 
-  return state;
+  return {
+    ...state,
+    droppedItems: state.droppedItems ?? [],
+    plots: state.plots ?? {},
+    executed: state.executed ?? {},
+    phaseStep: state.phaseStep ?? 'plot',
+  };
 };
 
 export {STATE_VERSION};

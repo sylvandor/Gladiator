@@ -113,7 +113,7 @@ describe('canonical JSON tables', () => {
       light: 6,
       medium: 5,
       heavy: 4,
-      retiarius: 4,
+      retiarius: 5,
     });
     expect(tables.movement.attackSequenceChart['1']).toEqual([1]);
     expect(tables.movement.attackSequenceChart['2']).toEqual([2, 4]);

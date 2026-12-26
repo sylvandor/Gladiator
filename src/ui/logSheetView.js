@@ -20,7 +20,7 @@ const logSheetCard = (sheet, selected) => `
       <span class="color-badge" style="background:${sheet.color}"></span>
       <div>
         <h2>${escapeHtml(sheet.name)}</h2>
-        <p>${escapeHtml(sheet.typeLabel)} · ID ${sheet.counterId} · Move ${sheet.moveAllowance}</p>
+        <p>${escapeHtml(sheet.typeLabel)} · ID ${sheet.counterId} · Move ${sheet.moveAllowance} · Left ${sheet.remainingAllowance}</p>
       </div>
     </header>
     <p class="log-sheet__place">Hex ${escapeHtml(sheet.hex)} · Facing ${escapeHtml(sheet.facingLabel)}</p>
@@ -32,7 +32,7 @@ const logSheetCard = (sheet, selected) => `
       <div><dt>AG</dt><dd>${sheet.ag}</dd></div>
       <div><dt>CON</dt><dd>${sheet.con}</dd></div>
       <div><dt>W</dt><dd>${sheet.w}</dd></div>
-      <div><dt>Move</dt><dd>${sheet.moveAllowance}</dd></div>
+      <div><dt>Move</dt><dd>${sheet.remainingAllowance}/${sheet.moveAllowance}</dd></div>
     </dl>
     <ul class="status-list">
       <li><span>Posture</span><strong>${escapeHtml(sheet.postureLabel)}</strong></li>
@@ -71,7 +71,9 @@ const logSheetCard = (sheet, selected) => `
     </section>
     <section class="plot-block">
       <h3>Turn Plot</h3>
-      <div class="plot-row">${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<i>${n}</i>`).join('')}</div>
+      <div class="plot-row">${(sheet.turnPlot ?? [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({phase: n, notation: ''}))).map((entry) => `
+        <i class="${entry.current ? 'is-current' : ''}" title="Phase ${entry.phase}">${escapeHtml(entry.notation || entry.phase)}</i>
+      `).join('')}</div>
     </section>
   </article>
 `;

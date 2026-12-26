@@ -96,6 +96,10 @@ export const createGladiator = ({
       losses: 0,
       exceededAllowance: false,
     },
+    phasesMovedThisTurn: 0,
+    mustStumble: false,
+    ensnared: false,
+    lostMovementPhases: 0,
     position: null,
     facing: 0,
   };

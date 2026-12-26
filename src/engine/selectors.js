@@ -116,6 +116,13 @@ export const logSheetModel = (gladiator, index = 0) => {
     con: characteristics.con,
     w: characteristics.w,
     moveAllowance: gladiator.moveAllowance,
+    remainingAllowance: Math.max(
+      0,
+      (gladiator.moveAllowance ?? 0)
+        - (gladiator.lostMovementPhases ?? 0)
+        - (gladiator.phasesMovedThisTurn ?? 0),
+    ),
+    phasesMovedThisTurn: gladiator.phasesMovedThisTurn ?? 0,
     posture: gladiator.posture,
     postureLabel: postureLabel(gladiator.posture),
     stun: gladiator.stun ?? 0,
@@ -137,5 +144,19 @@ export const logSheetModel = (gladiator, index = 0) => {
   };
 };
 
+export const turnPlotFor = (state, gladiatorId) =>
+  [1, 2, 3, 4, 5, 6, 7, 8].map((phase) => {
+    const plotted = state.plots?.[gladiatorId]?.[phase] ?? state.plots?.[gladiatorId]?.[String(phase)];
+    const executed = state.executed?.[gladiatorId]?.[phase] ?? state.executed?.[gladiatorId]?.[String(phase)];
+    return {
+      phase,
+      notation: executed?.notation || plotted?.notation || '',
+      current: state.phase === phase,
+    };
+  });
+
 export const matchLogSheets = (state) =>
-  (state.gladiators ?? []).map((gladiator, index) => logSheetModel(gladiator, index));
+  (state.gladiators ?? []).map((gladiator, index) => ({
+    ...logSheetModel(gladiator, index),
+    turnPlot: turnPlotFor(state, gladiator.id),
+  }));

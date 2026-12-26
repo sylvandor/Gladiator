@@ -1,25 +1,25 @@
 {
-  "source": "Avalon Hill Gladiator (1981) rules 3.4, 6.x, tables card special-actions matrix, Attack Sequence Chart 8.42",
+  "source": "Avalon Hill Gladiator (1981) rules 3.2, 3.4, 6.x, tables card special-actions matrix, Attack Sequence Chart 8.42. A Retiarius is a medium gladiator and therefore moves five phases per turn.",
   "allowancePhasesPerTurn": {
     "light": 6,
     "medium": 5,
     "heavy": 4,
-    "retiarius": 4
+    "retiarius": 5
   },
   "phasesPerTurn": 8,
   "standardActions": {
-    "F": { "name": "Forward", "specialAllowed": "All" },
-    "B": { "name": "Backward", "specialAllowed": "No (K#)" },
-    "SFL": { "name": "Sidestep Forward Left", "specialAllowed": "All" },
-    "SFR": { "name": "Sidestep Forward Right", "specialAllowed": "All" },
-    "SBL": { "name": "Sidestep Backward Left", "specialAllowed": "No (K#)" },
-    "SBR": { "name": "Sidestep Backward Right", "specialAllowed": "No (K#)" },
-    "C": { "name": "Charge", "specialAllowed": "None" },
-    "X": { "name": "Pause", "specialAllowed": "No (Q)" },
-    "S": { "name": "Stumble", "specialAllowed": "Only one (L) or (R)" },
-    "R": { "name": "Recover", "specialAllowed": "Only (L) or (R)" },
-    "KN": { "name": "Kneeling", "specialAllowed": "No (Q) or (K#)" },
-    "RO": { "name": "Roll (Right or Left: R or L)", "specialAllowed": "Only (Q)" }
+    "F": { "name": "Forward", "specialAllowed": "All", "hexes": 1 },
+    "B": { "name": "Backward", "specialAllowed": "No (K#)", "hexes": 1 },
+    "SFL": { "name": "Sidestep Forward Left", "specialAllowed": "All", "hexes": 1 },
+    "SFR": { "name": "Sidestep Forward Right", "specialAllowed": "All", "hexes": 1 },
+    "SBL": { "name": "Sidestep Backward Left", "specialAllowed": "No (K#)", "hexes": 1 },
+    "SBR": { "name": "Sidestep Backward Right", "specialAllowed": "No (K#)", "hexes": 1 },
+    "C": { "name": "Charge", "specialAllowed": "None", "hexes": 3 },
+    "X": { "name": "Pause", "specialAllowed": "No (Q)", "hexes": 0 },
+    "S": { "name": "Stumble", "specialAllowed": "Only one (L) or (R)", "hexes": 0 },
+    "R": { "name": "Recover", "specialAllowed": "Only (L) or (R)", "hexes": 0 },
+    "KN": { "name": "Kneeling", "specialAllowed": "No (Q) or (K#)", "hexes": 0 },
+    "RO": { "name": "Roll (RO-FL, RO-FR, RO-BL, RO-BR)", "specialAllowed": "Only (Q)", "hexes": 1 }
   },
   "specialActions": {
     "(Q)": "Quick Move",
@@ -30,6 +30,15 @@
     "(SN)": "Swing Net (4 CF)",
     "(LN)": "Lay Net (2 CF)",
     "(RN)": "Repel Net"
+  },
+  "quickMove": {
+    "extraHexes": 1,
+    "forbiddenWith": ["C", "KN", "X"],
+    "errata": "6.4 cannot be used more than once"
+  },
+  "map": {
+    "radius": 6,
+    "recenterRule": "6.7 shift all gladiators equally toward the center; dropped items stay"
   },
   "attackSequenceChart": {
     "note": "columns = number of attacks 1..5; listed sub-phases are those in which an attack occurs",

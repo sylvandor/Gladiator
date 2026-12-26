@@ -1,0 +1,416 @@
+import {movement} from '../data/index.js';
+import {
+  MAP_RADIUS,
+  ORIGIN,
+  cubeAdd,
+  cubeDistance,
+  cubeRound,
+  cubeSubtract,
+  isOnPrintedMap,
+} from './hex.js';
+import {validateOrder, remainingAllowance} from './legality.js';
+import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
+import {parseOrder} from './orders.js';
+import {createSeededRng, rollDice} from './rng.js';
+
+export const PHASES_PER_TURN = movement.phasesPerTurn;
+export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
+
+const clone = (state) => JSON.parse(JSON.stringify(state));
+
+const rngFromState = (state) => {
+  const rng = createSeededRng(state.seed ?? 0);
+  if (state.rngState != null) {
+    rng.setState(state.rngState);
+  }
+  return rng;
+};
+
+export const emptyTurnPlots = () => ({
+  1: null,
+  2: null,
+  3: null,
+  4: null,
+  5: null,
+  6: null,
+  7: null,
+  8: null,
+});
+
+export const initializeMatchProgress = (state) => {
+  const next = state;
+  next.turn = next.turn || 1;
+  next.phase = next.phase || 1;
+  next.phaseStep = 'plot';
+  next.droppedItems = next.droppedItems ?? [];
+  next.plots = next.plots ?? {};
+  next.executed = next.executed ?? {};
+  next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
+  next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
+  next.gladiators.forEach((gladiator) => {
+    gladiator.phasesMovedThisTurn = gladiator.phasesMovedThisTurn ?? 0;
+    gladiator.mustStumble = gladiator.mustStumble ?? false;
+    gladiator.ensnared = gladiator.ensnared ?? false;
+    gladiator.lostMovementPhases = gladiator.lostMovementPhases ?? 0;
+    next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
+    next.executed[gladiator.id] = next.executed[gladiator.id] ?? emptyTurnPlots();
+  });
+  return next;
+};
+
+const plottedOrder = (state, gladiatorId) => {
+  const phasePlots = state.plots?.[gladiatorId] ?? {};
+  return phasePlots[state.phase] ?? phasePlots[String(state.phase)] ?? null;
+};
+
+export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
+  const next = initializeMatchProgress(clone(state));
+  if (next.phaseStep !== 'plot') {
+    throw new Error('Phase orders can only be plotted during the plot step.');
+  }
+
+  const gladiator = findGladiator(next, gladiatorId);
+  const notation = typeof orderInput === 'string'
+    ? orderInput
+    : parseOrder(orderInput).notation;
+  const validation = validateOrder(next, gladiator, notation);
+  if (!validation.ok) {
+    const error = new Error(validation.errors.join(' '));
+    error.validation = validation;
+    throw error;
+  }
+
+  next.plots[gladiatorId][next.phase] = {
+    notation: validation.order.notation,
+    plottedAt: {turn: next.turn, phase: next.phase},
+  };
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'phaseOrderPlotted',
+      gladiatorId,
+      turn: next.turn,
+      phase: next.phase,
+      notation: validation.order.notation,
+    },
+  ];
+  return next;
+};
+
+export const clearPhaseOrder = (state, gladiatorId) => {
+  const next = initializeMatchProgress(clone(state));
+  next.plots[gladiatorId][next.phase] = null;
+  return next;
+};
+
+const centroidOf = (hexes) => {
+  if (hexes.length === 0) {
+    return ORIGIN;
+  }
+  const sum = hexes.reduce(
+    (acc, hex) => ({q: acc.q + hex.q, r: acc.r + hex.r, s: acc.s + hex.s}),
+    {q: 0, r: 0, s: 0},
+  );
+  return cubeRound(sum.q / hexes.length, sum.r / hexes.length, sum.s / hexes.length);
+};
+
+const translateGladiators = (gladiators, delta) => {
+  gladiators.forEach((gladiator) => {
+    if (gladiator.position) {
+      gladiator.position = cubeAdd(gladiator.position, delta);
+    }
+  });
+};
+
+export const recenterIfNeeded = (state) => {
+  const radius = state.map?.radius ?? MAP_RADIUS;
+  const positions = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
+  if (positions.every((hex) => isOnPrintedMap(hex, radius))) {
+    return {shifted: false, delta: ORIGIN};
+  }
+
+  let guard = 0;
+  let totalDelta = ORIGIN;
+  while (state.gladiators.some((gladiator) => gladiator.position && !isOnPrintedMap(gladiator.position, radius)) && guard < 24) {
+    guard += 1;
+    const current = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
+    const centroid = centroidOf(current);
+    let delta = cubeSubtract(ORIGIN, centroid);
+
+    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
+      const farthest = current
+        .slice()
+        .sort((a, b) => cubeDistance(b, ORIGIN) - cubeDistance(a, ORIGIN))[0];
+      const distance = cubeDistance(farthest, ORIGIN);
+      const target = cubeRound(
+        (farthest.q * radius) / distance,
+        (farthest.r * radius) / distance,
+        (farthest.s * radius) / distance,
+      );
+      delta = cubeSubtract(target, farthest);
+    }
+
+    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
+      break;
+    }
+
+    translateGladiators(state.gladiators, delta);
+    totalDelta = cubeAdd(totalDelta, delta);
+  }
+
+  return {shifted: true, delta: totalDelta};
+};
+
+const applyStumbleFallCheck = (state, gladiator, rng) => {
+  const rolls = rollDice(2, rng);
+  const total = rolls[0] + rolls[1] + (gladiator.characteristics?.ag ?? 0);
+  const fell = total <= 7;
+  state.log.push({
+    type: 'stumbleFallCheck',
+    gladiatorId: gladiator.id,
+    rolls,
+    agility: gladiator.characteristics?.ag ?? 0,
+    total,
+    fell,
+    rule: '14.3 / errata 6.3',
+  });
+  if (fell) {
+    gladiator.posture = 'prone';
+    gladiator.mustStumble = false;
+  }
+  return fell;
+};
+
+const recordDeferredSpecials = (state, gladiator, order, preview) => {
+  if (order.family === 'R') {
+    state.pending.recoveries.push({
+      gladiatorId: gladiator.id,
+      hook: 'M6',
+      rule: '4.321 / 12.6',
+    });
+  }
+  if (order.kick) {
+    state.pending.kicks.push({
+      gladiatorId: gladiator.id,
+      direction: order.kick,
+      hook: 'M6',
+      rule: '4.322 / 12.7',
+      writtenActions: order.tokens.length,
+    });
+  }
+  if (order.net) {
+    state.pending.netActions.push({
+      gladiatorId: gladiator.id,
+      action: order.net,
+      layHex: order.layHex,
+      hook: 'M8',
+      rule: '4.35 / 17',
+    });
+  }
+  void preview;
+};
+
+export const executeMovementStep = (state) => {
+  const next = initializeMatchProgress(clone(state));
+  const rng = rngFromState(next);
+  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  next.phaseStep = 'movement';
+
+  const planned = next.gladiators.map((gladiator) => {
+    const plotted = plottedOrder(next, gladiator.id);
+    let notation = plotted?.notation ?? '';
+    if (gladiator.mustStumble && !notation) {
+      notation = 'S';
+    }
+    const validation = validateOrder(next, gladiator, notation, {allowIllegal: true});
+    return {gladiator, notation, validation};
+  });
+
+  planned.forEach(({gladiator, validation}) => {
+    if (gladiator.mustStumble || validation.order?.family === 'S') {
+      const fell = applyStumbleFallCheck(next, gladiator, rng);
+      gladiator.fellDuringStumble = fell;
+    } else {
+      gladiator.fellDuringStumble = false;
+    }
+  });
+
+  planned.forEach(({gladiator, notation, validation}) => {
+    const illegal = !validation.ok;
+    const skipped = gladiator.fellDuringStumble || illegal || !notation;
+    let preview = null;
+
+    if (!skipped) {
+      preview = executeOrderOnGladiator(gladiator, notation);
+      recordDeferredSpecials(next, gladiator, validation.order, preview);
+      if (validation.consumesAllowance) {
+        gladiator.phasesMovedThisTurn = (gladiator.phasesMovedThisTurn ?? 0) + 1;
+      }
+    } else if (illegal && notation) {
+      next.log.push({
+        type: 'illegalOrderTreatedAsNoMovement',
+        gladiatorId: gladiator.id,
+        notation,
+        errors: validation.errors,
+        rule: '6.6',
+      });
+    }
+
+    if (validation.order?.family === 'S' || gladiator.mustStumble) {
+      gladiator.mustStumble = false;
+    }
+
+    next.executed[gladiator.id][next.phase] = {
+      notation: skipped ? '' : notation,
+      illegal,
+      fellProne: Boolean(gladiator.fellDuringStumble),
+      position: gladiator.position,
+      facing: gladiator.facing,
+      posture: gladiator.posture,
+    };
+
+    next.log.push({
+      type: 'movementExecuted',
+      gladiatorId: gladiator.id,
+      notation: skipped ? '' : notation,
+      position: gladiator.position,
+      facing: gladiator.facing,
+      path: preview?.path ?? [gladiator.position],
+    });
+  });
+
+  const recenter = recenterIfNeeded(next);
+  if (recenter.shifted) {
+    next.log.push({
+      type: 'mapRecentered',
+      delta: recenter.delta,
+      rule: '6.7',
+      note: 'Dropped items stay in their arena hexes and are not shifted with the gladiators.',
+    });
+  }
+
+  next.log.push({
+    type: 'collisionHook',
+    hook: 'M3',
+    rule: '4.33',
+    note: 'Collision resolution is deferred to M3.',
+  });
+
+  next.rngState = rng.getState();
+  next.phaseStep = 'stunRecovery';
+  return next;
+};
+
+export const resolveStunRecoveryHook = (state) => {
+  const next = clone(state);
+  next.phaseStep = 'netAttacks';
+  next.log = [
+    ...(next.log ?? []),
+    {type: 'stunRecoveryHook', hook: 'M5', rule: '4.34'},
+  ];
+  return next;
+};
+
+export const resolveNetAttacksHook = (state) => {
+  const next = clone(state);
+  next.phaseStep = 'combat';
+  next.log = [
+    ...(next.log ?? []),
+    {type: 'netAttacksHook', hook: 'M8', rule: '4.35', pending: next.pending?.netActions ?? []},
+  ];
+  return next;
+};
+
+export const resolveCombatHook = (state) => {
+  const next = clone(state);
+  next.log = [
+    ...(next.log ?? []),
+    {type: 'combatHook', hook: 'M4', rule: '4.36'},
+  ];
+  return advanceAfterCombat(next);
+};
+
+const advanceAfterCombat = (state) => {
+  const next = state;
+  if (next.phase >= PHASES_PER_TURN) {
+    next.turn += 1;
+    next.phase = 1;
+    next.gladiators.forEach((gladiator) => {
+      gladiator.phasesMovedThisTurn = 0;
+      next.plots[gladiator.id] = emptyTurnPlots();
+      next.executed[gladiator.id] = emptyTurnPlots();
+    });
+    next.log.push({type: 'turnAdvanced', turn: next.turn});
+  } else {
+    next.phase += 1;
+    next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});
+  }
+  next.phaseStep = 'plot';
+  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  return next;
+};
+
+export const advancePhaseStep = (state) => {
+  const current = initializeMatchProgress(clone(state));
+  switch (current.phaseStep) {
+    case 'plot':
+      return executeMovementStep(current);
+    case 'movement':
+      return resolveStunRecoveryHook(current);
+    case 'stunRecovery':
+      return resolveNetAttacksHook(current);
+    case 'netAttacks':
+      return resolveCombatHook(current);
+    case 'combat':
+      return resolveCombatHook(current);
+    default:
+      return executeMovementStep(current);
+  }
+};
+
+export const advancePhase = (state) => {
+  let next = initializeMatchProgress(clone(state));
+  if (next.phaseStep === 'plot' || !next.phaseStep) {
+    next = executeMovementStep(next);
+  }
+  if (next.phaseStep === 'stunRecovery') {
+    next = resolveStunRecoveryHook(next);
+  }
+  if (next.phaseStep === 'netAttacks') {
+    next = resolveNetAttacksHook(next);
+  }
+  if (next.phaseStep === 'combat') {
+    next = resolveCombatHook(next);
+  }
+  return next;
+};
+
+export const dropItem = (state, item) => {
+  const next = initializeMatchProgress(clone(state));
+  const owner = item.ownerId ? findGladiator(next, item.ownerId) : null;
+  const position = item.position ?? owner?.position;
+  next.droppedItems.push({
+    id: item.id ?? `item-${next.droppedItems.length + 1}`,
+    kind: item.kind,
+    position,
+    ownerId: item.ownerId ?? null,
+  });
+
+  if (owner && item.kind === 'weapon') {
+    owner.weapon = {...owner.weapon, held: false, dropped: true};
+  }
+  if (owner && item.kind === 'shield') {
+    owner.shield = {...owner.shield, present: false, dropped: true};
+  }
+  if (owner && item.kind === 'net') {
+    owner.net = {...owner.net, held: false, dropped: true};
+  }
+
+  next.log = [
+    ...(next.log ?? []),
+    {type: 'itemDropped', kind: item.kind, position, ownerId: item.ownerId ?? null},
+  ];
+  return next;
+};
+
+export {remainingAllowance, previewOrderGeometry};

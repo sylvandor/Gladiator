@@ -1,5 +1,12 @@
 import {applyStandardMove, applyTurn, findGladiator} from './movement.js';
 import {createMatch} from './setup.js';
+import {
+  advancePhase,
+  advancePhaseStep,
+  clearPhaseOrder,
+  dropItem,
+  plotPhaseOrder,
+} from './turn.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -13,6 +20,16 @@ export const reduce = (state, action) => {
       return createMatch(action.payload ?? {});
     case 'REPLACE_STATE':
       return clone(action.payload);
+    case 'PLOT_PHASE_ORDER':
+      return plotPhaseOrder(state, action.payload?.gladiatorId, action.payload?.order ?? action.payload?.notation);
+    case 'CLEAR_PHASE_ORDER':
+      return clearPhaseOrder(state, action.payload?.gladiatorId);
+    case 'ADVANCE_PHASE':
+      return advancePhase(state);
+    case 'ADVANCE_PHASE_STEP':
+      return advancePhaseStep(state);
+    case 'DROP_ITEM':
+      return dropItem(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
@@ -55,7 +72,12 @@ export const createEmptyState = () => ({
   status: 'empty',
   turn: 0,
   phase: 0,
+  phaseStep: 'plot',
   players: [],
   gladiators: [],
+  droppedItems: [],
+  plots: {},
+  executed: {},
+  pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
   log: [],
 });
