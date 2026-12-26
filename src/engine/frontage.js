@@ -144,7 +144,7 @@ export const applyCombatRotations = (state) => {
       return;
     }
 
-    if (engagement.leftHasRight && !engagement.rightHasLeft) {
+    if (engagement.leftHasRight && !engagement.rightHasLeft && right.conscious !== false) {
       right.facing = facingToward(right.position, left.position);
       engagement.rotated[right.id] = true;
       rotations.push({
@@ -153,7 +153,7 @@ export const applyCombatRotations = (state) => {
         facing: right.facing,
         rule: '8.12',
       });
-    } else if (engagement.rightHasLeft && !engagement.leftHasRight) {
+    } else if (engagement.rightHasLeft && !engagement.leftHasRight && left.conscious !== false) {
       left.facing = facingToward(left.position, right.position);
       engagement.rotated[left.id] = true;
       rotations.push({

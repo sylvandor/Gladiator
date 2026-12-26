@@ -161,9 +161,8 @@ const applyHelplessProneSurrender = (state) => {
       continue;
     }
     const attackCf = availableCombatFactors(state, opponent.id).available;
-    const defenseCf = defender.conscious === false
-      ? 0
-      : Math.floor((availableCombatFactors(state, defender.id).available ?? 0) / 2);
+    const defenseBase = Math.max(0, (defender.cf?.current ?? 0) - (defender.stun ?? 0));
+    const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
       state.log = [
         ...(state.log ?? []),
@@ -196,6 +195,7 @@ export const beginCombatPhase = (state) => {
   }
 
   const {engagements, rotations} = applyCombatRotations(next);
+  next.combat = {engagements, rotations};
   if (applyHelplessProneSurrender(next)) {
     next.combat = null;
     next.phaseStep = 'plot';

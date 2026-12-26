@@ -489,6 +489,32 @@ describe('shield damage, stun, and victory', () => {
     expect(begun.state.status).toBe('ended');
     expect(begun.state.victory?.winnerId).toBe('g1');
     expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+
+    let positional = createMatch({
+      seed: 12,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    positional = {
+      ...positional,
+      gladiators: positional.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        cf: index === 0 ? {current: 0, max: gladiator.cf.max} : {current: 2, max: gladiator.cf.max},
+        conscious: index === 1 ? false : true,
+        posture: index === 1 ? 'prone' : 'standing',
+        stun: index === 1 ? 4 : 0,
+      })),
+    };
+    const facingBefore = positional.gladiators[1].facing;
+    const positionalEnd = beginCombatPhase(positional);
+    expect(positionalEnd.state.gladiators[1].facing).toBe(facingBefore);
+    expect(positionalEnd.state.status).toBe('ended');
+    expect(positionalEnd.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
   });
 
   it('ends the match when only one living gladiator remains and survives JSON round-trip', () => {
