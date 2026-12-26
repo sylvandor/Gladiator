@@ -295,6 +295,9 @@ describe('turn and phase sequence', () => {
     }
 
     expect(remainingAllowance(state.gladiators[0])).toBe(0);
+    expect(validateOrder(state, state.gladiators[0], 'F').ok).toBe(true);
+    state = executeNotation(state, {g1: 'X', g2: ''});
+    expect(state.gladiators[0].endurance?.exceededAllowance).toBe(true);
     expect(validateOrder(state, state.gladiators[0], 'F').ok).toBe(false);
     expect(validateOrder(state, state.gladiators[0], 'X').ok).toBe(false);
   });

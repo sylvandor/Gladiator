@@ -97,6 +97,9 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (defender.posture === 'kneeling' && area === 5) {
     next = halfInFavorOfDefender(next);
   }
+  if (attacker.weapon?.recoveredThisPhase) {
+    next = halfInFavorOfDefender(next);
+  }
   return next;
 };
 

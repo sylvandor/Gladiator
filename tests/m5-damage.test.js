@@ -676,8 +676,9 @@ describe('seeded duel to a decision', () => {
             return;
           }
           const pool = availableCombatFactors(state, gladiator.id);
+          const armed = Boolean(gladiator.weapon?.held && !gladiator.weapon?.dropped);
           state = lockCombatAllocation(state, gladiator.id, {
-            attacks: pool.available > 1 ? [{area: 1, cf: Math.floor(pool.available / 2), order: 1}] : [],
+            attacks: armed && pool.available > 1 ? [{area: 1, cf: Math.floor(pool.available / 2), order: 1}] : [],
             defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
           });
         });

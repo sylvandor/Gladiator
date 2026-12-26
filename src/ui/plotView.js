@@ -293,6 +293,24 @@ const logLine = (entry, state) => {
       return `${name ?? 'Gladiator'} recovers ${entry.removed} stun (11.5); ${entry.stun} remain.`;
     case 'severedArteryWound':
       return `${name ?? 'Gladiator'} bleeds 1 wound in area ${entry.area} (SA).`;
+    case 'itemRecoveryAttempted':
+      return `${name ?? 'Gladiator'} recovery d${entry.die}${entry.drmTotal >= 0 ? '+' : ''}${entry.drmTotal}=${entry.total}: ${entry.recovered ? `recovered ${entry.kind}` : 'failed'} (12.61).`;
+    case 'itemKickResolved':
+      return entry.succeeded
+        ? `${name ?? 'Gladiator'} kicked ${entry.kind} ${entry.total} hex(es) (12.71).`
+        : `${name ?? 'Gladiator'} missed the kick; the item stays (12.72).`;
+    case 'itemThrown':
+      return `${name ?? 'Gladiator'} threw ${entry.kind} ${entry.distanceRoll} hex(es) (12.5).`;
+    case 'thrownWeaponHit':
+      return `Thrown weapon hit: CRT ${entry.result} (12.52).`;
+    case 'thrownShieldHit':
+      return `Thrown shield struck the head for ${entry.stun} stun (12.51).`;
+    case 'enduranceChecked':
+      return `${name ?? 'Gladiator'} endurance ${entry.total}: ${entry.lost ? 'lost 1 CF' : 'held'} (16.3).`;
+    case 'voluntarySurrender': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} surrendered.`;
+    }
     case 'matchEnded':
       return entry.draw ? 'Match over: no living gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
     case 'stumbleCritical':

@@ -58,6 +58,9 @@ export const canAttackTarget = (attacker, defender) => {
   if (attacker.ensnared) {
     return false;
   }
+  if (!attacker.weapon?.held || attacker.weapon?.dropped) {
+    return false;
+  }
   return isInCombatFront(attacker, defender, attackRangeFor(attacker));
 };
 

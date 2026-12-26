@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Gladiator">
+  <rect width="512" height="512" rx="96" fill="#8b1e1e"/>
+  <circle cx="256" cy="256" r="168" fill="#efe4cf"/>
+  <polygon points="256,108 292,196 388,196 312,252 340,344 256,292 172,344 200,252 124,196 220,196" fill="#c4a35a"/>
+  <rect x="236" y="300" width="40" height="92" rx="8" fill="#2a2118"/>
+</svg>

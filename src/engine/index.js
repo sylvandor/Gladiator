@@ -197,6 +197,24 @@ export {
   resolveWoundCheck,
   shieldBoxes,
 } from './damage.js';
+export {
+  handsInUse,
+  holdsWeapon,
+  holdsShield,
+  dropHeldItem,
+  recoveryModifiers,
+  attemptRecovery,
+  resolveKicks,
+  resolveRecoveries,
+  throwHeldItem,
+  voluntaryDropItem,
+} from './equipment.js';
+export {
+  turnMoveAllowance,
+  maxPhasesThisTurn,
+  applyEnduranceAtTurnStart,
+} from './endurance.js';
+export {voluntarySurrender} from './surrender.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {tables} from '../data/index.js';

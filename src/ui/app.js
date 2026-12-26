@@ -35,6 +35,7 @@ import {
   viewerState,
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
+import {renderGuidedStepBanner} from './guideView.js';
 
 const emptyDraftOrder = () => ({
   standard: null,
@@ -86,6 +87,7 @@ export const startApp = () => {
   const combatRoot = document.getElementById('combat-root');
   const actionLogRoot = document.getElementById('action-log-root');
   const victoryRoot = document.getElementById('victory-root');
+  const guidedRoot = document.getElementById('guided-step-root');
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
   const arenaControls = matchRoot.querySelector('.arena-controls');
@@ -253,6 +255,7 @@ export const startApp = () => {
     renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
     renderVictory(victoryRoot, game);
+    renderGuidedStepBanner(guidedRoot, game, 'match');
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
@@ -303,6 +306,7 @@ export const startApp = () => {
     showView();
     if (view === 'setup') {
       renderSetupView(setupRoot, draft);
+      renderGuidedStepBanner(guidedRoot, game, 'setup');
     } else {
       renderMatch();
     }
@@ -812,6 +816,40 @@ export const startApp = () => {
     showHint('');
     renderMatch();
   });
+
+  const currentActorId = () => {
+    if (game.playMode === 'hotseat') {
+      return game.combat?.currentGladiatorId ?? game.plotting?.currentGladiatorId ?? selectedGladiator()?.id;
+    }
+    return selectedGladiator()?.id;
+  };
+
+  document.getElementById('surrender-match')?.addEventListener('click', () => {
+    const gladiatorId = currentActorId();
+    if (!gladiatorId) {
+      return;
+    }
+    try {
+      applyGame(reduce(game, {type: 'SURRENDER', payload: {gladiatorId}}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  });
+
+  const throwItem = (kind) => {
+    const gladiatorId = currentActorId();
+    const direction = Number(document.getElementById('throw-direction')?.value ?? 1);
+    if (!gladiatorId) {
+      return;
+    }
+    try {
+      applyGame(reduce(game, {type: 'THROW_ITEM', payload: {gladiatorId, kind, direction}}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  };
+  document.getElementById('throw-weapon')?.addEventListener('click', () => throwItem('weapon'));
+  document.getElementById('throw-shield')?.addEventListener('click', () => throwItem('shield'));
 
   document.getElementById('advance-phase').addEventListener('click', () => {
     try {

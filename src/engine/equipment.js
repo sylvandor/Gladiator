@@ -1,0 +1,495 @@
+import {cubeDistance, cubeEquals, neighborInDirection} from './hex.js';
+import {parseOrder} from './orders.js';
+import {positionalAdvantageForAttack} from './positional.js';
+import {createSeededRng, rollDice, rolld6} from './rng.js';
+import {lookupCrt, lookupWoundStun} from './tables.js';
+import {applyCrtDamage, availableCf, evaluateMatchEnd, finishMatch} from './damage.js';
+
+const clone = (state) => JSON.parse(JSON.stringify(state));
+
+const rngFromState = (state) => {
+  const rng = createSeededRng(state.seed ?? 0);
+  if (state.rngState != null) {
+    rng.setState(state.rngState);
+  }
+  return rng;
+};
+
+const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
+
+const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
+
+export const handsInUse = (gladiator) => {
+  let count = 0;
+  if (gladiator.weapon?.held && !gladiator.weapon?.dropped) {
+    count += 1;
+  }
+  if (gladiator.shield?.present && !gladiator.shield?.dropped) {
+    count += 1;
+  }
+  if (gladiator.net?.held && !gladiator.net?.dropped) {
+    count += 1;
+  }
+  return count;
+};
+
+export const holdsWeapon = (gladiator) =>
+  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped);
+
+export const holdsShield = (gladiator) =>
+  Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
+
+const nextItemId = (state) => `item-${(state.droppedItems ?? []).length + 1}-${state.turn ?? 0}-${state.phase ?? 0}`;
+
+export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
+  if (kind === 'weapon' && !holdsWeapon(gladiator)) {
+    return null;
+  }
+  if (kind === 'shield' && !holdsShield(gladiator)) {
+    return null;
+  }
+  if (kind === 'net' && !(gladiator.net?.held && !gladiator.net?.dropped)) {
+    return null;
+  }
+  const directionRoll = rolld6(rng);
+  const distanceRoll = rolld6(rng);
+  const distance = distanceRoll - 1;
+  const facing = ((gladiator.facing + (directionRoll - 1)) % 6 + 6) % 6;
+  const position = distance <= 0
+    ? cloneHex(gladiator.position)
+    : neighborInDirection(gladiator.position, facing, distance);
+  state.droppedItems = state.droppedItems ?? [];
+  const item = {
+    id: nextItemId(state),
+    kind,
+    position,
+    ownerId: gladiator.id,
+    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+  };
+  state.droppedItems.push(item);
+  if (kind === 'weapon') {
+    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
+  }
+  if (kind === 'shield') {
+    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+  }
+  if (kind === 'net') {
+    gladiator.net = {...gladiator.net, held: false, dropped: true};
+  }
+  const entry = {
+    type: 'itemDropped',
+    kind,
+    position,
+    ownerId: gladiator.id,
+    directionRoll,
+    distanceRoll,
+    rule,
+  };
+  state.log = [...(state.log ?? []), entry];
+  return entry;
+};
+
+const kickDirectionFacing = (gladiator, kickNumber) =>
+  ((gladiator.facing + (Number(kickNumber) - 1)) % 6 + 6) % 6;
+
+const itemInHex = (state, hex) =>
+  (state.droppedItems ?? []).find((item) => cubeEquals(item.position, hex)) ?? null;
+
+const opponentRelativeToItem = (state, recoverer, item) => {
+  const opponents = (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.id !== recoverer.id && gladiator.alive !== false && gladiator.position,
+  );
+  const inHex = opponents.some((gladiator) => cubeEquals(gladiator.position, item.position));
+  const adjacent = opponents.some((gladiator) => cubeDistance(gladiator.position, item.position) === 1);
+  return {inHex, adjacent};
+};
+
+export const recoveryModifiers = (state, gladiator, item, context = {}) => {
+  const modifiers = [];
+  const push = (drm, reason) => {
+    if (drm) {
+      modifiers.push({drm, reason});
+    }
+  };
+  const opponent = opponentRelativeToItem(state, gladiator, item);
+  if (opponent.inHex) {
+    push(3, 'opponent in hex with item');
+  } else if (opponent.adjacent) {
+    push(2, 'opponent adjacent to item');
+  }
+  if (cubeDistance(gladiator.position, item.position) === 1) {
+    push(1, 'item in adjacent hex');
+  }
+  if (context.leftHex) {
+    push(1, 'moving out of starting hex');
+  }
+  if (context.quick) {
+    push(1, 'Quick (Q) move');
+  }
+  if (context.charge) {
+    push(2, 'Charge');
+  }
+  if (context.stumble) {
+    push(4, 'Stumble');
+  }
+  if (context.collided) {
+    push(4, 'collided before recovery');
+  }
+  if (gladiator.ensnared) {
+    push(6, 'ensnared');
+  }
+  push(gladiator.stun ?? 0, 'stun factors');
+  if (gladiator.type === 'heavy') {
+    push(1, 'heavy');
+  }
+  if (gladiator.type === 'light') {
+    push(-1, 'light');
+  }
+  if (gladiator.posture === 'kneeling') {
+    push(-2, 'kneeling');
+  }
+  if (item.kind === 'net') {
+    push(-3, 'net');
+  }
+  if (context.recoverMove && !context.collided) {
+    push(-6, 'R recover move');
+  }
+  push(-(gladiator.characteristics?.ag ?? 0), 'agility');
+  return modifiers;
+};
+
+const grantRecoveredItem = (gladiator, item) => {
+  if (item.kind === 'weapon') {
+    gladiator.weapon = {
+      kind: gladiator.weapon?.kind ?? 'sword',
+      held: true,
+      dropped: false,
+      recoveredThisPhase: true,
+    };
+  }
+  if (item.kind === 'shield') {
+    gladiator.shield = {
+      ...(gladiator.shield ?? {}),
+      size: gladiator.shield?.size ?? 'small',
+      present: true,
+      dropped: false,
+      ruined: Boolean(item.ruined),
+    };
+  }
+  if (item.kind === 'net') {
+    gladiator.net = {held: true, dropped: false};
+  }
+};
+
+export const attemptRecovery = (state, gladiator, item, rng, context = {}) => {
+  if (!item || handsInUse(gladiator) >= 2) {
+    return {attempted: false, recovered: false, reason: 'no free hand or item'};
+  }
+  if (gladiator.type === 'retiarius' && item.kind === 'shield' && gladiator.net?.held) {
+    return {attempted: false, recovered: false, reason: 'Retiarius holding net cannot pick up a shield (12.6)'};
+  }
+  const distance = cubeDistance(gladiator.position, item.position);
+  if (distance > 1) {
+    return {attempted: false, recovered: false, reason: 'item not in current or adjacent hex'};
+  }
+  const modifiers = recoveryModifiers(state, gladiator, item, context);
+  const drmTotal = modifiers.reduce((sum, entry) => sum + entry.drm, 0);
+  const die = rolld6(rng);
+  const total = die + drmTotal;
+  const recovered = total <= 0;
+  if (recovered) {
+    state.droppedItems = (state.droppedItems ?? []).filter((entry) => entry.id !== item.id);
+    grantRecoveredItem(gladiator, item);
+  }
+  const entry = {
+    type: 'itemRecoveryAttempted',
+    gladiatorId: gladiator.id,
+    itemId: item.id,
+    kind: item.kind,
+    die,
+    drmTotal,
+    modifiers,
+    total,
+    recovered,
+    rule: '12.61',
+  };
+  state.log = [...(state.log ?? []), entry];
+  return entry;
+};
+
+const nearestRecoverable = (state, gladiator) => {
+  const items = (state.droppedItems ?? []).filter((item) =>
+    item.position && gladiator.position && cubeDistance(item.position, gladiator.position) <= 1,
+  );
+  items.sort((a, b) => cubeDistance(a.position, gladiator.position) - cubeDistance(b.position, gladiator.position));
+  return items[0] ?? null;
+};
+
+export const resolveKicks = (state, rng) => {
+  const results = [];
+  (state.pending?.kicks ?? []).forEach((kick) => {
+    const gladiator = findGladiator(state, kick.gladiatorId);
+    if (!gladiator || gladiator.alive === false) {
+      return;
+    }
+    const hex = kick.hex ?? gladiator.position;
+    const item = itemInHex(state, hex);
+    if (!item) {
+      const miss = {
+        type: 'itemKickResolved',
+        gladiatorId: gladiator.id,
+        missed: true,
+        reason: 'no item in kick hex',
+        rule: '12.7',
+      };
+      state.log.push(miss);
+      results.push(miss);
+      return;
+    }
+    const written = kick.writtenActions ?? 2;
+    const die = rolld6(rng);
+    const total = die - written;
+    const succeeded = total > 0;
+    if (succeeded) {
+      const facing = kickDirectionFacing(
+        {facing: kick.facing ?? gladiator.facing},
+        kick.direction,
+      );
+      item.position = neighborInDirection(item.position, facing, total);
+    }
+    const entry = {
+      type: 'itemKickResolved',
+      gladiatorId: gladiator.id,
+      itemId: item.id,
+      kind: item.kind,
+      die,
+      writtenActions: written,
+      total,
+      succeeded,
+      position: cloneHex(item.position),
+      rule: '12.71 / 12.72',
+    };
+    state.log.push(entry);
+    results.push(entry);
+  });
+  return results;
+};
+
+export const resolveRecoveries = (state, rng, traces = []) => {
+  const results = [];
+  const collided = new Set(
+    (state.pending?.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
+  );
+  state.gladiators.forEach((gladiator) => {
+    if (gladiator.alive === false || gladiator.conscious === false) {
+      return;
+    }
+    if (handsInUse(gladiator) >= 2) {
+      return;
+    }
+    const executed = state.executed?.[gladiator.id]?.[state.phase]
+      ?? state.executed?.[gladiator.id]?.[String(state.phase)];
+    const order = parseOrder(executed?.notation ?? '');
+    const trace = traces.find((entry) => entry.gladiatorId === gladiator.id);
+    const item = nearestRecoverable(state, gladiator);
+    if (!item) {
+      return;
+    }
+    const sameHex = cubeEquals(item.position, gladiator.position);
+    const recoverMove = order.family === 'R';
+    if (!recoverMove && !sameHex) {
+      return;
+    }
+    const result = attemptRecovery(state, gladiator, item, rng, {
+      leftHex: Boolean(trace?.leftHex),
+      quick: Boolean(order.quick),
+      charge: order.family === 'C',
+      stumble: order.family === 'S' || Boolean(gladiator.mustStumble),
+      collided: collided.has(gladiator.id),
+      recoverMove,
+    });
+    results.push(result);
+  });
+  return results;
+};
+
+const defenseForArea = (state, defenderId, area) => {
+  const allocation = state.combat?.allocations?.[defenderId];
+  if (!allocation || allocation.hidden) {
+    return 0;
+  }
+  let defense = allocation.defense?.[area] ?? allocation.defense?.[String(area)] ?? 0;
+  const defender = findGladiator(state, defenderId);
+  if (defender?.posture === 'prone') {
+    defense = Math.floor(defense / 2);
+  }
+  return defense;
+};
+
+const applyThrownShield = (state, thrower, target, rng) => {
+  const rolls = rollDice(2, rng);
+  const dice = rolls[0] + rolls[1];
+  const total = dice - 1;
+  const row = lookupWoundStun(total);
+  target.stun = (target.stun ?? 0) + (row.stun ?? 0);
+  if ((target.stun ?? 0) > 0 && availableCf(target) <= 0) {
+    target.conscious = false;
+    target.posture = 'prone';
+  }
+  const entry = {
+    type: 'thrownShieldHit',
+    throwerId: thrower.id,
+    targetId: target.id,
+    rolls,
+    dice,
+    total,
+    stun: row.stun,
+    area: 1,
+    rule: '12.51',
+  };
+  state.log.push(entry);
+  return entry;
+};
+
+const applyThrownWeapon = (state, thrower, target, rng, area) => {
+  const pa = positionalAdvantageForAttack(thrower, target, {
+    stumbling: Boolean(target.mustStumble),
+    rolling: false,
+  });
+  const attackCf = Math.max(0, pa.total);
+  const defenseCf = defenseForArea(state, target.id, area);
+  const rolls = rollDice(3, rng);
+  const dice = rolls.reduce((sum, value) => sum + value, 0);
+  const comparison = attackCf - defenseCf;
+  let column = 0;
+  let diceModifier = 0;
+  if (comparison < 0) {
+    diceModifier = comparison;
+  } else if (comparison > 5) {
+    column = 5;
+    diceModifier = comparison - 5;
+  } else {
+    column = comparison;
+  }
+  const modifiedRoll = dice + diceModifier;
+  const result = lookupCrt(Math.floor(modifiedRoll), column);
+  const event = {
+    type: 'thrownWeaponHit',
+    attackerId: thrower.id,
+    defenderId: target.id,
+    area,
+    attackCf,
+    defenseCf,
+    rolls,
+    dice,
+    column,
+    diceModifier,
+    modifiedRoll,
+    result,
+    positional: pa.total,
+    rule: '12.52 / 12.53',
+  };
+  state.log.push(event);
+  const damage = applyCrtDamage(state, event, rng, state.combat, null);
+  if (damage) {
+    event.damage = damage;
+  }
+  return event;
+};
+
+export const throwHeldItem = (state, payload = {}) => {
+  const next = clone(state);
+  if (next.status === 'ended') {
+    throw new Error('The match is already over.');
+  }
+  const gladiator = findGladiator(next, payload.gladiatorId);
+  if (!gladiator || gladiator.alive === false) {
+    throw new Error('Only a living gladiator may throw a weapon or shield.');
+  }
+  if (gladiator.ensnared) {
+    throw new Error('An ensnared gladiator cannot throw a weapon or shield (12.5).');
+  }
+  const kind = payload.kind;
+  if (kind !== 'weapon' && kind !== 'shield') {
+    throw new Error('Throw kind must be weapon or shield.');
+  }
+  if (kind === 'weapon' && !holdsWeapon(gladiator)) {
+    throw new Error('This gladiator is not holding a weapon.');
+  }
+  if (kind === 'shield' && !holdsShield(gladiator)) {
+    throw new Error('This gladiator is not holding a shield.');
+  }
+  const direction = Number(payload.direction);
+  if (!Number.isInteger(direction) || direction < 1 || direction > 6) {
+    throw new Error('Throw direction must be 1–6 (12.41).');
+  }
+  const inCombat = next.phaseStep === 'combat' || Boolean(next.combat);
+  if (!inCombat && next.phaseStep !== 'plot') {
+    // 12.5: any time during combat resolution; also allow a voluntary discard while plotting.
+  }
+
+  const rng = rngFromState(next);
+  const distanceRoll = rolld6(rng);
+  const facing = ((gladiator.facing + (direction - 1)) % 6 + 6) % 6;
+  const position = neighborInDirection(gladiator.position, facing, distanceRoll);
+  next.droppedItems = next.droppedItems ?? [];
+  const item = {
+    id: nextItemId(next),
+    kind,
+    position,
+    ownerId: gladiator.id,
+    thrown: true,
+    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+  };
+  next.droppedItems.push(item);
+  if (kind === 'weapon') {
+    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
+  }
+  if (kind === 'shield') {
+    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+  }
+
+  const target = next.gladiators.find((other) =>
+    other.id !== gladiator.id
+    && other.alive !== false
+    && cubeEquals(other.position, position),
+  );
+  const throwLog = {
+    type: 'itemThrown',
+    gladiatorId: gladiator.id,
+    kind,
+    direction,
+    distanceRoll,
+    position,
+    targetId: target?.id ?? null,
+    rule: '12.5',
+  };
+  next.log = [...(next.log ?? []), throwLog];
+
+  if (target) {
+    if (kind === 'shield') {
+      applyThrownShield(next, gladiator, target, rng);
+    } else {
+      const areaRoll = rolld6(rng);
+      const area = payload.area ?? (areaRoll === 6 ? 1 : areaRoll);
+      applyThrownWeapon(next, gladiator, target, rng, area);
+    }
+  }
+
+  next.rngState = rng.getState();
+  evaluateMatchEnd(next);
+  return next;
+};
+
+export const voluntaryDropItem = (state, payload = {}) =>
+  throwHeldItem(state, payload);
+
+export const clearRecoveredWeaponFlags = (state) => {
+  state.gladiators.forEach((gladiator) => {
+    if (gladiator.weapon?.recoveredThisPhase) {
+      gladiator.weapon = {...gladiator.weapon, recoveredThisPhase: false};
+    }
+  });
+};
+
+export {finishMatch};

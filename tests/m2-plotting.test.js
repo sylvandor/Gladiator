@@ -82,7 +82,7 @@ describe('hotseat turn plotting', () => {
 
   it('rejects a turn plot that exceeds movement allowance at lock-in', () => {
     let state = acknowledgeHandoff(hotseatMatch(['heavy', 'heavy']));
-    state = plotPhases(state, 'g1', {1: 'F', 2: 'F', 3: 'X', 4: 'B', 5: 'SFL'});
+    state = plotPhases(state, 'g1', {1: 'F', 2: 'F', 3: 'X', 4: 'B', 5: 'SFL', 6: 'SFR'});
     const validation = validateTurnPlot(state, 'g1');
     expect(validation.ok).toBe(false);
     expect(validation.errors.join(' ')).toMatch(/allowance/i);

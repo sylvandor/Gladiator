@@ -9,6 +9,8 @@ import {
   isOnPrintedMap,
 } from './hex.js';
 import {validateOrder, remainingAllowance} from './legality.js';
+import {resolveKicks, resolveRecoveries, clearRecoveredWeaponFlags} from './equipment.js';
+import {applyEnduranceAtTurnStart, markAllowanceExceeded} from './endurance.js';
 import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {createSeededRng, rollDice} from './rng.js';
@@ -210,21 +212,24 @@ const applyStumbleFallCheck = (state, gladiator, rng) => {
   return fell;
 };
 
-const recordDeferredSpecials = (state, gladiator, order, preview) => {
+const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
   if (order.family === 'R') {
     state.pending.recoveries.push({
       gladiatorId: gladiator.id,
-      hook: 'M6',
       rule: '4.321 / 12.6',
     });
   }
   if (order.kick) {
+    const kickIndex = order.tokens.findIndex((token) => /^\(K[1-6]\)$/.test(token));
+    const standardIndex = order.tokens.findIndex((token) => token === order.standard);
+    const kickBeforeMove = kickIndex >= 0 && standardIndex >= 0 && kickIndex < standardIndex;
     state.pending.kicks.push({
       gladiatorId: gladiator.id,
       direction: order.kick,
-      hook: 'M6',
       rule: '4.322 / 12.7',
       writtenActions: order.tokens.length,
+      hex: kickBeforeMove ? (start?.position ?? preview?.path?.[0] ?? gladiator.position) : (preview?.position ?? gladiator.position),
+      facing: kickBeforeMove ? (start?.facing ?? gladiator.facing) : gladiator.facing,
     });
   }
   if (order.net) {
@@ -297,9 +302,10 @@ export const executeMovementStep = (state, options = {}) => {
 
     if (!skipped) {
       preview = executeOrderOnGladiator(gladiator, notation);
-      recordDeferredSpecials(next, gladiator, validation.order, preview);
+      recordDeferredSpecials(next, gladiator, validation.order, preview, starts[gladiator.id]);
       if (validation.consumesAllowance) {
         gladiator.phasesMovedThisTurn = (gladiator.phasesMovedThisTurn ?? 0) + 1;
+        markAllowanceExceeded(gladiator);
       }
     } else if (illegal && notation) {
       next.log.push({
@@ -334,6 +340,8 @@ export const executeMovementStep = (state, options = {}) => {
     });
   });
 
+  resolveKicks(next, rng);
+
   const traces = next.gladiators.map((gladiator) => {
     const executed = next.executed[gladiator.id][next.phase];
     const trace = buildMovementTrace(gladiator, executed?.notation ?? '', starts[gladiator.id]);
@@ -358,6 +366,8 @@ export const executeMovementStep = (state, options = {}) => {
     executed.facing = gladiator.facing;
     executed.posture = gladiator.posture;
   });
+
+  resolveRecoveries(next, rng, collisionResult.traces ?? traces);
 
   const recenter = recenterIfNeeded(next);
   if (recenter.shifted) {
@@ -414,6 +424,7 @@ const advanceAfterCombat = (state) => {
     next.combat = null;
     return next;
   }
+  clearRecoveredWeaponFlags(next);
   if (next.phase >= PHASES_PER_TURN) {
     next.turn += 1;
     next.phase = 1;
@@ -424,6 +435,9 @@ const advanceAfterCombat = (state) => {
     });
     next.log.push({type: 'turnAdvanced', turn: next.turn});
     applyLimpAtTurnStart(next);
+    const rng = rngFromState(next);
+    applyEnduranceAtTurnStart(next, rng);
+    next.rngState = rng.getState();
   } else {
     next.phase += 1;
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});

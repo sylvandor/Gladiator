@@ -144,6 +144,12 @@ export const renderCombatPanel = (root, state, draft) => {
         <li>Positional advantage ${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}</li>
         <li>${canAttack ? 'May attack the engaged opponent (8.1).' : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
+        ${pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
+        ${actor.weapon?.recoveredThisPhase ? '<li>Recovered weapon attacks are halved this phase (12.63).</li>' : ''}
+        ${actor.posture === 'kneeling' ? '<li>Kneeling attacks are halved (13.3).</li>' : ''}
+        ${actor.posture === 'prone' ? '<li>Prone: you cannot attack; defense is halved (15.3, 15.4).</li>' : ''}
+        ${(!actor.weapon?.held || actor.weapon?.dropped) ? '<li>Unarmed: you cannot attack until you recover a weapon (12.2).</li>' : ''}
+        ${(!actor.shield?.present || actor.shield?.dropped) ? '<li>No shield: S results are treated as P (8.6).</li>' : ''}
       </ul>
       <div class="combat-columns">
         <div>

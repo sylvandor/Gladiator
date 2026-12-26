@@ -23,6 +23,8 @@ import {
   dropItem,
   plotPhaseOrder,
 } from './turn.js';
+import {throwHeldItem} from './equipment.js';
+import {voluntarySurrender} from './surrender.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -79,6 +81,10 @@ export const reduce = (state, action) => {
       return resolveCombatPhase(state);
     case 'DROP_ITEM':
       return dropItem(state, action.payload ?? {});
+    case 'THROW_ITEM':
+      return throwHeldItem(state, action.payload ?? {});
+    case 'SURRENDER':
+      return voluntarySurrender(state, action.payload?.gladiatorId);
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
       const gladiator = findGladiator(next, action.payload?.gladiatorId);

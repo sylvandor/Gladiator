@@ -3,7 +3,8 @@ import {
   parseOrder,
   specialAllowedWith,
 } from './orders.js';
-import {orderConsumesAllowance, remainingAllowance, validateOrder} from './legality.js';
+import {orderConsumesAllowance, validateOrder} from './legality.js';
+import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
 
 export const PLAY_MODES = {
@@ -249,7 +250,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
   const errors = [];
   const phases = [];
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+  const allowance = turnMoveAllowance(gladiator);
+  const maxPhases = maxPhasesThisTurn(gladiator);
 
   if (!isLivingPlotter(gladiator)) {
     return {
@@ -285,8 +287,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
       if (gladiator.mustStumble && phase === 1 && order.family !== 'S') {
         phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
       }
-      if (orderConsumesAllowance(order, gladiator) && used >= allowance && order.family !== 'S') {
-        phaseErrors.push(`Movement allowance exhausted (${gladiator.moveAllowance} phases this turn).`);
+      if (orderConsumesAllowance(order, gladiator) && used >= maxPhases && order.family !== 'S') {
+        phaseErrors.push(`Movement allowance exhausted, including the one extra 16.4 phase (${allowance} + 1).`);
       }
     }
 
@@ -307,9 +309,9 @@ export const validateTurnPlot = (state, gladiatorId) => {
     }
   }
 
-  if (used > allowance) {
+  if (used > maxPhases) {
     errors.push(
-      `Turn plot uses ${used} movement phases, exceeding the allowance of ${allowance} (6.1).`,
+      `Turn plot uses ${used} movement phases, exceeding the allowance of ${allowance} plus one 16.4 phase.`,
     );
   }
 
@@ -325,7 +327,7 @@ export const validateTurnPlot = (state, gladiatorId) => {
 
 export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
-  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+  const allowance = turnMoveAllowance(gladiator);
   let used = gladiator.phasesMovedThisTurn ?? 0;
   for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
     try {

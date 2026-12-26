@@ -163,6 +163,8 @@ export const logSheetModel = (gladiator, index = 0) => {
     stun: gladiator.stun ?? 0,
     stunLabel: formatStunStatus(gladiator.stun),
     mustStumble: Boolean(gladiator.mustStumble),
+    enduranceLosses: gladiator.endurance?.losses ?? 0,
+    exceededAllowance: Boolean(gladiator.endurance?.exceededAllowance),
     weaponLabel: formatWeaponStatus(gladiator.weapon),
     shieldLabel: formatShieldStatus(gladiator.shield),
     shieldSize: gladiator.shield?.size ?? null,
