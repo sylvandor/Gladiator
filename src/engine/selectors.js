@@ -124,9 +124,12 @@ export const logSheetModel = (gladiator, index = 0) => {
     ),
     phasesMovedThisTurn: gladiator.phasesMovedThisTurn ?? 0,
     posture: gladiator.posture,
-    postureLabel: postureLabel(gladiator.posture),
+    postureLabel: gladiator.conscious === false
+      ? 'Unconscious'
+      : postureLabel(gladiator.posture),
     stun: gladiator.stun ?? 0,
     stunLabel: formatStunStatus(gladiator.stun),
+    mustStumble: Boolean(gladiator.mustStumble),
     weaponLabel: formatWeaponStatus(gladiator.weapon),
     shieldLabel: formatShieldStatus(gladiator.shield),
     shieldSize: gladiator.shield?.size ?? null,

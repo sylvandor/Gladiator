@@ -183,29 +183,30 @@ Each phase, in order:
 ## 7. Movement Collisions
 
 - 7.1 Players may move gladiators one at a time to avoid confusion.
-- 7.2 A collision occurs when two gladiators try to occupy the same hex, or pass through each other (swap hexes). It can also occur by evasive reaction. If one gladiator moves into a hex the other is leaving, and the moving gladiator stops in the vacated hex, there is no collision.
-- 7.3 If a gladiator moves into or through a hex occupied by another gladiator who does not move, a collision occurs and the moving gladiator stops in the hex he occupied before entering the occupied hex.
-- 7.4 The collision hex is the contested hex. Exception: a Roll move that collides with a prone opponent who does not move forces the prone gladiator to surrender, ending the match (Advanced: Moment of Truth, 19.1).
-- 7.5 Impact Factor: each gladiator computes IF = die roll + DRMs. Highest IF is the attacker (ties reroll). The attacker may remain in the contested hex and push the other back, or vacate and leave the other in place. The loser then checks for stun (7.52).
-- **7.5 Collision Impact Factor DRMs** (Tables card, verified):
+- 7.2 Two gladiators cannot occupy the same hex. If their resolved written movement orders leave them in the same hex, a collision occurs. Collisions occur when both gladiators occupy the same hex after movement (exception: 7.3). A collision also occurs when two gladiators pass through each other and swap hexes. If one gladiator moves into a hex the other is leaving, and the moving gladiator stops in the vacated hex, there is no collision. When both gladiators move into the same hex without ending the phase there, it is treated as entering a vacated or just-passed-through hex, or as an evasive reaction, and no collision takes place.
+- 7.3 If a gladiator moves into or through a hex in which another gladiator both started and ended the movement phase, a collision occurs and the moving gladiator must stop in the occupied hex to resolve the collision. Whether he wins or loses, any remaining written movement beyond the collision hex is cancelled.
+- 7.4 Whenever a collision occurs it is resolved so that the loser vacates the contested hex as per 7.51. Exception: whenever a gladiator collides with a prone opponent who is not making a Roll move, the prone gladiator must surrender, ending the match (Advanced: Moment of Truth, 19.1).
+- 7.5 Impact Factor: each gladiator computes IF = die roll + DRMs. Highest IF is the attacker (ties reroll the dice). The attacker may remain in the contested hex and push the other back, or vacate and leave the other in place.
+- **7.5 Collision Impact Factor DRMs** (1981 rulebook and tables card):
   - +2 Heavy gladiator
   - +1 Medium gladiator
   - +2 Gladiator has large shield
   - −2 Gladiator has no shield
   - +2 Per hex the gladiator moved forward this phase
-  - −1 Per hex the gladiator sidestepped forward this phase
+  - +1 Per hex the gladiator sidestepped forward this phase
   - +4 Gladiator is rolling
   - −3 Gladiator is ensnared
   - −1 Per hex the gladiator moved or sidestepped backwards this phase
   - −2 Gladiator is kneeling
   - −3 Gladiator attempted to recover weapon/shield
-  - −1 Gladiator is stumbling
+  - −2 Gladiator is stumbling
+  - −1 Per stun factor of a previously stunned gladiator
   - +ST Add Strength modifier
   - +AG Add Agility modifier
   - Add modifier for positional advantage (8.2)
-- 7.51 The loser of the collision checks for stun on the Stun section of the Wound & Stun Severity Table (9.1).
-- 7.52 Assess stun and positional penalties from the collision, and check for falling prone (14.1).
-- 7.53 Assess stun and positional penalties due to the collision loser and check whether the defender stumbles (14.1). **Errata 7.53: this check is made immediately after stun resolution, but the stumble results and attacker benefits do not take effect until the next phase.**
+- 7.51 The highest Impact Factor is the attacker. Ties reroll. If the attacker remains, he faces the opponent, who vacates into the hex opposite the attacker's hex of entry. If the attacker did not move, the defender returns to the last hex occupied before the collision. If the attacker vacates, the defender remains in the contested hex. After placement, the gladiators face each other.
+- 7.52 Subtract the defender's IF from the attacker's IF. Add that collision DRM to a two-dice roll on the Stun section of the Wound & Stun Severity Table (9.1). Stun extras on that table (weapon drop, shield drop, prone) apply. Stun that reduces available CF to 0 or less causes unconsciousness and prone (11.4, 9.36).
+- 7.53 Assess stun and positional penalties due to the collision loser and check whether the defender stumbles (14.1). Being forced out of a hex by collision counts as moving directly backwards for 14.2 if the destination hex contains an object or prone body. **Errata 7.53: this check is made immediately after stun resolution, but the stumble results and attacker benefits do not take effect until the next phase.**
 - **Errata 7.5:** if both gladiators moved and end their movement in the same hex, a collision occurs but neither gladiator receives positional-advantage modifiers. This does not apply if one gladiator does not leave his hex and does not change facing.
 
 ## 8. Combat
@@ -346,7 +347,7 @@ Each phase, in order:
 - 11.1 Stun factors come from a collision (7.52) or a Critical Hit (9.5). The mechanics differ by source.
 - 11.2 Each stun factor temporarily reduces CF by one. Because the loss can be recovered, the CF Display is not changed. Stun factors are recorded in the Stun Display and subtracted from CF before Attack & Defense Allocation.
 - 11.3 Stun from combat Critical Hits takes effect immediately and reduces CFs available for other attacks and defenses in the current phase, in the same manner as CF lost to wounds (8.46).
-- 11.4 Stun that temporarily reduces CF to 0 or less renders the gladiator unconscious and prone (section 15) in the current hex.
+- 11.4 Stun that temporarily reduces CF to 0 or less renders the gladiator unconscious and prone (section 15) in the current hex. Collision stun uses the same available-CF test: current CF minus stun factors.
 - 11.5 Recovery from Stun: after all movement in a phase, including collision resolution, stunned gladiators may attempt recovery. Roll a die and subtract one less than the die roll from CON. The remainder is the number of stun factors from before that movement phase that may be removed. Deduct this positive number from the current stun total.
   - 11.51 If the result is 0 or negative, no stun factors are removed or added.
   - 11.52 Removed stun cannot exceed the stun present at the start of the movement phase. Stun cannot be removed before it occurs. Record the new total in the next Stun Display box.

@@ -37,6 +37,7 @@ const logSheetCard = (sheet, selected) => `
     <ul class="status-list">
       <li><span>Posture</span><strong>${escapeHtml(sheet.postureLabel)}</strong></li>
       <li><span>Stun</span><strong>${escapeHtml(sheet.stunLabel)}</strong></li>
+      <li><span>Stumble</span><strong>${sheet.mustStumble ? 'Next phase' : 'None'}</strong></li>
       <li><span>Weapon</span><strong>${escapeHtml(sheet.weaponLabel)}</strong></li>
       <li><span>Shield</span><strong>${escapeHtml(sheet.shieldLabel)}</strong></li>
     </ul>

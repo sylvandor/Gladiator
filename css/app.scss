@@ -589,6 +589,16 @@ select {
   box-shadow: 0 0 0 2px rgba(139, 30, 30, 0.18);
 }
 
+.collision-choice {
+  align-items: center;
+  color: var(--muted);
+}
+
+.collision-choice button.is-selected {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 2px rgba(139, 30, 30, 0.18);
+}
+
 .allowance-chip {
   margin: 0;
   padding: 0.35rem 0.7rem;

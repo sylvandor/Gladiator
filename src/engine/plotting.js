@@ -499,7 +499,8 @@ export const resolveNextPhase = (state) => {
 
   const turnBefore = current.turn;
   let next = revealCurrentPhaseOrders(current);
-  next = advancePhase(next);
+  next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
+  next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
   if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
     return beginHotseatTurn(next);

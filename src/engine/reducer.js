@@ -35,7 +35,7 @@ export const reduce = (state, action) => {
     case 'CLEAR_PHASE_ORDER':
       return clearPhaseOrder(state, action.payload?.gladiatorId);
     case 'ADVANCE_PHASE':
-      return advancePhase(state);
+      return advancePhase(state, action.payload ?? {});
     case 'ADVANCE_PHASE_STEP':
       return advancePhaseStep(state);
     case 'SET_PLAY_MODE':

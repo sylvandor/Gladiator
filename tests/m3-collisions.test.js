@@ -1,0 +1,357 @@
+import {describe, expect, it} from 'vitest';
+import {
+  advancePhase,
+  applyStationaryStops,
+  buildMovementTrace,
+  computeImpactFactor,
+  createMatch,
+  cube,
+  cubeEquals,
+  deserializeGameState,
+  detectCollisions,
+  executeMovementStep,
+  neighborInDirection,
+  plotPhaseOrder,
+  serializeGameState,
+} from '../src/engine/index.js';
+
+const startedMatch = (types = ['medium', 'heavy']) => createMatch({
+  seed: 1981,
+  gladiators: types.map((type, index) => ({
+    type,
+    name: `G${index + 1}`,
+    overrides: {
+      armorRoll: 4,
+      characteristicRolls: [6, 1],
+      characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14},
+    },
+  })),
+});
+
+const withGladiator = (state, id, patch) => ({
+  ...state,
+  gladiators: state.gladiators.map((gladiator) => (
+    gladiator.id === id ? {...gladiator, ...patch} : gladiator
+  )),
+});
+
+const placeFacing = (state, id, position, facing, extra = {}) =>
+  withGladiator(state, id, {position, facing, ...extra});
+
+const plotAndMove = (state, plots, options) => {
+  let next = state;
+  Object.entries(plots).forEach(([gladiatorId, notation]) => {
+    next = plotPhaseOrder(next, gladiatorId, notation);
+  });
+  return executeMovementStep(next, options);
+};
+
+const origin = cube(0, 0, 0);
+const south = neighborInDirection(origin, 3);
+const north = neighborInDirection(origin, 0);
+const southeast = neighborInDirection(origin, 2);
+const southwest = neighborInDirection(origin, 4);
+
+describe('collision detection', () => {
+  it('detects two gladiators ending in the same hex (7.2)', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', southwest, 1);
+    state = placeFacing(state, 'g2', southeast, 5);
+    const traces = [
+      buildMovementTrace(state.gladiators[0], 'F', state.gladiators[0]),
+      buildMovementTrace(state.gladiators[1], 'F', state.gladiators[1]),
+    ];
+    const collisions = detectCollisions(applyStationaryStops(traces));
+    expect(collisions.some((entry) => entry.kind === 'sameHex')).toBe(true);
+    expect(cubeEquals(traces[0].end, origin)).toBe(true);
+    expect(cubeEquals(traces[1].end, origin)).toBe(true);
+  });
+
+  it('detects a mover entering a stationary occupant and stops in that hex (7.3)', () => {
+    let state = startedMatch(['medium', 'heavy']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0);
+    const traces = applyStationaryStops([
+      buildMovementTrace(state.gladiators[0], 'C', state.gladiators[0]),
+      buildMovementTrace(state.gladiators[1], 'X', state.gladiators[1]),
+    ]);
+    expect(cubeEquals(traces[0].end, south)).toBe(true);
+    expect(detectCollisions(traces).some((entry) => entry.kind === 'stationary')).toBe(true);
+  });
+
+  it('detects a head-on hex swap (7.2)', () => {
+    let state = startedMatch(['light', 'light']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0);
+    const traces = [
+      buildMovementTrace(state.gladiators[0], 'F', state.gladiators[0]),
+      buildMovementTrace(state.gladiators[1], 'F', state.gladiators[1]),
+    ];
+    expect(detectCollisions(traces).some((entry) => entry.kind === 'swap')).toBe(true);
+  });
+
+  it('does not collide when a gladiator stops in a vacated hex (7.2)', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 3);
+    state = plotAndMove(state, {g1: 'F', g2: 'F'});
+    expect(state.log.some((entry) => entry.type === 'noCollision')).toBe(true);
+    expect(cubeEquals(state.gladiators[0].position, south)).toBe(true);
+  });
+});
+
+describe('Impact Factor DRMs', () => {
+  const collision = {kind: 'stationary', hex: south};
+
+  it('applies armor class, shield, Quick Move, charge, and posture modifiers', () => {
+    const heavy = {
+      id: 'g1',
+      type: 'heavy',
+      shield: {size: 'large', present: true, dropped: false},
+      characteristics: {st: 2, ag: 1},
+      posture: 'standing',
+      stun: 0,
+    };
+    const light = {
+      id: 'g2',
+      type: 'light',
+      shield: {size: null, present: false, dropped: false},
+      characteristics: {st: -1, ag: 0},
+      posture: 'kneeling',
+      stun: 2,
+      ensnared: true,
+    };
+    const chargeTrace = {
+      hexesForward: 3,
+      hexesSidestepForward: 0,
+      hexesBackward: 0,
+      rolling: false,
+      recovering: false,
+      stumbling: false,
+      leftHex: true,
+      changedFacing: false,
+      end: south,
+    };
+    const kneelTrace = {
+      hexesForward: 0,
+      hexesSidestepForward: 0,
+      hexesBackward: 0,
+      rolling: false,
+      recovering: false,
+      stumbling: true,
+      leftHex: false,
+      changedFacing: false,
+      end: south,
+    };
+
+    const heavyIf = computeImpactFactor(heavy, chargeTrace, light, kneelTrace, collision, 4);
+    const lightIf = computeImpactFactor(light, kneelTrace, heavy, chargeTrace, collision, 4);
+
+    expect(heavyIf.modifiers.find((entry) => entry.id === 'heavy').drm).toBe(2);
+    expect(heavyIf.modifiers.find((entry) => entry.id === 'largeShield').drm).toBe(2);
+    expect(heavyIf.modifiers.find((entry) => entry.id === 'hexForward').drm).toBe(6);
+    expect(heavyIf.modifiers.find((entry) => entry.id === 'positionalAdvantage').drm).toBe(6);
+    expect(heavyIf.impactFactor).toBe(4 + 2 + 2 + 6 + 2 + 1 + 6);
+
+    expect(lightIf.modifiers.find((entry) => entry.id === 'noShield').drm).toBe(-2);
+    expect(lightIf.modifiers.find((entry) => entry.id === 'kneeling').drm).toBe(-2);
+    expect(lightIf.modifiers.find((entry) => entry.id === 'stumbling').drm).toBe(-2);
+    expect(lightIf.modifiers.find((entry) => entry.id === 'stun').drm).toBe(-2);
+    expect(lightIf.modifiers.find((entry) => entry.id === 'ensnared').drm).toBe(-3);
+  });
+
+  it('counts Quick Move as two forward hexes and sidestep/back modifiers from the printed chart', () => {
+    const medium = {
+      id: 'g1',
+      type: 'medium',
+      shield: {size: 'small', present: true},
+      characteristics: {st: 0, ag: 0},
+      posture: 'standing',
+      stun: 0,
+    };
+    const quick = computeImpactFactor(medium, {
+      hexesForward: 2,
+      hexesSidestepForward: 0,
+      hexesBackward: 0,
+      leftHex: true,
+      changedFacing: false,
+      end: south,
+    }, medium, {leftHex: false, changedFacing: false, end: south, stumbling: false}, collision, 3);
+    const sidestep = computeImpactFactor(medium, {
+      hexesForward: 0,
+      hexesSidestepForward: 2,
+      hexesBackward: 0,
+      leftHex: true,
+      changedFacing: false,
+      end: south,
+    }, medium, {leftHex: false, changedFacing: false, end: south}, collision, 3);
+    const backward = computeImpactFactor(medium, {
+      hexesForward: 0,
+      hexesSidestepForward: 0,
+      hexesBackward: 1,
+      leftHex: true,
+      changedFacing: false,
+      end: south,
+    }, medium, {leftHex: false, changedFacing: false, end: south}, collision, 3);
+
+    expect(quick.modifiers.find((entry) => entry.id === 'hexForward').drm).toBe(4);
+    expect(sidestep.modifiers.find((entry) => entry.id === 'hexSidestepForward').drm).toBe(2);
+    expect(backward.modifiers.find((entry) => entry.id === 'hexBackward').drm).toBe(-1);
+  });
+});
+
+describe('collision resolution', () => {
+  const adjacentReady = (types = ['heavy', 'light']) => {
+    let state = startedMatch(types);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0);
+    return state;
+  };
+
+  it('resolves a stationary collision with IF, stun, pushback, and a structured log', () => {
+    const state = plotAndMove(adjacentReady(), {g1: 'F', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.impactFactors[resolved.attackerId].impactFactor)
+      .toBeGreaterThan(resolved.impactFactors[resolved.defenderId].impactFactor);
+    expect(resolved.stun.rolls).toHaveLength(2);
+    expect(resolved.stun.stun).toBeGreaterThanOrEqual(1);
+    expect(state.gladiators.find((gladiator) => gladiator.id === resolved.defenderId).stun)
+      .toBeGreaterThanOrEqual(1);
+    expect(cubeEquals(
+      state.gladiators.find((gladiator) => gladiator.id === resolved.attackerId).position,
+      resolved.hex,
+    ) || resolved.choice === 'vacate').toBe(true);
+    expect(state.pending.collisions).toHaveLength(1);
+  });
+
+  it('lets the attacker vacate and leave the defender in the contested hex (7.51)', () => {
+    const occupied = plotAndMove(adjacentReady(), {g1: 'F', g2: 'X'});
+    const collisionId = occupied.log.find((entry) => entry.type === 'collisionsDetected').collisions[0].id;
+    const vacated = plotAndMove(adjacentReady(), {g1: 'F', g2: 'X'}, {
+      collisionChoices: {[collisionId]: 'vacate'},
+    });
+    const resolved = vacated.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved.choice).toBe('vacate');
+    const defender = vacated.gladiators.find((gladiator) => gladiator.id === resolved.defenderId);
+    expect(cubeEquals(defender.position, resolved.hex)).toBe(true);
+  });
+
+  it('rerolls Impact Factor ties until one attacker remains', () => {
+    let state = adjacentReady(['medium', 'medium']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => ({
+        ...gladiator,
+        type: 'medium',
+        shield: {size: 'small', present: true, dropped: false},
+        characteristics: {tr: 10, st: 0, ag: 0, con: 4, w: 12},
+        stun: 0,
+      })),
+    };
+    const moved = plotAndMove(state, {g1: 'F', g2: 'F'});
+    const resolved = moved.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved.impactFactors[resolved.attackerId].impactFactor)
+      .not.toBe(resolved.impactFactors[resolved.defenderId].impactFactor);
+  });
+
+  it('resolves a hex-swap collision and leaves the two gladiators in different hexes', () => {
+    const state = plotAndMove(adjacentReady(['medium', 'medium']), {g1: 'F', g2: 'F'});
+    expect(state.log.some((entry) => entry.type === 'collisionsDetected'
+      && entry.collisions.some((collision) => collision.kind === 'swap'))).toBe(true);
+    expect(cubeEquals(state.gladiators[0].position, state.gladiators[1].position)).toBe(false);
+  });
+
+  it('creates a secondary collision when pushback lands in an occupied hex', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'medium', name: 'G1', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 10, st: 1, ag: 0, con: 4, w: 12}}},
+        {type: 'medium', name: 'G2', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 10, st: 0, ag: 0, con: 4, w: 12}}},
+        {type: 'medium', name: 'G3', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 10, st: 0, ag: 0, con: 4, w: 12}}},
+      ],
+    });
+    const contested = south;
+    const pushHex = neighborInDirection(contested, 3);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', contested, 0);
+    state = placeFacing(state, 'g3', pushHex, 0);
+    state = plotAndMove(state, {g1: 'F', g2: 'X', g3: 'X'});
+    expect(state.log.some((entry) => entry.type === 'collisionResolved')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'secondaryCollision')).toBe(true);
+    const occupants = {};
+    state.gladiators.forEach((gladiator) => {
+      const key = `${gladiator.position.q},${gladiator.position.r}`;
+      occupants[key] = (occupants[key] ?? 0) + 1;
+    });
+    expect(Object.values(occupants).every((count) => count === 1)).toBe(true);
+  });
+});
+
+describe('errata 7.5 and 7.53', () => {
+  it('suppresses positional advantage when both gladiators moved into the same hex (errata 7.5)', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', southwest, 1);
+    state = placeFacing(state, 'g2', southeast, 5);
+    state = plotAndMove(state, {g1: 'F', g2: 'F'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    Object.values(resolved.impactFactors).forEach((impact) => {
+      expect(impact.positionalAdvantage.suppressedByErrata75).toBe(true);
+    });
+  });
+
+  it('still allows positional modifiers when one gladiator neither left the hex nor changed facing (errata 7.5)', () => {
+    let state = startedMatch(['medium', 'heavy']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {posture: 'kneeling'});
+    state = plotAndMove(state, {g1: 'F', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    Object.values(resolved.impactFactors).forEach((impact) => {
+      expect(impact.positionalAdvantage.suppressedByErrata75).toBe(false);
+    });
+  });
+
+  it('checks stumble immediately after stun but delays the stumble to the next phase (errata 7.53)', () => {
+    let state = startedMatch(['heavy', 'light']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {stun: 6});
+    state = plotAndMove(state, {g1: 'C', g2: 'X'});
+    const stumble = state.log.find((entry) => entry.type === 'collisionStumbleCheck');
+    const stunIndex = state.log.findIndex((entry) => entry.type === 'collisionResolved');
+    const stumbleIndex = state.log.findIndex((entry) => entry.type === 'collisionStumbleCheck');
+    expect(stumble).toBeTruthy();
+    expect(stumbleIndex).toBeGreaterThan(stunIndex);
+    const defender = state.gladiators.find((gladiator) => gladiator.id === stumble.gladiatorId);
+    if (stumble.stumbled) {
+      expect(defender.mustStumble).toBe(true);
+      expect(state.executed[defender.id][1].notation).not.toBe('S');
+    }
+    expect(state.phaseStep).toBe('stunRecovery');
+  });
+});
+
+describe('full phase resolution and serialization', () => {
+  it('resolves a simultaneous turn phase with collisions and round-trips JSON', () => {
+    let state = startedMatch(['medium', 'heavy']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0);
+    state = plotPhaseOrder(state, 'g1', 'F');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    expect(state.log.some((entry) => entry.type === 'collisionResolved')).toBe(true);
+    expect(state.phase).toBe(2);
+    const restored = deserializeGameState(serializeGameState(state));
+    expect(restored.gladiators[0].position).toEqual(state.gladiators[0].position);
+    expect(restored.gladiators[1].stun).toBe(state.gladiators[1].stun);
+    expect(restored.pending.collisions).toEqual(state.pending.collisions);
+  });
+
+  it('ends the match when a standing gladiator collides with a prone non-rolling opponent (7.4)', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {posture: 'prone'});
+    state = plotAndMove(state, {g1: 'F', g2: ''});
+    expect(state.status).toBe('ended');
+    expect(state.log.some((entry) => entry.type === 'proneCollisionSurrender')).toBe(true);
+  });
+});

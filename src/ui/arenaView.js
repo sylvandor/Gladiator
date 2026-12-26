@@ -18,6 +18,9 @@ export const renderArena = (state, selectedIndex) => {
     drawGladiator(index + 1, gladiator.position, gladiator.facing, {
       selected: index === selectedIndex,
       color: gladiatorColor(index),
+      posture: gladiator.posture,
+      stun: gladiator.stun ?? 0,
+      conscious: gladiator.conscious !== false,
     });
   });
 };

@@ -12,6 +12,11 @@ import {validateOrder, remainingAllowance} from './legality.js';
 import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {createSeededRng, rollDice} from './rng.js';
+import {
+  buildMovementTrace,
+  checkVoluntaryBackwardStumble,
+  resolveCollisions,
+} from './collision.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
 export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
@@ -224,11 +229,21 @@ const recordDeferredSpecials = (state, gladiator, order, preview) => {
   void preview;
 };
 
-export const executeMovementStep = (state) => {
+export const executeMovementStep = (state, options = {}) => {
   const next = initializeMatchProgress(clone(state));
   const rng = rngFromState(next);
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
+
+  const starts = {};
+  next.gladiators.forEach((gladiator) => {
+    starts[gladiator.id] = {
+      position: gladiator.position,
+      facing: gladiator.facing,
+      posture: gladiator.posture,
+      mustStumble: Boolean(gladiator.mustStumble),
+    };
+  });
 
   const planned = next.gladiators.map((gladiator) => {
     const plotted = plottedOrder(next, gladiator.id);
@@ -293,6 +308,31 @@ export const executeMovementStep = (state) => {
     });
   });
 
+  const traces = next.gladiators.map((gladiator) => {
+    const executed = next.executed[gladiator.id][next.phase];
+    const trace = buildMovementTrace(gladiator, executed?.notation ?? '', starts[gladiator.id]);
+    if (gladiator.fellDuringStumble) {
+      trace.stumbling = false;
+    }
+    return trace;
+  });
+
+  const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
+  const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
+  const collidedIds = new Set(
+    (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
+  );
+  collisionResult.traces.forEach((trace) => {
+    if (!collidedIds.has(trace.gladiatorId)) {
+      checkVoluntaryBackwardStumble(next, trace, rng);
+    }
+    const executed = next.executed[trace.gladiatorId][next.phase];
+    const gladiator = findGladiator(next, trace.gladiatorId);
+    executed.position = gladiator.position;
+    executed.facing = gladiator.facing;
+    executed.posture = gladiator.posture;
+  });
+
   const recenter = recenterIfNeeded(next);
   if (recenter.shifted) {
     next.log.push({
@@ -303,15 +343,8 @@ export const executeMovementStep = (state) => {
     });
   }
 
-  next.log.push({
-    type: 'collisionHook',
-    hook: 'M3',
-    rule: '4.33',
-    note: 'Collision resolution is deferred to M3.',
-  });
-
   next.rngState = rng.getState();
-  next.phaseStep = 'stunRecovery';
+  next.phaseStep = next.status === 'ended' ? 'plot' : 'stunRecovery';
   return next;
 };
 
@@ -382,13 +415,19 @@ export const advancePhaseStep = (state) => {
   }
 };
 
-export const advancePhase = (state) => {
+export const advancePhase = (state, options = {}) => {
   let next = initializeMatchProgress(clone(state));
+  if (next.status === 'ended') {
+    return next;
+  }
   if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
     throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
   }
   if (next.phaseStep === 'plot' || !next.phaseStep) {
-    next = executeMovementStep(next);
+    next = executeMovementStep(next, options);
+  }
+  if (next.status === 'ended') {
+    return next;
   }
   if (next.phaseStep === 'stunRecovery') {
     next = resolveStunRecoveryHook(next);
