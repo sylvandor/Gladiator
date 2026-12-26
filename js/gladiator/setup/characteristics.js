@@ -8,6 +8,10 @@ class Traits {
   }
 }
 
+export const combatFactor = ({tr, st, ag}) => tr + st + ag;
+
+export const netFactor = ({tr, ag}) => tr + ag;
+
 export const TRAITS = {
   1: {
     1: new Traits(8, -2, 4, 4, 11),
@@ -57,4 +61,4 @@ export const TRAITS = {
     5: new Traits(12, 2, -3, 3, 13),
     6: new Traits(7, 5, 1, 4, 13),
   },
-}
+};

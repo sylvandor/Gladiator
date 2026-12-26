@@ -1,11 +1,12 @@
 import {STARTING_POSITIONS} from "./gladiator/setup/starting_positions.js";
 import {ACTIONS, SA} from "./gladiator/game/movement.js";
 import {clear, drawGladiator, drawGrid} from "./gladiator/grid.js";
-import {roll} from "./gladiator/die.js";
+import {bindDiceUi, roll} from "./gladiator/die.js";
 import {LIGHT, MEDIUM, HEAVY} from "./gladiator/setup/armor.js";
-import {TRAITS} from "./gladiator/setup/characteristics.js";
+import {TRAITS, combatFactor, netFactor} from "./gladiator/setup/characteristics.js";
 import {Gladiator} from "./gladiator/gladiator.js";
 import {combat} from "./gladiator/game/combat.js";
+import {writeText} from "./ui.js";
 
 const writeGladiator = gladiator => {
   const coord = gladiators[gladiator].coord
@@ -13,7 +14,7 @@ const writeGladiator = gladiator => {
   writeText(`glad-facing-${gladiator}`, gladiators[gladiator].facing);
 };
 
-export const writeText = (id, text) => document.getElementById(id).textContent = text || text === 0 ? text : '-';
+bindDiceUi();
 
 document.getElementById('action-click').onclick = () => {
   const gladiator = document.getElementById('gladiator').value
@@ -63,10 +64,10 @@ document.getElementById('roll-traits').onclick = () => {
   writeText('tr', traits.tr);
   writeText('st', traits.st);
   writeText('ag', traits.ag);
-  writeText('cf', traits.tr + traits.st + traits.ag);
+  writeText('cf', combatFactor(traits));
   writeText('w', traits.w);
   writeText('con', traits.con);
-  writeText('nf', traits.tr + traits.ag);
+  writeText('nf', netFactor(traits));
 };
 
 const drawMap = () => {
