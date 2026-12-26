@@ -175,6 +175,7 @@ export {
   acknowledgeCombatHandoff,
   resolveCombatPhase,
   resolveNextCombatAttack,
+  prepareCombatSequence,
   applyCombatCfLoss,
   applyCombatCfLossDuringPhase,
   attackSubPhases,

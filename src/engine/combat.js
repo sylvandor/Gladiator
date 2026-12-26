@@ -148,13 +148,9 @@ const unableToWriteMovementOrders = (defender) => {
   if (defender.conscious === false) {
     return true;
   }
-  if (
-    defender.startedPhasePosture
-    && defender.startedPhasePosture !== 'prone'
-    && defender.posture === 'prone'
-  ) {
-    return true;
-  }
+  // 15.6 / 15.7: falling prone this phase does not by itself bar orders.
+  // Surrender applies only when this phase is one in which he could not write
+  // movement orders, such as unconsciousness or an exhausted allowance.
   if (defender.allowedToWriteOrdersThisPhase === false) {
     return true;
   }

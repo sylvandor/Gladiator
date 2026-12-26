@@ -17,9 +17,11 @@ import {
   lockCombatAllocation,
   lockGladiatorPlot,
   logSheetModel,
+  lookupWoundStun,
   neighborInDirection,
   plotPhaseOrder,
   plotTurnPhaseOrder,
+  prepareCombatSequence,
   resolveNextPhase,
   recoveryModifiers,
   reduce,
@@ -174,9 +176,109 @@ describe('throwing, recovery, and kicking', () => {
 
     let hit = inCombat(startedMatch());
     hit = withGladiator(hit, 'g2', {position: landing});
-    hit.rngState = rngStateForFirstFace(1);
+    const rngState = rngStateForFirstFace(1);
+    const rng = createSeededRng(0);
+    rng.setState(rngState);
+    expect(rolld6(rng)).toBe(1);
+    const expectedDice = rolld6(rng) + rolld6(rng);
+    const expectedTotal = expectedDice - 1;
+    const expectedStun = lookupWoundStun(expectedTotal).stun;
+    hit.rngState = rngState;
     hit = throwHeldItem(hit, {gladiatorId: 'g1', kind: 'shield', direction: 1, atHead: true});
-    expect(hit.log.some((entry) => entry.type === 'thrownShieldHit')).toBe(true);
+    const stunHit = hit.log.find((entry) => entry.type === 'thrownShieldHit');
+    expect(stunHit).toBeTruthy();
+    expect(stunHit.area).toBe(1);
+    expect(stunHit.dice).toBe(expectedDice);
+    expect(stunHit.total).toBe(expectedTotal);
+    expect(stunHit.stun).toBe(expectedStun);
+    expect(hit.gladiators[1].stun).toBe(expectedStun);
+  });
+
+  it('applies head defense CF to a thrown shield and reduces remaining attacks by the stun (12.53 / 11.2)', () => {
+    let state = startedMatch();
+    const landing = neighborInDirection(state.gladiators[0].position, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g2', {
+      position: landing,
+      facing: (state.gladiators[0].facing + 3) % 6,
+    });
+    state = beginCombatPhase(state).state;
+    state.combat.allocations = {
+      g1: {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}, hidden: false},
+      g2: {attacks: [{area: 2, cf: 4, order: 1}], defense: {1: 6, 2: 0, 3: 0, 4: 0, 5: 0}, hidden: false},
+    };
+    state.combat.revealed = true;
+    state.combat.stage = 'revealed';
+    state.combat.locked = {g1: true, g2: true};
+    state = prepareCombatSequence(state);
+    let rngState = null;
+    for (let candidate = 1; candidate < 200000; candidate += 1) {
+      const rng = createSeededRng(0);
+      rng.setState(candidate);
+      if (rolld6(rng) !== 1) {
+        continue;
+      }
+      const stunDice = rolld6(rng) + rolld6(rng);
+      if (stunDice - 1 >= 9) {
+        rngState = candidate;
+        break;
+      }
+    }
+    expect(rngState).toBeTruthy();
+    const rng = createSeededRng(0);
+    rng.setState(rngState);
+    expect(rolld6(rng)).toBe(1);
+    const expectedDice = rolld6(rng) + rolld6(rng);
+    const undefendedStun = lookupWoundStun(expectedDice - 1).stun;
+    const defendedStun = lookupWoundStun(expectedDice - 1 - 6).stun;
+    expect(defendedStun).toBeLessThan(undefendedStun);
+    state.rngState = rngState;
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'shield', direction: 1, atHead: true});
+    const hit = state.log.find((entry) => entry.type === 'thrownShieldHit');
+    expect(hit.defenseCf).toBe(6);
+    expect(hit.dice).toBe(expectedDice);
+    expect(hit.total).toBe(expectedDice - 1 - 6);
+    expect(hit.stun).toBe(defendedStun);
+    expect(state.gladiators[1].stun).toBe(defendedStun);
+    const remaining = state.combat.attacks.find((attack) => attack.attackerId === 'g2');
+    expect(remaining.cfDelta).toBe(-defendedStun);
+    expect(remaining.cf + remaining.cfDelta).toBe(4 - defendedStun);
+  });
+
+  it('deducts thrown-weapon wound CF loss from the defender remaining attacks (8.46 / 8.461)', () => {
+    let state = startedMatch();
+    const landing = neighborInDirection(state.gladiators[0].position, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g2', {position: landing, facing: (state.gladiators[0].facing + 3) % 6});
+    state = beginCombatPhase(state).state;
+    state.combat.allocations = {
+      g1: {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}, hidden: false},
+      g2: {attacks: [{area: 2, cf: 4, order: 1}], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}, hidden: false},
+    };
+    state.combat.revealed = true;
+    state.combat.stage = 'revealed';
+    state.combat.locked = {g1: true, g2: true};
+    state = prepareCombatSequence(state);
+    const cfBefore = state.gladiators[1].cf.current;
+    let wounded = null;
+    for (let candidate = 1; candidate < 200000; candidate += 1) {
+      const probe = throwHeldItem({...state, rngState: candidate}, {
+        gladiatorId: 'g1',
+        kind: 'weapon',
+        direction: 1,
+        area: 2,
+      });
+      const hit = probe.log.find((entry) => entry.type === 'thrownWeaponHit');
+      if (hit?.damage?.applied?.cfLoss > 0) {
+        wounded = probe;
+        break;
+      }
+    }
+    expect(wounded).toBeTruthy();
+    const hit = wounded.log.find((entry) => entry.type === 'thrownWeaponHit');
+    const cfLoss = hit.damage.applied.cfLoss;
+    expect(wounded.gladiators[1].cf.current).toBe(cfBefore - cfLoss);
+    const remaining = wounded.combat.attacks.find((attack) => attack.attackerId === 'g2');
+    expect(remaining.cfDelta).toBe(-cfLoss);
+    expect(remaining.cf + remaining.cfDelta).toBe(4 - cfLoss);
   });
 
   it('recovers an item on a die + DRM total of 0 or less (12.61)', () => {
@@ -556,6 +658,8 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
         facing: index === 0 ? 0 : 3,
         conscious: true,
         posture: index === 1 ? 'prone' : 'standing',
+        startedPhasePosture: index === 1 ? 'prone' : 'standing',
+        allowedToWriteOrdersThisPhase: true,
         cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
       })),
     };
@@ -572,12 +676,70 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
         conscious: true,
         posture: index === 1 ? 'prone' : 'standing',
         startedPhasePosture: index === 1 ? 'standing' : 'standing',
+        allowedToWriteOrdersThisPhase: true,
         cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
       })),
     };
     const fallenCombat = beginCombatPhase(fallen);
-    expect(fallenCombat.state.status).toBe('ended');
-    expect(fallenCombat.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+    expect(fallenCombat.state.status).not.toBe('ended');
+    expect(fallenCombat.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
+
+    let exhausted = startedMatch();
+    exhausted = {
+      ...exhausted,
+      gladiators: exhausted.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        startedPhasePosture: index === 1 ? 'prone' : 'standing',
+        allowedToWriteOrdersThisPhase: index === 1 ? false : true,
+        phasesMovedThisTurn: index === 1 ? 5 : 0,
+        cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
+      })),
+    };
+    const exhaustedCombat = beginCombatPhase(exhausted);
+    expect(exhaustedCombat.state.status).toBe('ended');
+    expect(exhaustedCombat.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
+  it('does not surrender on the phase a stumbling gladiator falls prone if he was allowed to write orders (15.6 / 15.7)', () => {
+    let state = startedMatch(['medium', 'light']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        characteristics: index === 1
+          ? {...gladiator.characteristics, ag: -3}
+          : gladiator.characteristics,
+        cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
+      })),
+    };
+    let fell = false;
+    for (let candidate = 1; candidate < 200000; candidate += 1) {
+      let probe = plotPhaseOrder({...state, rngState: candidate}, 'g1', 'X');
+      probe = plotPhaseOrder(probe, 'g2', 'S');
+      probe = advancePhase(probe);
+      const fall = [...probe.log].reverse().find((entry) => entry.type === 'stumbleFallCheck' && entry.gladiatorId === 'g2');
+      if (fall?.fell) {
+        state = probe;
+        fell = true;
+        break;
+      }
+    }
+    expect(fell).toBe(true);
+    expect(state.gladiators[1].posture).toBe('prone');
+    expect(state.gladiators[1].startedPhasePosture).toBe('standing');
+    expect(state.gladiators[1].allowedToWriteOrdersThisPhase).toBe(true);
+    while (state.phaseStep && state.phaseStep !== 'combat' && state.status !== 'ended') {
+      state = advancePhase(state);
+    }
+    expect(state.status).not.toBe('ended');
+    expect(state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
+    expect(state.combat).toBeTruthy();
   });
 
   it('ends the match on voluntary surrender and keeps forced 15.6 surrender', () => {
@@ -585,7 +747,7 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
     state = voluntarySurrender(state, 'g2');
     expect(state.status).toBe('ended');
     expect(state.victory.winnerId).toBe('g1');
-    expect(state.log.some((entry) => entry.type === 'voluntarySurrender')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'voluntarySurrender' && entry.rule === 'voluntary surrender')).toBe(true);
 
     let prone = startedMatch();
     prone = {
@@ -613,8 +775,12 @@ const plotHotseatTurn = (state) => {
     }
     const gladiatorId = next.plotting.currentGladiatorId;
     const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
+    const opponent = next.gladiators.find((entry) => entry.id !== gladiatorId);
+    const apart = cubeDistance(gladiator.position, opponent.position) > 1;
     for (let phase = 1; phase <= 6; phase += 1) {
-      const order = gladiator?.posture === 'prone' ? 'KN' : 'X';
+      const order = gladiator?.posture === 'prone'
+        ? 'KN'
+        : (apart && gladiatorId === next.gladiators[0].id ? 'F' : 'X');
       next = plotTurnPhaseOrder(next, gladiatorId, phase, order);
     }
     next = lockGladiatorPlot(next, gladiatorId);
@@ -674,6 +840,7 @@ describe('full Basic Game hotseat simulation', () => {
     }
 
     expect(state.log.some((entry) => entry.type === 'turnPlotsRevealed' || entry.type === 'phaseOrdersRevealed')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'combatAllocationsRevealed' || entry.type === 'combatAttackResolved')).toBe(true);
     if (state.status !== 'ended') {
       state = reduce(state, {type: 'SURRENDER', payload: {gladiatorId: 'g2'}});
     }
