@@ -1,15 +1,18 @@
 import {bindDiceUi} from '../../js/gladiator/die.js';
 import {
   applyAssignedSetupShield,
+  advanceAiControllers,
   canStartMatch,
   createEmptyState,
   createSetupDraft,
+  isAiControlled,
   matchOptionsFromDraft,
   reduce,
   remainingAllowance,
   remainingTurnPlotAllowance,
   rollSetupGladiator,
   setSetupPlayerCount,
+  setSetupPlayMode,
   setSetupSeed,
   updateSetupGladiator,
   validateOrder,
@@ -27,6 +30,7 @@ import {
 import {renderLogSheets} from './logSheetView.js';
 import {
   currentPlotter,
+  isSecretPlay,
   renderActionLog,
   renderModeBar,
   renderPlotStrip,
@@ -144,7 +148,11 @@ export const startApp = () => {
   const startReactionTimer = () => {
     stopReactionTimer();
     const seconds = game.plotting?.reactionTimeSeconds;
-    if (!seconds || game.playMode !== 'hotseat' || game.plotting?.stage !== 'plotting') {
+    if (!seconds || !isSecretPlay(game) || game.plotting?.stage !== 'plotting') {
+      return;
+    }
+    const plotter = currentPlotter(game);
+    if (plotter && isAiControlled(plotter)) {
       return;
     }
     if (reactionTimer && reactionPlotterId === game.plotting.currentGladiatorId) {
@@ -209,7 +217,7 @@ export const startApp = () => {
       return;
     }
     const validation = validateOrder(game, gladiator, notation);
-    if (game.playMode === 'hotseat' && selectedPhase !== game.phase) {
+    if (isSecretPlay(game) && selectedPhase !== game.phase) {
       showHint('');
       return;
     }
@@ -218,7 +226,7 @@ export const startApp = () => {
 
   const syncSelectedToPlotter = () => {
     const plotter = currentPlotter(game);
-    if (game.playMode === 'hotseat' && plotter) {
+    if (isSecretPlay(game) && plotter) {
       selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
@@ -233,7 +241,7 @@ export const startApp = () => {
     syncSelectedToPlotter();
     const visible = viewerState(game);
     const gladiator = selectedGladiator();
-    const hotseat = game.playMode === 'hotseat';
+    const hotseat = isSecretPlay(game);
     const plotting = hotseat && game.plotting?.stage === 'plotting';
     const resolving = hotseat && game.plotting?.stage === 'resolution';
     const handoff = hotseat && (game.plotting?.stage === 'handoff' || game.plotting?.stage === 'combatHandoff' || game.combat?.stage === 'handoff');
@@ -256,6 +264,9 @@ export const startApp = () => {
     renderActionLog(actionLogRoot, game);
     renderVictory(victoryRoot, game);
     renderGuidedStepBanner(guidedRoot, game, 'match');
+    if (game.status === 'ended') {
+      victoryRoot?.scrollIntoView({block: 'nearest'});
+    }
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
@@ -333,7 +344,7 @@ export const startApp = () => {
   };
 
   const selectGladiator = (index) => {
-    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution') {
+    if (isSecretPlay(game) && game.plotting?.stage !== 'resolution') {
       return;
     }
     selectedIndex = index;
@@ -342,8 +353,17 @@ export const startApp = () => {
     renderMatch();
   };
 
+  const applyAiProgress = () => {
+    try {
+      game = advanceAiControllers(game);
+    } catch (error) {
+      showHint(error.message);
+    }
+  };
+
   const applyGame = (next) => {
     game = next;
+    applyAiProgress();
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
@@ -378,15 +398,24 @@ export const startApp = () => {
     }
   };
 
+  const maybeAutoResolveSolo = () => {
+    if (game.playMode !== 'solo' || game.status === 'ended') {
+      return;
+    }
+    if (game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat' && !game.combat) {
+      autoPlayTurn();
+    }
+  };
+
   const autoPlayTurn = () => {
     stopAutoPlay();
     const step = () => {
-      if (game.playMode !== 'hotseat' || game.plotting?.stage !== 'resolution') {
+      if (!isSecretPlay(game) || game.status === 'ended' || game.plotting?.stage !== 'resolution') {
         stopAutoPlay();
         return;
       }
       resolvePhase();
-      if (game.playMode === 'hotseat' && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat') {
+      if (isSecretPlay(game) && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat') {
         autoPlayTimer = setTimeout(step, 650);
       }
     };
@@ -404,6 +433,16 @@ export const startApp = () => {
 
     if (action === 'player-count') {
       draft = setSetupPlayerCount(draft, Number(button.dataset.count));
+      render();
+      return;
+    }
+    if (action === 'play-mode') {
+      draft = setSetupPlayMode(draft, button.dataset.mode);
+      render();
+      return;
+    }
+    if (action === 'controller') {
+      draft = updateSetupGladiator(draft, index, {controller: button.dataset.controller});
       render();
       return;
     }
@@ -447,17 +486,25 @@ export const startApp = () => {
       if (!canStartMatch(draft)) {
         return;
       }
+      if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
+        return;
+      }
+      const options = matchOptionsFromDraft(draft);
       game = reduce(game, {
         type: 'SETUP_MATCH',
-        payload: matchOptionsFromDraft(draft),
+        payload: {
+          ...options,
+          playMode: options.playMode === 'solo' ? 'solo' : 'hotseat',
+        },
       });
-      game = reduce(game, {type: 'SET_PLAY_MODE', payload: {playMode: 'hotseat'}});
+      applyAiProgress();
       selectedIndex = 0;
       selectedPhase = 1;
       plotHistory = [];
       orderDraft = emptyDraftOrder();
       view = 'match';
       render({scrollTop: true});
+      maybeAutoResolveSolo();
     }
   });
 
@@ -475,6 +522,10 @@ export const startApp = () => {
       draft = updateSetupGladiator(draft, index, {type: field.value});
       render();
     }
+    if (field.dataset.action === 'ai-style') {
+      draft = updateSetupGladiator(draft, index, {aiStyle: field.value});
+      render();
+    }
   });
 
   setupRoot.addEventListener('input', (event) => {
@@ -488,7 +539,11 @@ export const startApp = () => {
   newMatchButton.addEventListener('click', () => {
     stopAutoPlay();
     stopReactionTimer();
-    draft = createSetupDraft({playerCount: draft.playerCount, seed: draft.seed});
+    draft = createSetupDraft({
+      playerCount: draft.playerCount,
+      seed: draft.seed,
+      playMode: draft.playMode ?? 'hotseat',
+    });
     game = createEmptyState();
     selectedIndex = 0;
     selectedPhase = 1;
@@ -511,10 +566,30 @@ export const startApp = () => {
     plotHistory = [];
     selectedPhase = 1;
     try {
-      applyGame(reduce(game, {
+      let next = reduce(game, {
         type: 'SET_PLAY_MODE',
         payload: {playMode: button.dataset.playMode},
-      }));
+      });
+      if (next.playMode === 'solo') {
+        next = {
+          ...next,
+          gladiators: next.gladiators.map((gladiator, index) => ({
+            ...gladiator,
+            controller: index === 0 ? 'human' : 'ai',
+            aiStyle: gladiator.aiStyle ?? 'balanced',
+          })),
+        };
+      }
+      if (next.playMode === 'hotseat') {
+        next = {
+          ...next,
+          gladiators: next.gladiators.map((gladiator) => ({
+            ...gladiator,
+            controller: 'human',
+          })),
+        };
+      }
+      applyGame(next);
     } catch (error) {
       showHint(error.message);
     }
@@ -596,7 +671,7 @@ export const startApp = () => {
     if (button.id === 'combat-continue') {
       try {
         applyGame(reduce(game, {
-          type: game.playMode === 'hotseat' ? 'RESOLVE_NEXT_PHASE' : 'ADVANCE_PHASE',
+          type: isSecretPlay(game) ? 'RESOLVE_NEXT_PHASE' : 'ADVANCE_PHASE',
         }));
       } catch (error) {
         showHint(error.message);
@@ -695,6 +770,7 @@ export const startApp = () => {
           type: 'LOCK_TURN_PLOT',
           payload: {gladiatorId: gladiator.id},
         }));
+        maybeAutoResolveSolo();
       } catch (error) {
         showHint(error.message);
       }
@@ -835,7 +911,7 @@ export const startApp = () => {
   });
 
   const currentActorId = () => {
-    if (game.playMode === 'hotseat') {
+    if (isSecretPlay(game)) {
       return game.combat?.currentGladiatorId ?? game.plotting?.currentGladiatorId ?? selectedGladiator()?.id;
     }
     return selectedGladiator()?.id;

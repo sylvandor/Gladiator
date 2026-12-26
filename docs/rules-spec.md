@@ -229,7 +229,7 @@ Each phase, in order:
 - 8.23 +4 if the defender is ensnared in a net (17.35).
 - 8.24 These positional bonuses are cumulative with the normal 8.2 bonus.
 - 8.3 Combat Factor Allocation: total CFs available = current CF plus bonus CFs. Allocate to attack and defense, secretly, in the ten allocation boxes.
-  - 8.31 Attack: any, none, or all CFs to attack. Fractions round down in favor of the defender. Multiple attacks are allowed; write approximate order with numbers.
+  - 8.31 Attack: any, none, or all CFs to attack. No more than half the available CFs, rounded down, may attack one body area; a single available CF may still attack. Fractions round down in favor of the defender. Multiple attacks are allowed; write approximate order with numbers.
   - 8.32 Defense: remaining CFs allocated to defense, distributed among the numbered boxes.
   - 8.33 Total allocated cannot exceed CFs available. Defense cannot exceed total CFs available for that phase.
 - 8.4 Attack Sequence: attacks resolve in sub-phases. Up to five attacks per phase, sequenced by the Attack Sequence Chart. Canonical chart: `src/data/attackSequence.json`.

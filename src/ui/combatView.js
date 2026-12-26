@@ -21,7 +21,7 @@ const AREA_NAMES = Object.fromEntries(BODY_AREAS.map((area) => [area.id, area.na
 const formatBonus = (value) => (value > 0 ? `+${value}` : `${value ?? 0}`);
 
 export const combatActor = (state) => {
-  if (state.playMode === 'hotseat') {
+  if (state.playMode === 'hotseat' || state.playMode === 'solo') {
     return currentPlotter(state);
   }
   const currentId = state.combat?.currentGladiatorId ?? state.gladiators[0]?.id;
@@ -140,7 +140,7 @@ export const renderCombatPanel = (root, state, draft) => {
       </header>
       <ul class="combat-meta">
         <li>Combat front: ${escapeHtml(front || '—')}</li>
-        <li>Current CF ${actor.cf?.current ?? 0} − stun ${actor.stun ?? 0} = ${pool.base}</li>
+        <li>Current CF ${actor.cf?.current ?? 0} − stun ${actor.stun ?? 0}${pool.stumbleLoss ? ` − stumble ${pool.stumbleLoss}` : ''} = ${pool.base}</li>
         <li>Positional advantage ${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}</li>
         <li>${canAttack ? 'May attack the engaged opponent (8.1).' : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}

@@ -114,6 +114,8 @@ export const createGladiator = ({
     injuries: [],
     position: null,
     facing: 0,
+    controller: 'human',
+    aiStyle: 'balanced',
   };
 };
 

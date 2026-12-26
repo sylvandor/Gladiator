@@ -15,15 +15,59 @@ const escapeHtml = (value) =>
 const playerNumber = (state, gladiatorId) =>
   (state.gladiators ?? []).findIndex((gladiator) => gladiator.id === gladiatorId) + 1;
 
+export const isSecretPlay = (state) => state.playMode === 'hotseat' || state.playMode === 'solo';
+
+const soloViewerId = (state) =>
+  (state.gladiators ?? []).find((gladiator) => gladiator.controller !== 'ai')?.id
+  ?? state.gladiators[0]?.id
+  ?? null;
+
+const hideFutureOpponentOrders = (state, viewerId) => {
+  const next = JSON.parse(JSON.stringify(state));
+  const revealedThrough = next.plotting?.revealed ? (next.phase ?? 0) : 0;
+  Object.keys(next.plots ?? {}).forEach((id) => {
+    if (id === viewerId) {
+      return;
+    }
+    next.plots[id] = next.plots[id] ?? {};
+    for (let phase = 1; phase <= 8; phase += 1) {
+      if (phase > revealedThrough) {
+        next.plots[id][phase] = {hidden: true};
+      }
+    }
+  });
+  next.log = (next.log ?? []).map((entry) => {
+    if (entry.gladiatorId && entry.gladiatorId !== viewerId) {
+      if (entry.type === 'turnPhasePlotted' && (entry.phase ?? 0) > revealedThrough) {
+        return {...entry, notation: null, hidden: true};
+      }
+      if (entry.type === 'aiTurnPlotted') {
+        return {...entry, phases: null, hidden: true};
+      }
+    }
+    return entry;
+  });
+  return next;
+};
+
 export const viewerState = (state) => {
   const combatHidden = Boolean(state.combat) && !state.combat.revealed;
-  if (state.playMode !== 'hotseat' || (state.plotting?.revealed && !combatHidden)) {
+  const viewerId = state.playMode === 'solo'
+    ? soloViewerId(state)
+    : (state.combat?.currentGladiatorId
+      ?? state.plotting?.currentGladiatorId
+      ?? state.gladiators[0]?.id);
+  if (!isSecretPlay(state)) {
     return state;
   }
-  const viewerId = state.combat?.currentGladiatorId
-    ?? state.plotting?.currentGladiatorId
-    ?? state.gladiators[0]?.id;
-  return viewerId ? getRedactedStateForPlayer(state, viewerId) : state;
+  const redacted = viewerId ? getRedactedStateForPlayer(state, viewerId) : state;
+  if (state.playMode === 'solo') {
+    return hideFutureOpponentOrders(redacted, viewerId);
+  }
+  if (state.plotting?.revealed && !combatHidden) {
+    return state;
+  }
+  return redacted;
 };
 
 export const currentPlotter = (state) =>
@@ -32,8 +76,8 @@ export const currentPlotter = (state) =>
   ) ?? null;
 
 export const renderPrivacyCurtain = (root, state) => {
-  const plotHandoff = state.playMode === 'hotseat' && state.plotting?.stage === 'handoff';
-  const combatHandoff = state.playMode === 'hotseat' && (
+  const plotHandoff = isSecretPlay(state) && state.plotting?.stage === 'handoff';
+  const combatHandoff = isSecretPlay(state) && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
   const hotseatHandoff = plotHandoff || combatHandoff;
@@ -71,7 +115,7 @@ export const renderPrivacyCurtain = (root, state) => {
 };
 
 export const renderPlotStrip = (root, state, selectedPhase) => {
-  const plotting = state.playMode === 'hotseat' && state.plotting?.stage === 'plotting';
+  const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting';
   root.hidden = !plotting;
   if (!plotting) {
     root.innerHTML = '';
@@ -118,7 +162,8 @@ export const renderPlotStrip = (root, state, selectedPhase) => {
 };
 
 export const renderResolutionBar = (root, state) => {
-  const resolving = state.playMode === 'hotseat'
+  const resolving = isSecretPlay(state)
+    && state.status !== 'ended'
     && state.plotting?.stage === 'resolution'
     && state.phaseStep !== 'combat';
   root.hidden = !resolving;
@@ -230,7 +275,26 @@ const logLine = (entry, state) => {
     case 'turnAdvanced':
       return `Turn ${entry.turn} begins.`;
     case 'playModeChanged':
-      return `Play mode: ${entry.playMode === 'hotseat' ? 'Hotseat Match' : 'Sandbox'}.`;
+      return `Play mode: ${entry.playMode === 'solo' ? 'Solo vs. AI' : entry.playMode === 'hotseat' ? 'Hotseat Match' : 'Sandbox'}.`;
+    case 'aiTurnPlotted': {
+      const phases = Object.entries(entry.phases ?? {})
+        .filter(([, notation]) => notation)
+        .map(([phase, notation]) => `P${phase} ${notation}`)
+        .join(', ');
+      return entry.hidden || !phases
+        ? `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) locked a secret turn plot.`
+        : `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) plotted Turn orders: ${phases || 'Wait'}.`;
+    }
+    case 'aiCombatAllocated': {
+      const attacks = (entry.allocation?.attacks ?? [])
+        .map((attack) => `${attack.cf} CF on area ${attack.area}`)
+        .join(', ');
+      return `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) locked combat factors${attacks ? `: ${attacks}` : ' for defense'}.`;
+    }
+    case 'aiCombatAction':
+      return entry.action === 'surrender'
+        ? `${name ?? 'AI'} surrendered (hopeless position).`
+        : `${name ?? 'AI'} threw a ${entry.kind ?? 'item'} (12.5).`;
     case 'combatStarted':
       return `Combat begins for ${entry.engagements?.length ?? 0} engagement(s) (8.1).`;
     case 'combatRotated':
@@ -346,11 +410,13 @@ export const renderActionLog = (root, state) => {
 
 export const renderModeBar = (root, state) => {
   const hotseat = state.playMode === 'hotseat';
+  const solo = state.playMode === 'solo';
   root.innerHTML = `
     <div class="mode-bar" data-testid="mode-bar">
       <div class="count-toggle" role="group" aria-label="Play mode">
         <button type="button" class="count-btn${hotseat ? ' is-selected' : ''}" data-play-mode="hotseat" data-testid="mode-hotseat">Hotseat Match</button>
-        <button type="button" class="count-btn${!hotseat ? ' is-selected' : ''}" data-play-mode="sandbox" data-testid="mode-sandbox">Sandbox</button>
+        <button type="button" class="count-btn${solo ? ' is-selected' : ''}" data-play-mode="solo" data-testid="mode-solo">Solo vs. AI</button>
+        <button type="button" class="count-btn${!hotseat && !solo ? ' is-selected' : ''}" data-play-mode="sandbox" data-testid="mode-sandbox">Sandbox</button>
       </div>
       <label class="reaction-toggle">
         <input type="checkbox" id="reaction-time" data-testid="reaction-time" ${state.plotting?.reactionTimeSeconds ? 'checked' : ''} />

@@ -10,6 +10,12 @@ import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} 
 export const PLAY_MODES = {
   SANDBOX: 'sandbox',
   HOTSEAT: 'hotseat',
+  SOLO: 'solo',
+};
+
+export const isSecretPlayMode = (stateOrMode) => {
+  const mode = typeof stateOrMode === 'string' ? stateOrMode : stateOrMode?.playMode;
+  return mode === PLAY_MODES.HOTSEAT || mode === PLAY_MODES.SOLO;
 };
 
 export const PLOTTING_STAGES = {
@@ -47,12 +53,12 @@ const lockedMap = (state) => {
 };
 
 export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => ({
-  stage: playMode === PLAY_MODES.HOTSEAT ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
-  currentGladiatorId: playMode === PLAY_MODES.HOTSEAT
+  stage: isSecretPlayMode(playMode) ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
+  currentGladiatorId: isSecretPlayMode(playMode)
     ? (livingPlotters(state)[0]?.id ?? null)
     : null,
   locked: lockedMap(state),
-  revealed: playMode !== PLAY_MODES.HOTSEAT,
+  revealed: !isSecretPlayMode(playMode),
   reactionTimeSeconds: null,
 });
 
@@ -90,9 +96,11 @@ const nextUnlockedPlotter = (state, afterId = null) => {
 export const allPlotsLocked = (state) =>
   livingPlotters(state).every((gladiator) => Boolean(state.plotting?.locked?.[gladiator.id]));
 
-export const beginHotseatTurn = (state) => {
+export const beginSecretTurn = (state, playMode = null) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
-  next.playMode = PLAY_MODES.HOTSEAT;
+  next.playMode = isSecretPlayMode(playMode ?? next.playMode)
+    ? (playMode ?? next.playMode)
+    : PLAY_MODES.HOTSEAT;
   next.gladiators.forEach((gladiator) => {
     next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
     if (!isLivingPlotter(gladiator)) {
@@ -100,7 +108,7 @@ export const beginHotseatTurn = (state) => {
     }
   });
   next.plotting = {
-    ...defaultPlottingState(next, PLAY_MODES.HOTSEAT),
+    ...defaultPlottingState(next, next.playMode),
     reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
   };
   next.log = [
@@ -108,6 +116,7 @@ export const beginHotseatTurn = (state) => {
     {
       type: 'hotseatTurnPlotStarted',
       turn: next.turn,
+      playMode: next.playMode,
       rule: '4.2 / 6.1',
     },
   ];
@@ -117,8 +126,10 @@ export const beginHotseatTurn = (state) => {
   return next;
 };
 
+export const beginHotseatTurn = (state) => beginSecretTurn(state, PLAY_MODES.HOTSEAT);
+
 export const setPlayMode = (state, mode) => {
-  if (mode !== PLAY_MODES.SANDBOX && mode !== PLAY_MODES.HOTSEAT) {
+  if (mode !== PLAY_MODES.SANDBOX && mode !== PLAY_MODES.HOTSEAT && mode !== PLAY_MODES.SOLO) {
     throw new Error(`Unknown play mode: ${mode}`);
   }
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
@@ -132,7 +143,7 @@ export const setPlayMode = (state, mode) => {
     return next;
   }
   next.log = [...(next.log ?? []), {type: 'playModeChanged', playMode: mode}];
-  return beginHotseatTurn(next);
+  return beginSecretTurn(next, mode);
 };
 
 export const setReactionTimeLimit = (state, seconds) => {
@@ -143,8 +154,8 @@ export const setReactionTimeLimit = (state, seconds) => {
 
 export const acknowledgeHandoff = (state) => {
   const next = ensurePlottingState(clone(state));
-  if (next.playMode !== PLAY_MODES.HOTSEAT) {
-    throw new Error('Pass-the-device handoff is only used in hotseat mode.');
+  if (!isSecretPlayMode(next)) {
+    throw new Error('Pass-the-device handoff is only used in hotseat or solo mode.');
   }
   if (next.plotting.stage !== PLOTTING_STAGES.HANDOFF) {
     throw new Error('There is no pending pass-the-device handoff.');
@@ -165,8 +176,8 @@ export const acknowledgeHandoff = (state) => {
 };
 
 const assertHotseatPlotWindow = (state, gladiatorId) => {
-  if (state.playMode !== PLAY_MODES.HOTSEAT) {
-    throw new Error('Turn plotting is only available in hotseat mode.');
+  if (!isSecretPlayMode(state)) {
+    throw new Error('Turn plotting is only available in hotseat or solo mode.');
   }
   if (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION) {
     throw new Error('Turn plots are locked for this turn.');
@@ -493,7 +504,10 @@ export const revealCurrentPhaseOrders = (state) => {
 
 export const resolveNextPhase = (state) => {
   const current = ensurePlottingState(initializeMatchProgress(clone(state)));
-  if (current.playMode === PLAY_MODES.HOTSEAT) {
+  if (current.status === 'ended') {
+    return current;
+  }
+  if (isSecretPlayMode(current)) {
     if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
     }
@@ -504,8 +518,8 @@ export const resolveNextPhase = (state) => {
       return current;
     }
     const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
-    if (advanced.playMode === PLAY_MODES.HOTSEAT && advanced.turn !== current.turn) {
-      return beginHotseatTurn(advanced);
+    if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
+      return beginSecretTurn(advanced, advanced.playMode);
     }
     return advanced;
   }
@@ -515,14 +529,14 @@ export const resolveNextPhase = (state) => {
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
-  if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
-    return beginHotseatTurn(next);
+  if (isSecretPlayMode(next) && next.turn !== turnBefore) {
+    return beginSecretTurn(next, next.playMode);
   }
-  if (next.playMode === PLAY_MODES.HOTSEAT && next.phaseStep !== 'combat') {
+  if (isSecretPlayMode(next) && next.phaseStep !== 'combat') {
     next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
     next.plotting.revealed = true;
   }
-  if (next.playMode === PLAY_MODES.HOTSEAT && next.phaseStep === 'combat') {
+  if (isSecretPlayMode(next) && next.phaseStep === 'combat') {
     next.plotting.revealed = true;
   }
   return next;
@@ -563,7 +577,7 @@ const redactCombatAllocations = (state, gladiatorId) => {
 export const getRedactedStateForPlayer = (state, gladiatorId) => {
   const next = clone(state);
   ensurePlottingState(next);
-  const plotsRevealed = next.playMode !== PLAY_MODES.HOTSEAT || Boolean(next.plotting.revealed);
+  const plotsRevealed = !isSecretPlayMode(next) || Boolean(next.plotting.revealed);
   if (plotsRevealed) {
     return redactCombatAllocations(next, gladiatorId);
   }

@@ -11,6 +11,12 @@ export const PLAYER_COUNT_OPTIONS = [
   {value: 4, label: '4 Gladiators'},
 ];
 
+export const AI_STYLE_OPTIONS = [
+  {value: 'cautious', label: 'Cautious'},
+  {value: 'balanced', label: 'Balanced'},
+  {value: 'aggressive', label: 'Aggressive'},
+];
+
 export const CLASS_OPTIONS = [
   {value: 'light', label: 'Light · Move 6'},
   {value: 'medium', label: 'Medium · Move 5'},
@@ -64,5 +70,10 @@ export const startMatchHint = (draft) => {
   if (!draft.gladiators.every((entry) => entry.shieldVerified)) {
     return 'Verify each shield against the 1981 armor table (L or S) before starting.';
   }
-  return 'Ready to enter the arena.';
+  if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
+    return 'Solo vs. AI needs at least one AI-controlled gladiator.';
+  }
+  return draft.playMode === 'solo'
+    ? 'Ready for solo play against the local AI opponent.'
+    : 'Ready to enter the arena.';
 };

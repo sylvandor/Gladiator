@@ -1,0 +1,848 @@
+import {
+  availableCombatFactors,
+  opponentOf,
+  validateAllocation,
+} from './allocation.js';
+import {canAttackTarget} from './frontage.js';
+import {
+  cubeDistance,
+  cubeEquals,
+  facingToward,
+  isOnPrintedMap,
+} from './hex.js';
+import {itemsRecoverableBy, orderConsumesAllowance, validateOrder} from './legality.js';
+import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
+import {parseOrder} from './orders.js';
+import {diagramPositionalAdvantage} from './positional.js';
+import {
+  acknowledgeCombatHandoff,
+  lockCombatAllocation,
+} from './combat.js';
+import {
+  acknowledgeHandoff,
+  getRedactedStateForPlayer,
+  isLivingPlotter,
+  isSecretPlayMode,
+  lockGladiatorPlot,
+  plotTurnPhaseOrder,
+} from './plotting.js';
+import {createSeededRng} from './rng.js';
+import {throwHeldItem} from './equipment.js';
+import {voluntarySurrender} from './surrender.js';
+import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
+import {PHASES_PER_TURN} from './turn.js';
+
+export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
+
+const STYLE_PROFILES = {
+  cautious: {
+    attackShare: 0.34,
+    flankWeight: 3,
+    chargeWeight: -10,
+    collisionWeight: -16,
+    closeWeight: 2.2,
+    extraPhaseBias: -10,
+    recoverWeight: 28,
+    throwBias: -4,
+    surrenderRatio: 0.42,
+    defenseFocus: 1.35,
+  },
+  balanced: {
+    attackShare: 0.5,
+    flankWeight: 7,
+    chargeWeight: 2,
+    collisionWeight: -8,
+    closeWeight: 3.4,
+    extraPhaseBias: -3,
+    recoverWeight: 32,
+    throwBias: 0,
+    surrenderRatio: 0.28,
+    defenseFocus: 1,
+  },
+  aggressive: {
+    attackShare: 0.68,
+    flankWeight: 11,
+    chargeWeight: 12,
+    collisionWeight: -2,
+    closeWeight: 4.2,
+    extraPhaseBias: 4,
+    recoverWeight: 26,
+    throwBias: 5,
+    surrenderRatio: 0.16,
+    defenseFocus: 0.75,
+  },
+};
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+const hashSeed = (...parts) => {
+  let hash = 2166136261;
+  parts.forEach((part) => {
+    const text = String(part ?? '');
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+  });
+  return hash >>> 0;
+};
+
+export const resolveAiStyle = (style) => (AI_STYLES.includes(style) ? style : 'balanced');
+
+export const isAiControlled = (gladiator) => gladiator?.controller === 'ai';
+
+export const aiRngFor = (state, gladiatorId, rng) => {
+  if (typeof rng === 'function') {
+    return rng;
+  }
+  return createSeededRng(hashSeed(state?.seed ?? 1981, state?.turn, state?.phase, gladiatorId, state?.rngState));
+};
+
+const profileFor = (state, gladiatorId, style) => {
+  const gladiator = findGladiator(state, gladiatorId);
+  return STYLE_PROFILES[resolveAiStyle(style ?? gladiator.aiStyle)];
+};
+
+const livingOpponents = (state, gladiatorId) =>
+  (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.id !== gladiatorId && gladiator.alive !== false && gladiator.position,
+  );
+
+const nearestOpponent = (state, gladiator) => {
+  const opponents = livingOpponents(state, gladiator.id);
+  return opponents
+    .slice()
+    .sort((left, right) =>
+      cubeDistance(gladiator.position, left.position) - cubeDistance(gladiator.position, right.position),
+    )[0] ?? null;
+};
+
+const holdsWeapon = (gladiator) => Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped);
+
+const holdsShield = (gladiator) => Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
+
+const missingEquipment = (gladiator) => !holdsWeapon(gladiator) || !holdsShield(gladiator);
+
+const ownDroppedItems = (state, gladiator) =>
+  (state.droppedItems ?? []).filter((item) =>
+    item.position && (!item.ownerId || item.ownerId === gladiator.id),
+  );
+
+const nearestItem = (state, gladiator) => {
+  const items = missingEquipment(gladiator)
+    ? ownDroppedItems(state, gladiator)
+    : [];
+  return items
+    .slice()
+    .sort((left, right) =>
+      cubeDistance(gladiator.position, left.position) - cubeDistance(gladiator.position, right.position),
+    )[0] ?? null;
+};
+
+const notationFromParts = ({turnsBefore = [], quick = false, standard, turnsAfter = []}) => {
+  const tokens = [];
+  turnsBefore.forEach((turn) => tokens.push(`(${turn})`));
+  if (quick) {
+    tokens.push('(Q)');
+  }
+  tokens.push(standard);
+  turnsAfter.forEach((turn) => tokens.push(`(${turn})`));
+  return tokens.join('');
+};
+
+const TURN_OPTIONS = [[], ['L'], ['R']];
+
+const standardsFor = (gladiator) => {
+  if (gladiator.mustStumble) {
+    return ['S'];
+  }
+  if ((gladiator.posture ?? 'standing') === 'prone') {
+    return ['KN', 'RO-FL', 'RO-FR', 'RO-BL', 'RO-BR'];
+  }
+  const standards = ['F', 'B', 'SFL', 'SFR', 'SBL', 'SBR', 'C', 'X', 'KN'];
+  if (gladiator.posture === 'kneeling') {
+    return standards;
+  }
+  return standards;
+};
+
+const generateCandidateNotations = (state, gladiator) => {
+  const notations = new Set(['']);
+  const standards = standardsFor(gladiator);
+  const recoverable = itemsRecoverableBy(state, gladiator).length > 0
+    && (!holdsWeapon(gladiator) || !holdsShield(gladiator));
+
+  standards.forEach((standard) => {
+    const family = standard.startsWith('RO') ? 'RO' : standard;
+    TURN_OPTIONS.forEach((turnsBefore) => {
+      TURN_OPTIONS.forEach((turnsAfter) => {
+        if (family === 'S' && turnsBefore.length + turnsAfter.length > 1) {
+          return;
+        }
+        if (family === 'C' && (turnsBefore.length || turnsAfter.length)) {
+          notations.add(notationFromParts({turnsBefore, standard, turnsAfter}));
+          return;
+        }
+        notations.add(notationFromParts({turnsBefore, standard, turnsAfter}));
+        if (!['C', 'KN', 'X', 'S', 'R'].includes(family)) {
+          notations.add(notationFromParts({turnsBefore, quick: true, standard, turnsAfter}));
+        }
+        if (family === 'RO') {
+          notations.add(notationFromParts({quick: true, standard}));
+        }
+      });
+    });
+  });
+
+  if (recoverable && !gladiator.mustStumble && gladiator.posture !== 'prone') {
+    TURN_OPTIONS.forEach((turnsBefore) => {
+      TURN_OPTIONS.forEach((turnsAfter) => {
+        notations.add(notationFromParts({turnsBefore, standard: 'R', turnsAfter}));
+      });
+    });
+  }
+
+  return [...notations];
+};
+
+const remainingPlotBudget = (gladiator, used) => {
+  const allowance = turnMoveAllowance(gladiator);
+  const maxPhases = maxPhasesThisTurn(gladiator);
+  return {
+    allowance,
+    maxPhases,
+    used,
+    remaining: Math.max(0, allowance - used),
+    extraAvailable: used < maxPhases,
+  };
+};
+
+const scoreNotation = (state, gladiator, notation, profile, budget, rng) => {
+  const opponent = nearestOpponent(state, gladiator);
+  const item = nearestItem(state, gladiator);
+  let order;
+  try {
+    order = parseOrder(notation);
+  } catch {
+    return -Infinity;
+  }
+
+  if (!notation) {
+    let waitScore = 1;
+    if (gladiator.mustStumble) {
+      return -Infinity;
+    }
+    if (opponent && cubeDistance(gladiator.position, opponent.position) === 1) {
+      waitScore += 6;
+    }
+    if (budget.remaining <= 0) {
+      waitScore += 8;
+    }
+    if (profile.attackShare < 0.4) {
+      waitScore += 2;
+    }
+    return waitScore + rng() * 0.01;
+  }
+
+  const preview = previewOrderGeometry(gladiator, notation);
+  let score = 0;
+  const consumes = orderConsumesAllowance(order, gladiator);
+  const wouldUse = budget.used + (consumes ? 1 : 0);
+
+  if (wouldUse > budget.allowance) {
+    score += profile.extraPhaseBias;
+  }
+
+  if (gladiator.posture === 'prone') {
+    score += order.family === 'KN' ? 40 : 8;
+  }
+  if (gladiator.posture === 'kneeling' && order.family === 'KN') {
+    score += profile.attackShare >= 0.5 ? 22 : 10;
+  }
+  if ((gladiator.posture ?? 'standing') === 'standing' && order.family === 'KN') {
+    score -= profile.attackShare >= 0.5 ? 24 : 8;
+  }
+  if (gladiator.posture === 'kneeling' && order.family !== 'KN' && profile.attackShare < 0.4) {
+    score += 4;
+  }
+
+  if (item) {
+    const before = cubeDistance(gladiator.position, item.position);
+    const after = cubeDistance(preview.position, item.position);
+    if (order.family === 'R' && before <= 1) {
+      score += profile.recoverWeight + (holdsWeapon(gladiator) ? 0 : 12);
+    } else {
+      score += (before - after) * 8;
+      if (after <= 1) {
+        score += 10;
+      }
+    }
+  }
+
+  if (opponent) {
+    const before = cubeDistance(gladiator.position, opponent.position);
+    const after = cubeDistance(preview.position, opponent.position);
+    const desired = profile.attackShare < 0.4 ? 1 : 1;
+    score += (Math.abs(before - desired) - Math.abs(after - desired)) * profile.closeWeight * 4;
+    if (after === 1) {
+      score += 16;
+      const flank = diagramPositionalAdvantage(
+        {...gladiator, position: preview.position, facing: preview.facing},
+        opponent,
+      );
+      score += (flank.bonus ?? 0) * profile.flankWeight;
+      if (facingToward(preview.position, opponent.position) === preview.facing) {
+        score += 5;
+      }
+    } else if (after > 1) {
+      const facing = facingToward(preview.position, opponent.position);
+      if (preview.facing === facing) {
+        score += 4;
+      }
+    }
+    if (cubeEquals(preview.position, opponent.position)) {
+      score += profile.collisionWeight;
+    }
+    if (order.family === 'C') {
+      score += profile.chargeWeight;
+      if (after === 1 || cubeEquals(preview.position, opponent.position) || after < before) {
+        score += 6;
+      }
+    }
+    if (order.quick && after < before) {
+      score += profile.attackShare >= 0.5 ? 5 : 1;
+    }
+    if (['B', 'SBL', 'SBR'].includes(order.family) && after > before && profile.attackShare >= 0.5) {
+      score -= 6;
+    }
+  }
+
+  if (!isOnPrintedMap(preview.position)) {
+    score -= item ? 10 : 5;
+  } else {
+    score += 1;
+  }
+
+  if (order.family === 'X' && opponent && cubeDistance(gladiator.position, opponent.position) > 1) {
+    score -= 4;
+  }
+
+  return score + rng() * 0.05;
+};
+
+const legalNotations = (state, gladiator, notations, budget) =>
+  notations.filter((notation) => {
+    const validation = validateOrder(state, gladiator, notation);
+    if (!validation.ok) {
+      return false;
+    }
+    if (validation.consumesAllowance && budget.used >= budget.maxPhases && parseOrder(notation).family !== 'S') {
+      return false;
+    }
+    return true;
+  });
+
+const pickBestNotation = (state, gladiator, profile, budget, rng) => {
+  const candidates = legalNotations(
+    state,
+    gladiator,
+    generateCandidateNotations(state, gladiator),
+    budget,
+  );
+  if (candidates.length === 0) {
+    if (gladiator.mustStumble) {
+      return 'S';
+    }
+    if (gladiator.posture === 'prone') {
+      return 'KN';
+    }
+    return '';
+  }
+
+  let best = candidates[0];
+  let bestScore = -Infinity;
+  candidates.forEach((notation) => {
+    const score = scoreNotation(state, gladiator, notation, profile, budget, rng);
+    if (score > bestScore) {
+      bestScore = score;
+      best = notation;
+    }
+  });
+  return best;
+};
+
+const simulateOwnOrder = (gladiator, notation) => {
+  const next = clone(gladiator);
+  if (!notation) {
+    return next;
+  }
+  executeOrderOnGladiator(next, notation);
+  const order = parseOrder(notation);
+  if (orderConsumesAllowance(order, gladiator)) {
+    next.phasesMovedThisTurn = (next.phasesMovedThisTurn ?? 0) + 1;
+  }
+  return next;
+};
+
+const redactedForAi = (state, gladiatorId) => getRedactedStateForPlayer(state, gladiatorId);
+
+export const chooseAiPhasePlot = (state, gladiatorId, options = {}) => {
+  const redacted = redactedForAi(state, gladiatorId);
+  const gladiator = findGladiator(redacted, gladiatorId);
+  if (!isLivingPlotter(gladiator)) {
+    return {notation: '', style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+  }
+  const rng = aiRngFor(redacted, gladiatorId, options.rng);
+  const profile = profileFor(redacted, gladiatorId, options.style);
+  const used = options.usedAllowance ?? (gladiator.phasesMovedThisTurn ?? 0);
+  const budget = remainingPlotBudget(gladiator, used);
+  const notation = pickBestNotation(redacted, gladiator, profile, budget, rng);
+  return {
+    notation,
+    style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+    redacted: true,
+  };
+};
+
+export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
+  const redacted = redactedForAi(state, gladiatorId);
+  const rng = aiRngFor(redacted, gladiatorId, options.rng);
+  const style = resolveAiStyle(options.style ?? findGladiator(redacted, gladiatorId).aiStyle);
+  const phases = {};
+  let simulatedState = clone(redacted);
+  let simulated = findGladiator(simulatedState, gladiatorId);
+  let used = simulated.phasesMovedThisTurn ?? 0;
+
+  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+    simulatedState.phase = phase;
+    simulatedState.gladiators = simulatedState.gladiators.map((entry) =>
+      entry.id === gladiatorId ? simulated : entry,
+    );
+    const choice = chooseAiPhasePlot(simulatedState, gladiatorId, {
+      rng,
+      style,
+      usedAllowance: used,
+    });
+    phases[phase] = choice.notation;
+    simulated = simulateOwnOrder(simulated, choice.notation);
+    if (choice.notation && orderConsumesAllowance(parseOrder(choice.notation), simulated)) {
+      used += 1;
+    }
+    simulated.mustStumble = false;
+  }
+
+  return {
+    phases,
+    style,
+    redacted: true,
+  };
+};
+
+const areaThreat = (gladiator, area) => {
+  const piece = gladiator.armor?.[area] ?? gladiator.armor?.[String(area)] ?? null;
+  const wounds = gladiator.wounds?.[area] ?? gladiator.wounds?.[String(area)] ?? 0;
+  let score = 2 + wounds * 2;
+  if (!piece) {
+    score += 6;
+  } else if (!piece.complete) {
+    score += 3;
+  }
+  if (area === 1) {
+    score += 3;
+  }
+  if (area === 3) {
+    score += 1;
+  }
+  return score;
+};
+
+const halfCap = (available) => (available === 1 ? 1 : Math.floor(available / 2));
+
+const legalFallbackAllocation = (state, gladiatorId, preferredArea = 2) => {
+  const gladiator = findGladiator(state, gladiatorId);
+  const opponent = opponentOf(state, gladiatorId) ?? nearestOpponent(state, gladiator);
+  const pool = availableCombatFactors(state, gladiatorId);
+  const canAttack = canAttackTarget(gladiator, opponent);
+  const cap = halfCap(pool.available);
+  const empty = {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}};
+  if (pool.zeroCfAttackOnly && canAttack && pool.available > 0) {
+    const attacks = [];
+    let remaining = pool.available;
+    [preferredArea, 1, 2, 3, 4, 5].forEach((area) => {
+      if (remaining <= 0 || attacks.some((attack) => attack.area === area)) {
+        return;
+      }
+      const cf = Math.min(cap, remaining);
+      attacks.push({area, cf, order: attacks.length + 1});
+      remaining -= cf;
+    });
+    return validateAllocation(state, gladiatorId, {attacks, defense: empty.defense}).allocation;
+  }
+  if (canAttack && pool.available > 0) {
+    const cf = Math.min(cap, Math.max(1, Math.floor(pool.available / 2) || 1));
+    const drafted = {
+      attacks: [{area: preferredArea, cf, order: 1}],
+      defense: distributeDefense(Math.max(0, pool.available - cf), gladiator, STYLE_PROFILES.balanced),
+    };
+    const checked = validateAllocation(state, gladiatorId, drafted);
+    if (checked.ok) {
+      return checked.allocation;
+    }
+  }
+  const defenseOnly = {
+    attacks: [],
+    defense: distributeDefense(Math.min(pool.available, pool.defenseMax), gladiator, STYLE_PROFILES.balanced),
+  };
+  const defenseCheck = validateAllocation(state, gladiatorId, defenseOnly);
+  return defenseCheck.ok ? defenseCheck.allocation : empty;
+};
+
+const distributeDefense = (amount, gladiator, profile) => {
+  const defense = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+  if (amount <= 0) {
+    return defense;
+  }
+  const weights = [1, 2, 3, 4, 5].map((area) => areaThreat(gladiator, area) * profile.defenseFocus);
+  const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+  let remaining = amount;
+  [1, 2, 3, 4, 5].forEach((area, index) => {
+    const share = index === 4
+      ? remaining
+      : Math.min(remaining, Math.round((amount * weights[index]) / totalWeight));
+    defense[area] = Math.max(0, share);
+    remaining -= defense[area];
+  });
+  if (remaining > 0) {
+    defense[1] += remaining;
+  }
+  return defense;
+};
+
+export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
+  const redacted = redactedForAi(state, gladiatorId);
+  const gladiator = findGladiator(redacted, gladiatorId);
+  const opponent = opponentOf(redacted, gladiatorId) ?? nearestOpponent(redacted, gladiator);
+  const pool = availableCombatFactors(redacted, gladiatorId);
+  const profile = profileFor(redacted, gladiatorId, options.style);
+  const rng = aiRngFor(redacted, gladiatorId, options.rng);
+  const canAttack = canAttackTarget(gladiator, opponent);
+  const cap = halfCap(pool.available);
+  const allocation = {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}};
+
+  if (pool.available <= 0) {
+    return {allocation, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+  }
+
+  if (!canAttack) {
+    allocation.defense = distributeDefense(Math.min(pool.available, pool.defenseMax), gladiator, profile);
+    return {allocation, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+  }
+
+  let attackBudget = pool.zeroCfAttackOnly
+    ? pool.available
+    : Math.max(pool.positional, Math.round(pool.available * profile.attackShare));
+  attackBudget = Math.min(pool.available, Math.max(0, attackBudget));
+  if (rng() > 0.82 && profile.attackShare < 0.6 && attackBudget > 1) {
+    attackBudget -= 1;
+  }
+
+  const rankedAreas = [1, 2, 3, 4, 5]
+    .map((area) => ({area, score: areaThreat(opponent ?? gladiator, area) + rng() * 0.2}))
+    .sort((left, right) => right.score - left.score);
+
+  let remainingAttack = attackBudget;
+  rankedAreas.forEach((entry, index) => {
+    if (remainingAttack <= 0 || allocation.attacks.length >= 5) {
+      return;
+    }
+    const later = rankedAreas.length - index - 1;
+    const wantSplit = remainingAttack >= 3 && later > 0 && cap >= 2 && profile.attackShare >= 0.45;
+    const cf = Math.min(cap, wantSplit ? Math.max(1, Math.ceil(remainingAttack / 2)) : remainingAttack);
+    if (cf >= 1) {
+      allocation.attacks.push({area: entry.area, cf, order: allocation.attacks.length + 1});
+      remainingAttack -= cf;
+    }
+  });
+
+  if (pool.zeroCfAttackOnly) {
+    allocation.attacks = allocation.attacks.length
+      ? allocation.attacks
+      : [{area: rankedAreas[0].area, cf: Math.min(cap, pool.available), order: 1}];
+    const spent = allocation.attacks.reduce((sum, attack) => sum + attack.cf, 0);
+    if (spent < pool.available && allocation.attacks[0].cf < cap) {
+      allocation.attacks[0].cf = Math.min(cap, allocation.attacks[0].cf + (pool.available - spent));
+    }
+  }
+
+  const spentAttack = allocation.attacks.reduce((sum, attack) => sum + attack.cf, 0);
+  const defenseBudget = pool.zeroCfAttackOnly
+    ? 0
+    : Math.min(pool.defenseMax, Math.max(0, pool.available - spentAttack));
+  allocation.defense = distributeDefense(defenseBudget, gladiator, profile);
+
+  const validation = validateAllocation(redacted, gladiatorId, allocation);
+  if (!validation.ok) {
+    const fallback = legalFallbackAllocation(redacted, gladiatorId, rankedAreas[0]?.area ?? 2);
+    return {
+      allocation: fallback,
+      style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+      redacted: true,
+    };
+  }
+
+  return {
+    allocation: validation.allocation,
+    style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+    redacted: true,
+  };
+};
+
+const hopelesslyOutmatched = (gladiator, opponent, profile) => {
+  if (!opponent) {
+    return false;
+  }
+  const ownCf = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+  const foeCf = Math.max(0, (opponent.cf?.current ?? 0) - (opponent.stun ?? 0));
+  const unarmed = !holdsWeapon(gladiator);
+  if (unarmed && foeCf >= 6 && holdsWeapon(opponent) && ownCf <= 4) {
+    return true;
+  }
+  if (foeCf <= 0) {
+    return false;
+  }
+  return ownCf / Math.max(1, foeCf) <= profile.surrenderRatio && ownCf <= 3;
+};
+
+export const chooseAiCombatAction = (state, gladiatorId, options = {}) => {
+  const redacted = redactedForAi(state, gladiatorId);
+  const gladiator = findGladiator(redacted, gladiatorId);
+  const opponent = nearestOpponent(redacted, gladiator);
+  const profile = profileFor(redacted, gladiatorId, options.style);
+  const rng = aiRngFor(redacted, gladiatorId, options.rng);
+  const style = resolveAiStyle(options.style ?? gladiator.aiStyle);
+
+  if (!gladiator || gladiator.alive === false || redacted.status === 'ended') {
+    return {type: 'none', style, redacted: true};
+  }
+
+  if (hopelesslyOutmatched(gladiator, opponent, profile)) {
+    return {type: 'surrender', style, redacted: true};
+  }
+
+  const combatWindow = redacted.phaseStep === 'combat' || Boolean(redacted.combat);
+  if (!combatWindow || gladiator.posture === 'prone' || gladiator.ensnared || !opponent) {
+    return {type: 'none', style, redacted: true};
+  }
+
+  const distance = cubeDistance(gladiator.position, opponent.position);
+  const direction = ((facingToward(gladiator.position, opponent.position) - (gladiator.facing ?? 0) + 6) % 6) + 1;
+  const opponentWeak = ((opponent.cf?.current ?? 0) - (opponent.stun ?? 0)) <= 4
+    || opponent.posture === 'prone'
+    || opponent.conscious === false;
+
+  if (
+    holdsShield(gladiator)
+    && holdsWeapon(gladiator)
+    && distance <= 2
+    && opponentWeak
+    && rng() < (0.12 + profile.throwBias * 0.03)
+  ) {
+    return {
+      type: 'throw',
+      kind: 'shield',
+      direction,
+      area: 1,
+      atHead: true,
+      style,
+      redacted: true,
+    };
+  }
+
+  if (
+    holdsWeapon(gladiator)
+    && !holdsShield(gladiator)
+    && distance <= 2
+    && opponentWeak
+    && profile.attackShare >= 0.65
+    && rng() < 0.18
+  ) {
+    const weakest = [1, 2, 3, 4, 5]
+      .map((area) => ({area, score: areaThreat(opponent, area)}))
+      .sort((left, right) => right.score - left.score)[0];
+    return {
+      type: 'throw',
+      kind: 'weapon',
+      direction,
+      area: weakest.area,
+      atHead: false,
+      style,
+      redacted: true,
+    };
+  }
+
+  return {type: 'none', style, redacted: true};
+};
+
+const currentSecretActorId = (state) =>
+  state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? null;
+
+const livingHumanCount = (state) =>
+  (state.gladiators ?? []).filter((gladiator) =>
+    isLivingPlotter(gladiator) && !isAiControlled(gladiator),
+  ).length;
+
+export const shouldSkipHandoff = (state) => {
+  if (!isSecretPlayMode(state)) {
+    return false;
+  }
+  const actorId = currentSecretActorId(state);
+  const actor = actorId ? state.gladiators.find((gladiator) => gladiator.id === actorId) : null;
+  if (actor && isAiControlled(actor)) {
+    return true;
+  }
+  return state.playMode === 'solo' && livingHumanCount(state) <= 1;
+};
+
+export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
+  let next = state;
+  if (next.plotting?.stage === 'handoff') {
+    next = acknowledgeHandoff(next);
+  }
+  const plot = chooseAiTurnPlot(next, gladiatorId, options);
+  Object.entries(plot.phases).forEach(([phase, notation]) => {
+    next = plotTurnPhaseOrder(next, gladiatorId, Number(phase), notation);
+  });
+  next = lockGladiatorPlot(next, gladiatorId);
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'aiTurnPlotted',
+      gladiatorId,
+      style: plot.style,
+      styleOnly: true,
+      rule: 'M7',
+    },
+  ];
+  return next;
+};
+
+export const commitAiCombatAllocation = (state, gladiatorId, options = {}) => {
+  let next = state;
+  if (next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff') {
+    next = acknowledgeCombatHandoff(next);
+  }
+  const choice = chooseAiCombatAllocation(next, gladiatorId, options);
+  next = lockCombatAllocation(next, gladiatorId, choice.allocation);
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'aiCombatAllocated',
+      gladiatorId,
+      style: choice.style,
+      allocation: choice.allocation,
+      rule: 'M7 / 8.3',
+    },
+  ];
+  return next;
+};
+
+export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
+  const choice = chooseAiCombatAction(state, gladiatorId, options);
+  if (choice.type === 'surrender') {
+    const next = voluntarySurrender(state, gladiatorId);
+    next.log = [
+      ...(next.log ?? []),
+      {type: 'aiCombatAction', gladiatorId, action: 'surrender', style: choice.style, rule: 'M7 / 15.6'},
+    ];
+    return next;
+  }
+  if (choice.type === 'throw') {
+    const next = throwHeldItem(state, {
+      gladiatorId,
+      kind: choice.kind,
+      direction: choice.direction,
+      area: choice.area,
+      atHead: choice.atHead,
+    });
+    next.log = [
+      ...(next.log ?? []),
+      {
+        type: 'aiCombatAction',
+        gladiatorId,
+        action: 'throw',
+        kind: choice.kind,
+        style: choice.style,
+        rule: 'M7 / 12.5',
+      },
+    ];
+    return next;
+  }
+  return state;
+};
+
+export const advanceAiControllers = (state, options = {}) => {
+  let next = state;
+  let guard = 0;
+  while (guard < 24 && next.status !== 'ended') {
+    guard += 1;
+    if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff' || next.combat?.stage === 'handoff')) {
+      if (!shouldSkipHandoff(next)) {
+        return next;
+      }
+      next = next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff'
+        ? acknowledgeCombatHandoff(next)
+        : acknowledgeHandoff(next);
+      continue;
+    }
+
+    if (isSecretPlayMode(next) && next.plotting?.stage === 'plotting') {
+      const actorId = next.plotting.currentGladiatorId;
+      const actor = next.gladiators.find((gladiator) => gladiator.id === actorId);
+      if (!actor || !isAiControlled(actor)) {
+        return next;
+      }
+      next = commitAiTurnPlot(next, actorId, options);
+      continue;
+    }
+
+    if (next.phaseStep === 'combat' && next.combat && !next.combat.revealed && next.combat.stage !== 'resolved') {
+      const actorId = next.combat.currentGladiatorId;
+      const actor = next.gladiators.find((gladiator) => gladiator.id === actorId);
+      if (!actor || !isAiControlled(actor)) {
+        return next;
+      }
+      next = commitAiCombatAllocation(next, actorId, options);
+      continue;
+    }
+
+    if (next.phaseStep === 'combat' && next.combat?.stage === 'resolved') {
+      const pendingAi = (next.gladiators ?? []).find((gladiator) =>
+        isAiControlled(gladiator)
+        && gladiator.alive !== false
+        && !(next.aiActionsTaken?.[gladiator.id]?.turn === next.turn
+          && next.aiActionsTaken?.[gladiator.id]?.phase === next.phase),
+      );
+      if (!pendingAi) {
+        return next;
+      }
+      const acted = commitAiCombatAction(next, pendingAi.id, options);
+      next = acted;
+      next.aiActionsTaken = {
+        ...(next.aiActionsTaken ?? {}),
+        [pendingAi.id]: {turn: next.turn, phase: next.phase},
+      };
+      continue;
+    }
+
+    return next;
+  }
+  return next;
+};
+
+export const lastAiSummary = (state) => {
+  const entries = [...(state.log ?? [])].reverse();
+  const plotted = entries.find((entry) => entry.type === 'aiTurnPlotted');
+  const allocated = entries.find((entry) => entry.type === 'aiCombatAllocated');
+  const action = entries.find((entry) => entry.type === 'aiCombatAction');
+  return {plotted, allocated, action};
+};

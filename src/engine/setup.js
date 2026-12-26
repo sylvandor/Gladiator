@@ -2,7 +2,7 @@ import {createGladiator} from './gladiator.js';
 import {startingPlacement} from './placement.js';
 import {createSeededRng} from './rng.js';
 import {STATE_VERSION} from './serialize.js';
-import {beginHotseatTurn} from './plotting.js';
+import {beginSecretTurn, isSecretPlayMode} from './plotting.js';
 import {initializeMatchProgress} from './turn.js';
 
 const assertPlayerCount = (count) => {
@@ -43,6 +43,8 @@ export const createMatch = ({
 
     return {
       ...gladiator,
+      controller: entry.controller === 'ai' ? 'ai' : 'human',
+      aiStyle: entry.aiStyle ?? 'balanced',
       position: placement[index].position,
       facing: placement[index].facing,
     };
@@ -77,5 +79,5 @@ export const createMatch = ({
   };
 
   const ready = initializeMatchProgress(match);
-  return playMode === 'hotseat' ? beginHotseatTurn(ready) : ready;
+  return isSecretPlayMode(playMode) ? beginSecretTurn(ready, playMode) : ready;
 };
