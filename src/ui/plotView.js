@@ -1,0 +1,196 @@
+import {
+  getRedactedStateForPlayer,
+  remainingTurnPlotAllowance,
+  turnPlotAllowanceLabel,
+  validateTurnPlot,
+} from '../engine/index.js';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+const playerNumber = (state, gladiatorId) =>
+  (state.gladiators ?? []).findIndex((gladiator) => gladiator.id === gladiatorId) + 1;
+
+export const viewerState = (state) => {
+  if (state.playMode !== 'hotseat' || state.plotting?.revealed) {
+    return state;
+  }
+  const viewerId = state.plotting?.currentGladiatorId ?? state.gladiators[0]?.id;
+  return viewerId ? getRedactedStateForPlayer(state, viewerId) : state;
+};
+
+export const currentPlotter = (state) =>
+  state.gladiators.find((gladiator) => gladiator.id === state.plotting?.currentGladiatorId) ?? null;
+
+export const renderPrivacyCurtain = (root, state) => {
+  const hotseatHandoff = state.playMode === 'hotseat' && state.plotting?.stage === 'handoff';
+  root.hidden = !hotseatHandoff;
+  if (!hotseatHandoff) {
+    root.innerHTML = '';
+    return;
+  }
+
+  const gladiator = currentPlotter(state);
+  const number = playerNumber(state, gladiator?.id);
+  root.innerHTML = `
+    <div class="privacy-curtain__card" data-testid="privacy-curtain">
+      <p class="eyebrow">Pass the device</p>
+      <h2>Pass device to Player ${number} (${escapeHtml(gladiator?.name ?? 'Gladiator')})</h2>
+      <p>Tap Ready to plot Turn ${state.turn}. Previous orders stay hidden until every living gladiator has locked in.</p>
+      <button type="button" class="primary-btn" id="handoff-ready" data-testid="handoff-ready">
+        Ready to plot Turn ${state.turn}
+      </button>
+    </div>
+  `;
+};
+
+export const renderPlotStrip = (root, state, selectedPhase) => {
+  const plotting = state.playMode === 'hotseat' && state.plotting?.stage === 'plotting';
+  root.hidden = !plotting;
+  if (!plotting) {
+    root.innerHTML = '';
+    return;
+  }
+
+  const gladiator = currentPlotter(state);
+  const allowance = remainingTurnPlotAllowance(state, gladiator.id);
+  const validation = validateTurnPlot(state, gladiator.id);
+  const phases = [1, 2, 3, 4, 5, 6, 7, 8].map((phase) => {
+    const notation = state.plots?.[gladiator.id]?.[phase]?.notation ?? '';
+    return `
+      <button type="button" class="plot-cell${phase === selectedPhase ? ' is-selected' : ''}${notation ? ' is-filled' : ''}"
+        data-plot-phase="${phase}" data-testid="plot-phase-${phase}">
+        <span>Phase ${phase}</span>
+        <strong>${escapeHtml(notation || 'Wait')}</strong>
+      </button>
+    `;
+  }).join('');
+
+  root.innerHTML = `
+    <section class="plot-strip" data-testid="plot-strip" aria-label="Secret turn plot">
+      <header class="plot-strip__header">
+        <div>
+          <p class="eyebrow">Turn ${state.turn} secret plot · 4.2</p>
+          <h2>${escapeHtml(gladiator.name)}</h2>
+        </div>
+        <p class="allowance-chip" data-testid="plot-allowance">${escapeHtml(turnPlotAllowanceLabel(state, gladiator.id))}</p>
+      </header>
+      <p class="plot-strip__hint">Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1).</p>
+      <div class="plot-strip__grid">${phases}</div>
+      <p class="plot-strip__status">${allowance.remaining} of ${allowance.allowance} movement phases left. Selected phase ${selectedPhase}.</p>
+      ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(validation.errors[0])}</p>`}
+      <div class="phase-actions">
+        <button type="button" id="assign-phase" data-testid="assign-phase">Assign to Phase ${selectedPhase}</button>
+        <button type="button" id="rest-phase" data-testid="rest-phase">Rest / Wait</button>
+        <button type="button" id="clear-phase" data-testid="clear-phase">Clear Phase</button>
+        <button type="button" id="undo-plot" data-testid="undo-plot">Undo</button>
+        <button type="button" id="clear-plot" data-testid="clear-plot">Clear Plot</button>
+        <button type="button" class="primary-btn" id="lock-plot" data-testid="lock-plot">Lock In Plot</button>
+      </div>
+    </section>
+  `;
+};
+
+export const renderResolutionBar = (root, state) => {
+  const resolving = state.playMode === 'hotseat' && state.plotting?.stage === 'resolution';
+  root.hidden = !resolving;
+  if (!resolving) {
+    root.innerHTML = '';
+    return;
+  }
+
+  const revealed = state.gladiators.map((gladiator) => {
+    const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
+    return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
+  }).join('');
+
+  root.innerHTML = `
+    <section class="resolution-bar" data-testid="resolution-bar" aria-label="Phase reveal">
+      <div>
+        <p class="eyebrow">Simultaneous reveal · 6.2</p>
+        <h2>Turn ${state.turn} · Phase ${state.phase} / 8</h2>
+      </div>
+      <ul class="reveal-list">${revealed}</ul>
+      <div class="phase-actions">
+        <button type="button" class="primary-btn" id="resolve-phase" data-testid="resolve-phase">Resolve Next Phase</button>
+        <button type="button" id="auto-play-turn" data-testid="auto-play-turn">Auto-Play Turn</button>
+      </div>
+    </section>
+  `;
+};
+
+const logLine = (entry, state) => {
+  const name = state.gladiators.find((gladiator) => gladiator.id === entry.gladiatorId)?.name;
+  switch (entry.type) {
+    case 'hotseatTurnPlotStarted':
+      return `Turn ${entry.turn}: secret plotting begins.`;
+    case 'handoffAcknowledged':
+      return `${name ?? 'Player'} is plotting Turn ${entry.turn}.`;
+    case 'turnPhasePlotted':
+      return entry.hidden
+        ? `${name ?? 'Opponent'} wrote a secret phase order.`
+        : `${name ?? 'Gladiator'} plotted phase ${entry.phase}: ${entry.notation || 'Wait'}.`;
+    case 'turnPlotLocked':
+      return `${name ?? 'Gladiator'} locked in a turn plot.`;
+    case 'turnPlotsRevealed':
+      return `Turn ${entry.turn}: all plots locked. Orders will be revealed phase by phase.`;
+    case 'phaseOrdersRevealed': {
+      const parts = Object.entries(entry.orders ?? {}).map(([id, notation]) => {
+        const gladiator = state.gladiators.find((item) => item.id === id);
+        return `${gladiator?.name ?? id}: ${notation || 'Wait'}`;
+      });
+      return `Phase ${entry.phase} revealed — ${parts.join(' · ')}`;
+    }
+    case 'movementExecuted':
+      return `${name ?? 'Gladiator'} executed ${entry.notation || 'no movement'}.`;
+    case 'illegalOrderTreatedAsNoMovement':
+      return `${name ?? 'Gladiator'} wrote an illegal order (${entry.notation}); treated as no movement (6.6).`;
+    case 'mapRecentered':
+      return 'Map edge reached: all gladiators shifted equally toward the center (6.7).';
+    case 'phaseAdvanced':
+      return `Turn ${entry.turn} · Phase ${entry.phase} begins.`;
+    case 'turnAdvanced':
+      return `Turn ${entry.turn} begins.`;
+    case 'playModeChanged':
+      return `Play mode: ${entry.playMode === 'hotseat' ? 'Hotseat Match' : 'Sandbox'}.`;
+    default:
+      return null;
+  }
+};
+
+export const renderActionLog = (root, state) => {
+  const view = viewerState(state);
+  const lines = (view.log ?? [])
+    .map((entry) => logLine(entry, view))
+    .filter(Boolean)
+    .slice(-16);
+  root.innerHTML = `
+    <section class="action-log" data-testid="action-log" aria-label="Turn and phase action log">
+      <h2>Turn / Phase Action Log</h2>
+      ${lines.length === 0
+        ? '<p>No actions yet.</p>'
+        : `<ol>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ol>`}
+    </section>
+  `;
+};
+
+export const renderModeBar = (root, state) => {
+  const hotseat = state.playMode === 'hotseat';
+  root.innerHTML = `
+    <div class="mode-bar" data-testid="mode-bar">
+      <div class="count-toggle" role="group" aria-label="Play mode">
+        <button type="button" class="count-btn${hotseat ? ' is-selected' : ''}" data-play-mode="hotseat" data-testid="mode-hotseat">Hotseat Match</button>
+        <button type="button" class="count-btn${!hotseat ? ' is-selected' : ''}" data-play-mode="sandbox" data-testid="mode-sandbox">Sandbox</button>
+      </div>
+      <label class="reaction-toggle">
+        <input type="checkbox" id="reaction-time" data-testid="reaction-time" ${state.plotting?.reactionTimeSeconds ? 'checked' : ''} />
+        Optional 10s reaction time (6.5)
+      </label>
+      <span id="reaction-clock" class="reaction-clock" hidden></span>
+    </div>
+  `;
+};

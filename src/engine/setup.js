@@ -2,6 +2,7 @@ import {createGladiator} from './gladiator.js';
 import {startingPlacement} from './placement.js';
 import {createSeededRng} from './rng.js';
 import {STATE_VERSION} from './serialize.js';
+import {beginHotseatTurn} from './plotting.js';
 import {initializeMatchProgress} from './turn.js';
 
 const assertPlayerCount = (count) => {
@@ -14,6 +15,7 @@ export const createMatch = ({
   seed = 1981,
   players,
   gladiators,
+  playMode = 'sandbox',
 } = {}) => {
   const setups = gladiators ?? players;
   if (!Array.isArray(setups)) {
@@ -63,6 +65,7 @@ export const createMatch = ({
     executed: {},
     pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
     phaseStep: 'plot',
+    playMode,
     log: [
       {
         type: 'matchCreated',
@@ -72,5 +75,6 @@ export const createMatch = ({
     ],
   };
 
-  return initializeMatchProgress(match);
+  const ready = initializeMatchProgress(match);
+  return playMode === 'hotseat' ? beginHotseatTurn(ready) : ready;
 };

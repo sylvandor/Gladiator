@@ -7,15 +7,26 @@ import {
   matchOptionsFromDraft,
   reduce,
   remainingAllowance,
+  remainingTurnPlotAllowance,
   rollSetupGladiator,
   setSetupPlayerCount,
   setSetupSeed,
   updateSetupGladiator,
   validateOrder,
+  validateTurnPlot,
   verifySetupShield,
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {renderLogSheets} from './logSheetView.js';
+import {
+  currentPlotter,
+  renderActionLog,
+  renderModeBar,
+  renderPlotStrip,
+  renderPrivacyCurtain,
+  renderResolutionBar,
+  viewerState,
+} from './plotView.js';
 import {renderSetupView} from './setupView.js';
 
 const emptyDraftOrder = () => ({
@@ -61,12 +72,26 @@ export const startApp = () => {
   const newMatchButton = document.getElementById('new-match');
   const hint = document.getElementById('order-hint');
   const preview = document.getElementById('order-preview');
+  const modeBarRoot = document.getElementById('mode-bar-root');
+  const curtainRoot = document.getElementById('privacy-curtain');
+  const plotStripRoot = document.getElementById('plot-strip-root');
+  const resolutionRoot = document.getElementById('resolution-root');
+  const actionLogRoot = document.getElementById('action-log-root');
+  const sandboxActions = document.getElementById('sandbox-phase-actions');
+  const gladiatorPicker = document.getElementById('gladiator-picker');
+  const arenaControls = matchRoot.querySelector('.arena-controls');
 
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
+  let selectedPhase = 1;
+  let plotHistory = [];
+  let autoPlayTimer = null;
+  let reactionTimer = null;
+  let reactionDeadline = null;
+  let reactionPlotterId = null;
 
   const selectedGladiator = () => game.gladiators[selectedIndex];
 
@@ -80,6 +105,55 @@ export const startApp = () => {
     setupRoot.hidden = inMatch;
     matchRoot.hidden = !inMatch;
     newMatchButton.hidden = !inMatch;
+  };
+
+  const stopAutoPlay = () => {
+    if (autoPlayTimer) {
+      clearTimeout(autoPlayTimer);
+      autoPlayTimer = null;
+    }
+  };
+
+  const stopReactionTimer = () => {
+    if (reactionTimer) {
+      clearInterval(reactionTimer);
+      reactionTimer = null;
+    }
+    reactionDeadline = null;
+    reactionPlotterId = null;
+    const clock = document.getElementById('reaction-clock');
+    if (clock) {
+      clock.hidden = true;
+      clock.textContent = '';
+    }
+  };
+
+  const startReactionTimer = () => {
+    stopReactionTimer();
+    const seconds = game.plotting?.reactionTimeSeconds;
+    if (!seconds || game.playMode !== 'hotseat' || game.plotting?.stage !== 'plotting') {
+      return;
+    }
+    if (reactionTimer && reactionPlotterId === game.plotting.currentGladiatorId) {
+      return;
+    }
+    reactionPlotterId = game.plotting.currentGladiatorId;
+    reactionDeadline = Date.now() + seconds * 1000;
+    const tick = () => {
+      const clock = document.getElementById('reaction-clock');
+      if (!clock) {
+        return;
+      }
+      const left = Math.max(0, Math.ceil((reactionDeadline - Date.now()) / 1000));
+      clock.hidden = false;
+      clock.textContent = `${left}s`;
+      if (left <= 0) {
+        stopReactionTimer();
+        showHint('Reaction time elapsed (6.5). Finish the plot and lock in.');
+      }
+    };
+    tick();
+    reactionTimer = setInterval(tick, 250);
   };
 
   const syncOrderButtons = () => {
@@ -122,30 +196,80 @@ export const startApp = () => {
       return;
     }
     const validation = validateOrder(game, gladiator, notation);
+    if (game.playMode === 'hotseat' && selectedPhase !== game.phase) {
+      showHint('');
+      return;
+    }
     showHint(validation.ok ? '' : validation.errors.join(' '));
+  };
+
+  const syncSelectedToPlotter = () => {
+    const plotter = currentPlotter(game);
+    if (game.playMode === 'hotseat' && plotter) {
+      selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+    }
+    if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
+      selectedIndex = 0;
+    }
   };
 
   const renderMatch = () => {
     if (view !== 'match') {
       return;
     }
-    if (selectedIndex >= game.gladiators.length) {
-      selectedIndex = 0;
-    }
+    syncSelectedToPlotter();
+    const visible = viewerState(game);
     const gladiator = selectedGladiator();
-    syncGladiatorSelect(gladiatorSelect, game, selectedIndex);
-    renderArena(game, selectedIndex);
-    renderLogSheets(logRoot, game, selectedIndex);
-    document.getElementById('turn-phase-label').textContent =
-      `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
-    document.getElementById('allowance-label').textContent = gladiator
-      ? `${gladiator.name}: ${remainingAllowance(gladiator)} of ${gladiator.moveAllowance} phases left`
-      : 'Move left: —';
-    const plotted = game.plots?.[gladiator?.id]?.[game.phase]?.notation;
-    document.getElementById('plot-label').textContent = `Order: ${plotted || 'none'}`;
+    const hotseat = game.playMode === 'hotseat';
+    const plotting = hotseat && game.plotting?.stage === 'plotting';
+    const resolving = hotseat && game.plotting?.stage === 'resolution';
+    const handoff = hotseat && game.plotting?.stage === 'handoff';
+
+    renderModeBar(modeBarRoot, game);
+    renderPrivacyCurtain(curtainRoot, game);
+    renderPlotStrip(plotStripRoot, game, selectedPhase);
+    renderResolutionBar(resolutionRoot, game);
+    renderActionLog(actionLogRoot, game);
+
+    syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
+    renderArena(visible, selectedIndex);
+    renderLogSheets(logRoot, visible, selectedIndex);
+
+    document.getElementById('turn-phase-label').textContent = hotseat && !resolving
+      ? `Turn ${game.turn} · Secret plotting`
+      : `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
+
+    if (plotting && gladiator) {
+      const allowance = remainingTurnPlotAllowance(game, gladiator.id);
+      document.getElementById('allowance-label').textContent =
+        `${gladiator.name}: ${allowance.remaining}/${allowance.allowance} ${gladiator.type}`;
+      const plotted = game.plots?.[gladiator.id]?.[selectedPhase]?.notation;
+      document.getElementById('plot-label').textContent = `Phase ${selectedPhase}: ${plotted || 'Wait'}`;
+    } else {
+      document.getElementById('allowance-label').textContent = gladiator
+        ? `${gladiator.name}: ${remainingAllowance(gladiator)} of ${gladiator.moveAllowance} phases left`
+        : 'Move left: —';
+      const plotted = visible.plots?.[gladiator?.id]?.[game.phase];
+      document.getElementById('plot-label').textContent = plotted?.hidden
+        ? 'Order: hidden'
+        : `Order: ${plotted?.notation || 'none'}`;
+    }
+
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
+
+    arenaControls.hidden = handoff || resolving;
+    sandboxActions.hidden = hotseat;
+    gladiatorPicker.hidden = hotseat;
+    matchRoot.classList.toggle('is-handoff', handoff);
+    matchRoot.classList.toggle('is-plotting', plotting);
+    matchRoot.classList.toggle('is-resolving', resolving);
     syncOrderButtons();
+    if (plotting) {
+      startReactionTimer();
+    } else {
+      stopReactionTimer();
+    }
   };
 
   const render = ({scrollTop = false} = {}) => {
@@ -161,10 +285,64 @@ export const startApp = () => {
   };
 
   const selectGladiator = (index) => {
+    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution') {
+      return;
+    }
     selectedIndex = index;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
+  };
+
+  const applyGame = (next) => {
+    game = next;
+    orderDraft = emptyDraftOrder();
+    showHint('');
+    renderMatch();
+  };
+
+  const assignSelectedPhase = (notation) => {
+    const gladiator = currentPlotter(game);
+    if (!gladiator) {
+      return;
+    }
+    plotHistory.push({
+      phase: selectedPhase,
+      previous: game.plots?.[gladiator.id]?.[selectedPhase]?.notation ?? '',
+    });
+    try {
+      applyGame(reduce(game, {
+        type: 'PLOT_TURN_PHASE_ORDER',
+        payload: {gladiatorId: gladiator.id, phase: selectedPhase, notation},
+      }));
+    } catch (error) {
+      plotHistory.pop();
+      showHint(error.message);
+    }
+  };
+
+  const resolvePhase = () => {
+    try {
+      applyGame(reduce(game, {type: 'RESOLVE_NEXT_PHASE'}));
+    } catch (error) {
+      stopAutoPlay();
+      showHint(error.message);
+    }
+  };
+
+  const autoPlayTurn = () => {
+    stopAutoPlay();
+    const step = () => {
+      if (game.playMode !== 'hotseat' || game.plotting?.stage !== 'resolution') {
+        stopAutoPlay();
+        return;
+      }
+      resolvePhase();
+      if (game.playMode === 'hotseat' && game.plotting?.stage === 'resolution') {
+        autoPlayTimer = setTimeout(step, 650);
+      }
+    };
+    step();
   };
 
   setupRoot.addEventListener('click', (event) => {
@@ -225,7 +403,10 @@ export const startApp = () => {
         type: 'SETUP_MATCH',
         payload: matchOptionsFromDraft(draft),
       });
+      game = reduce(game, {type: 'SET_PLAY_MODE', payload: {playMode: 'hotseat'}});
       selectedIndex = 0;
+      selectedPhase = 1;
+      plotHistory = [];
       orderDraft = emptyDraftOrder();
       view = 'match';
       render({scrollTop: true});
@@ -257,9 +438,13 @@ export const startApp = () => {
   });
 
   newMatchButton.addEventListener('click', () => {
+    stopAutoPlay();
+    stopReactionTimer();
     draft = createSetupDraft({playerCount: draft.playerCount, seed: draft.seed});
     game = createEmptyState();
     selectedIndex = 0;
+    selectedPhase = 1;
+    plotHistory = [];
     orderDraft = emptyDraftOrder();
     view = 'setup';
     render({scrollTop: true});
@@ -267,6 +452,142 @@ export const startApp = () => {
 
   gladiatorSelect.addEventListener('change', () => {
     selectGladiator(Number(gladiatorSelect.value));
+  });
+
+  modeBarRoot.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-play-mode]');
+    if (!button) {
+      return;
+    }
+    stopAutoPlay();
+    plotHistory = [];
+    selectedPhase = 1;
+    try {
+      applyGame(reduce(game, {
+        type: 'SET_PLAY_MODE',
+        payload: {playMode: button.dataset.playMode},
+      }));
+    } catch (error) {
+      showHint(error.message);
+    }
+  });
+
+  modeBarRoot.addEventListener('change', (event) => {
+    if (event.target.id !== 'reaction-time') {
+      return;
+    }
+    applyGame(reduce(game, {
+      type: 'SET_REACTION_TIME_LIMIT',
+      payload: {seconds: event.target.checked ? 10 : null},
+    }));
+  });
+
+  curtainRoot.addEventListener('click', (event) => {
+    if (!event.target.closest('#handoff-ready')) {
+      return;
+    }
+    plotHistory = [];
+    selectedPhase = 1;
+    try {
+      applyGame(reduce(game, {type: 'ACKNOWLEDGE_HANDOFF'}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  });
+
+  plotStripRoot.addEventListener('click', (event) => {
+    const phaseButton = event.target.closest('[data-plot-phase]');
+    if (phaseButton) {
+      selectedPhase = Number(phaseButton.dataset.plotPhase);
+      renderMatch();
+      return;
+    }
+
+    const button = event.target.closest('button');
+    if (!button) {
+      return;
+    }
+
+    if (button.id === 'assign-phase') {
+      const notation = notationFromDraft(orderDraft);
+      if (!notation) {
+        showHint('Choose a standard action, or use Rest / Wait for a blank phase.');
+        return;
+      }
+      assignSelectedPhase(notation);
+      return;
+    }
+    if (button.id === 'rest-phase' || button.id === 'clear-phase') {
+      assignSelectedPhase('');
+      return;
+    }
+    if (button.id === 'undo-plot') {
+      const last = plotHistory.pop();
+      const gladiator = currentPlotter(game);
+      if (!last || !gladiator) {
+        return;
+      }
+      selectedPhase = last.phase;
+      try {
+        game = reduce(game, {
+          type: 'PLOT_TURN_PHASE_ORDER',
+          payload: {gladiatorId: gladiator.id, phase: last.phase, notation: last.previous},
+        });
+        orderDraft = emptyDraftOrder();
+        showHint('');
+        renderMatch();
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
+    if (button.id === 'clear-plot') {
+      const gladiator = currentPlotter(game);
+      if (!gladiator) {
+        return;
+      }
+      plotHistory = [];
+      try {
+        applyGame(reduce(game, {
+          type: 'CLEAR_TURN_PLOT',
+          payload: {gladiatorId: gladiator.id},
+        }));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
+    if (button.id === 'lock-plot') {
+      const gladiator = currentPlotter(game);
+      if (!gladiator) {
+        return;
+      }
+      const validation = validateTurnPlot(game, gladiator.id);
+      if (!validation.ok) {
+        showHint(validation.errors.join(' '));
+        return;
+      }
+      plotHistory = [];
+      try {
+        applyGame(reduce(game, {
+          type: 'LOCK_TURN_PLOT',
+          payload: {gladiatorId: gladiator.id},
+        }));
+      } catch (error) {
+        showHint(error.message);
+      }
+    }
+  });
+
+  resolutionRoot.addEventListener('click', (event) => {
+    if (event.target.closest('#resolve-phase')) {
+      stopAutoPlay();
+      resolvePhase();
+      return;
+    }
+    if (event.target.closest('#auto-play-turn')) {
+      autoPlayTurn();
+    }
   });
 
   matchRoot.addEventListener('click', (event) => {

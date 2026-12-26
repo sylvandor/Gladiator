@@ -1,0 +1,567 @@
+import {findGladiator} from './movement.js';
+import {
+  parseOrder,
+  specialAllowedWith,
+} from './orders.js';
+import {orderConsumesAllowance, remainingAllowance, validateOrder} from './legality.js';
+import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
+
+export const PLAY_MODES = {
+  SANDBOX: 'sandbox',
+  HOTSEAT: 'hotseat',
+};
+
+export const PLOTTING_STAGES = {
+  SANDBOX: 'sandbox',
+  HANDOFF: 'handoff',
+  PLOTTING: 'plotting',
+  RESOLUTION: 'resolution',
+};
+
+const clone = (state) => JSON.parse(JSON.stringify(state));
+
+export const isLivingPlotter = (gladiator) =>
+  gladiator?.alive !== false && gladiator?.conscious !== false;
+
+export const livingPlotters = (state) =>
+  (state.gladiators ?? []).filter(isLivingPlotter);
+
+export const plottedEntry = (state, gladiatorId, phase) =>
+  state.plots?.[gladiatorId]?.[phase] ?? state.plots?.[gladiatorId]?.[String(phase)] ?? null;
+
+export const plottedNotation = (state, gladiatorId, phase) => {
+  const entry = plottedEntry(state, gladiatorId, phase);
+  if (!entry || entry.hidden) {
+    return '';
+  }
+  return entry.notation ?? '';
+};
+
+const lockedMap = (state) => {
+  const locked = {};
+  (state.gladiators ?? []).forEach((gladiator) => {
+    locked[gladiator.id] = !isLivingPlotter(gladiator);
+  });
+  return locked;
+};
+
+export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => ({
+  stage: playMode === PLAY_MODES.HOTSEAT ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
+  currentGladiatorId: playMode === PLAY_MODES.HOTSEAT
+    ? (livingPlotters(state)[0]?.id ?? null)
+    : null,
+  locked: lockedMap(state),
+  revealed: playMode !== PLAY_MODES.HOTSEAT,
+  reactionTimeSeconds: null,
+});
+
+export const ensurePlottingState = (state) => {
+  const next = state;
+  next.playMode = next.playMode ?? PLAY_MODES.SANDBOX;
+  next.plotting = next.plotting ?? defaultPlottingState(next, next.playMode);
+  next.plotting.locked = next.plotting.locked ?? lockedMap(next);
+  next.gladiators.forEach((gladiator) => {
+    if (next.plotting.locked[gladiator.id] == null) {
+      next.plotting.locked[gladiator.id] = !isLivingPlotter(gladiator);
+    }
+    next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
+  });
+  return next;
+};
+
+const nextUnlockedPlotter = (state, afterId = null) => {
+  const plotters = livingPlotters(state);
+  if (plotters.length === 0) {
+    return null;
+  }
+  const start = afterId
+    ? plotters.findIndex((gladiator) => gladiator.id === afterId) + 1
+    : 0;
+  for (let offset = 0; offset < plotters.length; offset += 1) {
+    const gladiator = plotters[(start + offset) % plotters.length];
+    if (!state.plotting.locked[gladiator.id]) {
+      return gladiator.id;
+    }
+  }
+  return null;
+};
+
+export const allPlotsLocked = (state) =>
+  livingPlotters(state).every((gladiator) => Boolean(state.plotting?.locked?.[gladiator.id]));
+
+export const beginHotseatTurn = (state) => {
+  const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  next.playMode = PLAY_MODES.HOTSEAT;
+  next.gladiators.forEach((gladiator) => {
+    next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
+    if (!isLivingPlotter(gladiator)) {
+      next.plots[gladiator.id] = emptyTurnPlots();
+    }
+  });
+  next.plotting = {
+    ...defaultPlottingState(next, PLAY_MODES.HOTSEAT),
+    reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
+  };
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'hotseatTurnPlotStarted',
+      turn: next.turn,
+      rule: '4.2 / 6.1',
+    },
+  ];
+  if (allPlotsLocked(next)) {
+    return revealTurnPlots(next);
+  }
+  return next;
+};
+
+export const setPlayMode = (state, mode) => {
+  if (mode !== PLAY_MODES.SANDBOX && mode !== PLAY_MODES.HOTSEAT) {
+    throw new Error(`Unknown play mode: ${mode}`);
+  }
+  const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  next.playMode = mode;
+  if (mode === PLAY_MODES.SANDBOX) {
+    next.plotting = {
+      ...defaultPlottingState(next, PLAY_MODES.SANDBOX),
+      reactionTimeSeconds: next.plotting?.reactionTimeSeconds ?? null,
+    };
+    next.log = [...(next.log ?? []), {type: 'playModeChanged', playMode: mode}];
+    return next;
+  }
+  next.log = [...(next.log ?? []), {type: 'playModeChanged', playMode: mode}];
+  return beginHotseatTurn(next);
+};
+
+export const setReactionTimeLimit = (state, seconds) => {
+  const next = ensurePlottingState(clone(state));
+  next.plotting.reactionTimeSeconds = seconds == null || seconds === 0 ? null : Number(seconds);
+  return next;
+};
+
+export const acknowledgeHandoff = (state) => {
+  const next = ensurePlottingState(clone(state));
+  if (next.playMode !== PLAY_MODES.HOTSEAT) {
+    throw new Error('Pass-the-device handoff is only used in hotseat mode.');
+  }
+  if (next.plotting.stage !== PLOTTING_STAGES.HANDOFF) {
+    throw new Error('There is no pending pass-the-device handoff.');
+  }
+  if (!next.plotting.currentGladiatorId) {
+    throw new Error('No gladiator is waiting to plot.');
+  }
+  next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'handoffAcknowledged',
+      gladiatorId: next.plotting.currentGladiatorId,
+      turn: next.turn,
+    },
+  ];
+  return next;
+};
+
+const assertHotseatPlotWindow = (state, gladiatorId) => {
+  if (state.playMode !== PLAY_MODES.HOTSEAT) {
+    throw new Error('Turn plotting is only available in hotseat mode.');
+  }
+  if (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION) {
+    throw new Error('Turn plots are locked for this turn.');
+  }
+  if (state.plotting.stage !== PLOTTING_STAGES.PLOTTING) {
+    throw new Error('The current player must acknowledge the pass-the-device handoff first.');
+  }
+  if (state.plotting.currentGladiatorId !== gladiatorId) {
+    throw new Error('Only the current plotting gladiator may write orders.');
+  }
+  if (state.plotting.locked[gladiatorId]) {
+    throw new Error('This gladiator has already locked in a turn plot.');
+  }
+};
+
+const notationOnlyErrors = (order) => {
+  const errors = [];
+  if (order.empty) {
+    return errors;
+  }
+  if (order.standardCount !== 1) {
+    errors.push('Only one standard action may be plotted in a phase (6.21).');
+  }
+  if (!order.standard) {
+    errors.push('A phase order must include one standard action.');
+  }
+  if (order.family === 'RO' && !order.rollDirection) {
+    errors.push('A roll must be written as RO-FL, RO-FR, RO-BL, or RO-BR.');
+  }
+  if (order.quick && ['C', 'KN', 'X'].includes(order.family)) {
+    errors.push('Quick Move (Q) cannot combine with C, KN, or X (6.4).');
+  }
+  if (order.specials.filter((token) => token === '(Q)').length > 1) {
+    errors.push('Quick Move (Q) cannot be used more than once (errata 6.4).');
+  }
+  if (order.family) {
+    order.specialKinds.forEach((kind) => {
+      if (!kind) {
+        errors.push('Unknown special action in the phase order.');
+        return;
+      }
+      if (!specialAllowedWith(order.family, kind)) {
+        const alreadyExplained = errors.some((message) =>
+          message.includes(kind) || (kind === '(Q)' && message.includes('Quick Move')),
+        );
+        if (!alreadyExplained) {
+          errors.push(`${kind} is not allowed with standard action ${order.family}.`);
+        }
+      }
+    });
+  }
+  if (order.family === 'S' && order.turns.length > 1) {
+    errors.push('A stumble allows only one (L) or (R) special action.');
+  }
+  if (order.specials.filter((token) => /^\(K[1-6]\)$/.test(token)).length > 1) {
+    errors.push('Only one (K#) kick is allowed per movement phase.');
+  }
+  if (order.kick && ['B', 'SBL', 'SBR', 'KN'].includes(order.family)) {
+    errors.push('(K#) cannot combine with a backward or kneeling standard action.');
+  }
+  const netTokens = order.specials.filter((token) =>
+    ['(TN)', '(SN)', '(RN)'].includes(token) || /^\(LN[123]\)$/.test(token),
+  );
+  if (netTokens.length > 1) {
+    errors.push('Only one net special action is allowed per phase.');
+  }
+  if (order.net === '(RN)' && order.specials.length > 1) {
+    errors.push('No other special action can combine with (RN).');
+  }
+  return errors;
+};
+
+const simulatedGladiator = (gladiator, used) => ({
+  ...gladiator,
+  phasesMovedThisTurn: used,
+});
+
+export const validateTurnPlot = (state, gladiatorId) => {
+  const prepared = ensurePlottingState(initializeMatchProgress(clone(state)));
+  const gladiator = findGladiator(prepared, gladiatorId);
+  const errors = [];
+  const phases = [];
+  let used = gladiator.phasesMovedThisTurn ?? 0;
+  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+
+  if (!isLivingPlotter(gladiator)) {
+    return {
+      ok: true,
+      errors: [],
+      phases: [],
+      allowanceUsed: 0,
+      allowance,
+    };
+  }
+
+  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+    const notation = plottedNotation(prepared, gladiatorId, phase);
+    let order;
+    try {
+      order = parseOrder(notation);
+    } catch (error) {
+      errors.push(`Phase ${phase}: ${error.message}`);
+      phases.push({phase, notation, ok: false, errors: [error.message]});
+      continue;
+    }
+
+    const phaseErrors = [];
+    if (phase === prepared.phase) {
+      const validation = validateOrder(
+        prepared,
+        simulatedGladiator(gladiator, used),
+        notation,
+      );
+      phaseErrors.push(...validation.errors);
+    } else {
+      phaseErrors.push(...notationOnlyErrors(order));
+      if (gladiator.mustStumble && phase === 1 && order.family !== 'S') {
+        phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
+      }
+      if (orderConsumesAllowance(order, gladiator) && used >= allowance && order.family !== 'S') {
+        phaseErrors.push(`Movement allowance exhausted (${gladiator.moveAllowance} phases this turn).`);
+      }
+    }
+
+    if (phaseErrors.length > 0) {
+      errors.push(...phaseErrors.map((message) => `Phase ${phase}: ${message}`));
+    }
+
+    phases.push({
+      phase,
+      notation,
+      ok: phaseErrors.length === 0,
+      errors: phaseErrors,
+      consumesAllowance: orderConsumesAllowance(order, gladiator),
+    });
+
+    if (orderConsumesAllowance(order, gladiator)) {
+      used += 1;
+    }
+  }
+
+  if (used > allowance) {
+    errors.push(
+      `Turn plot uses ${used} movement phases, exceeding the allowance of ${allowance} (6.1).`,
+    );
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    phases,
+    allowanceUsed: used,
+    allowance,
+    remaining: Math.max(0, allowance - used),
+  };
+};
+
+export const remainingTurnPlotAllowance = (state, gladiatorId) => {
+  const gladiator = findGladiator(state, gladiatorId);
+  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+  let used = gladiator.phasesMovedThisTurn ?? 0;
+  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+    try {
+      const order = parseOrder(plottedNotation(state, gladiatorId, phase));
+      if (orderConsumesAllowance(order, gladiator)) {
+        used += 1;
+      }
+    } catch {
+      // Illegal drafts still occupy the strip; allowance is enforced at lock-in.
+    }
+  }
+  return {
+    allowance,
+    used,
+    remaining: Math.max(0, allowance - used),
+    type: gladiator.type,
+  };
+};
+
+export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
+  const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  const phaseNumber = Number(phase);
+  if (!Number.isInteger(phaseNumber) || phaseNumber < 1 || phaseNumber > PHASES_PER_TURN) {
+    throw new Error(`Phase must be between 1 and ${PHASES_PER_TURN}.`);
+  }
+
+  assertHotseatPlotWindow(next, gladiatorId);
+
+  const gladiator = findGladiator(next, gladiatorId);
+  const notation = orderInput == null || orderInput === ''
+    ? ''
+    : (typeof orderInput === 'string' ? orderInput : parseOrder(orderInput).notation);
+
+  if (notation) {
+    let order;
+    try {
+      order = parseOrder(notation);
+    } catch (error) {
+      throw error;
+    }
+    const notationErrors = notationOnlyErrors(order);
+    if (notationErrors.length > 0) {
+      const error = new Error(notationErrors.join(' '));
+      error.validation = {ok: false, errors: notationErrors, order};
+      throw error;
+    }
+    if (phaseNumber === next.phase) {
+      const validation = validateOrder(next, gladiator, notation);
+      if (!validation.ok) {
+        const error = new Error(validation.errors.join(' '));
+        error.validation = validation;
+        throw error;
+      }
+    }
+  } else if (phaseNumber === next.phase) {
+    const validation = validateOrder(next, gladiator, '');
+    if (!validation.ok) {
+      const error = new Error(validation.errors.join(' '));
+      error.validation = validation;
+      throw error;
+    }
+  }
+
+  next.plots[gladiatorId][phaseNumber] = notation
+    ? {
+      notation,
+      plottedAt: {turn: next.turn, phase: phaseNumber},
+    }
+    : null;
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'turnPhasePlotted',
+      gladiatorId,
+      turn: next.turn,
+      phase: phaseNumber,
+      notation,
+    },
+  ];
+  return next;
+};
+
+export const clearTurnPhaseOrder = (state, gladiatorId, phase) =>
+  plotTurnPhaseOrder(state, gladiatorId, phase, '');
+
+export const clearTurnPlot = (state, gladiatorId) => {
+  const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertHotseatPlotWindow(next, gladiatorId);
+  next.plots[gladiatorId] = emptyTurnPlots();
+  next.log = [
+    ...(next.log ?? []),
+    {type: 'turnPlotCleared', gladiatorId, turn: next.turn},
+  ];
+  return next;
+};
+
+const revealTurnPlots = (state) => {
+  const next = state;
+  next.plotting.revealed = true;
+  next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
+  next.plotting.currentGladiatorId = null;
+  next.phaseStep = 'plot';
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'turnPlotsRevealed',
+      turn: next.turn,
+      rule: '4.32 / 6.2',
+    },
+  ];
+  return next;
+};
+
+export const lockGladiatorPlot = (state, gladiatorId) => {
+  const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertHotseatPlotWindow(next, gladiatorId);
+
+  const validation = validateTurnPlot(next, gladiatorId);
+  if (!validation.ok) {
+    const error = new Error(validation.errors.join(' '));
+    error.validation = validation;
+    throw error;
+  }
+
+  next.plotting.locked[gladiatorId] = true;
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'turnPlotLocked',
+      gladiatorId,
+      turn: next.turn,
+      rule: '4.2',
+    },
+  ];
+
+  if (allPlotsLocked(next)) {
+    return revealTurnPlots(next);
+  }
+
+  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  next.plotting.currentGladiatorId = nextUnlockedPlotter(next, gladiatorId);
+  return next;
+};
+
+export const revealCurrentPhaseOrders = (state) => {
+  const next = ensurePlottingState(clone(state));
+  const orders = {};
+  next.gladiators.forEach((gladiator) => {
+    orders[gladiator.id] = plottedNotation(next, gladiator.id, next.phase);
+  });
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'phaseOrdersRevealed',
+      turn: next.turn,
+      phase: next.phase,
+      orders,
+      rule: '4.32 / 6.2',
+    },
+  ];
+  return next;
+};
+
+export const resolveNextPhase = (state) => {
+  const current = ensurePlottingState(initializeMatchProgress(clone(state)));
+  if (current.playMode === PLAY_MODES.HOTSEAT) {
+    if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
+      throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+    }
+  }
+
+  const turnBefore = current.turn;
+  let next = revealCurrentPhaseOrders(current);
+  next = advancePhase(next);
+
+  if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
+    return beginHotseatTurn(next);
+  }
+  if (next.playMode === PLAY_MODES.HOTSEAT) {
+    next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
+    next.plotting.revealed = true;
+  }
+  return next;
+};
+
+const hiddenTurnPlots = () => {
+  const plots = emptyTurnPlots();
+  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+    plots[phase] = {hidden: true};
+  }
+  return plots;
+};
+
+const SECRET_LOG_TYPES = new Set([
+  'turnPhasePlotted',
+  'phaseOrderPlotted',
+  'turnPlotCleared',
+  'turnPlotLocked',
+]);
+
+export const getRedactedStateForPlayer = (state, gladiatorId) => {
+  const next = clone(state);
+  ensurePlottingState(next);
+  const revealed = next.playMode !== PLAY_MODES.HOTSEAT || Boolean(next.plotting.revealed);
+  if (revealed) {
+    return next;
+  }
+
+  Object.keys(next.plots ?? {}).forEach((id) => {
+    if (id !== gladiatorId) {
+      next.plots[id] = hiddenTurnPlots();
+    }
+  });
+
+  next.log = (next.log ?? []).map((entry) => {
+    if (!SECRET_LOG_TYPES.has(entry.type)) {
+      return entry;
+    }
+    if (!entry.gladiatorId || entry.gladiatorId === gladiatorId) {
+      return entry;
+    }
+    return {
+      ...entry,
+      notation: null,
+      hidden: true,
+    };
+  });
+
+  return next;
+};
+
+export const turnPlotAllowanceLabel = (state, gladiatorId) => {
+  const info = remainingTurnPlotAllowance(state, gladiatorId);
+  const gladiator = findGladiator(state, gladiatorId);
+  const typeLabel = gladiator.type
+    ? gladiator.type.charAt(0).toUpperCase() + gladiator.type.slice(1)
+    : '';
+  return `${info.remaining}/${info.allowance} ${typeLabel}`.trim();
+};

@@ -47,6 +47,14 @@ export const initializeMatchProgress = (state) => {
   next.executed = next.executed ?? {};
   next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
+  next.playMode = next.playMode ?? 'sandbox';
+  next.plotting = next.plotting ?? {
+    stage: next.playMode === 'hotseat' ? 'handoff' : 'sandbox',
+    currentGladiatorId: null,
+    locked: {},
+    revealed: next.playMode !== 'hotseat',
+    reactionTimeSeconds: null,
+  };
   next.gladiators.forEach((gladiator) => {
     gladiator.phasesMovedThisTurn = gladiator.phasesMovedThisTurn ?? 0;
     gladiator.mustStumble = gladiator.mustStumble ?? false;
@@ -54,6 +62,9 @@ export const initializeMatchProgress = (state) => {
     gladiator.lostMovementPhases = gladiator.lostMovementPhases ?? 0;
     next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
     next.executed[gladiator.id] = next.executed[gladiator.id] ?? emptyTurnPlots();
+    if (next.plotting.locked[gladiator.id] == null) {
+      next.plotting.locked[gladiator.id] = gladiator.alive === false || gladiator.conscious === false;
+    }
   });
   return next;
 };
@@ -65,6 +76,9 @@ const plottedOrder = (state, gladiatorId) => {
 
 export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   const next = initializeMatchProgress(clone(state));
+  if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
+    throw new Error('Secret turn plots must be written with the hotseat plotting actions.');
+  }
   if (next.phaseStep !== 'plot') {
     throw new Error('Phase orders can only be plotted during the plot step.');
   }
@@ -370,6 +384,9 @@ export const advancePhaseStep = (state) => {
 
 export const advancePhase = (state) => {
   let next = initializeMatchProgress(clone(state));
+  if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
+    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+  }
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next);
   }
