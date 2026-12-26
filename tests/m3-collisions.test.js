@@ -360,6 +360,7 @@ describe('full phase resolution and serialization', () => {
     state = placeFacing(state, 'g2', south, 0, {posture: 'prone'});
     state = plotAndMove(state, {g1: 'F', g2: ''});
     expect(state.status).toBe('ended');
+    expect(state.victory?.winnerId).toBe('g1');
     expect(state.log.some((entry) => entry.type === 'proneCollisionSurrender')).toBe(true);
   });
 });

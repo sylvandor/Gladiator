@@ -441,7 +441,7 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
     attackCf,
     defenseCf,
     rolls,
-    defenderCf: (defender.cf?.current ?? 0) - (defender.stun ?? 0),
+    defenderCf: defender.cf?.current ?? 0,
   });
 
   const event = {

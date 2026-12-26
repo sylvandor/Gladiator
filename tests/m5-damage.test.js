@@ -14,7 +14,9 @@ import {
   resolveArmorProtection,
   resolveCombatPhase,
   resolveCriticalHit,
+  resolveCrtAttack,
   resolveShieldDamage,
+  resolveShieldDropCheck,
   resolveWoundCheck,
   serializeGameState,
 } from '../src/engine/index.js';
@@ -94,11 +96,19 @@ const arena = (defender = fighter()) => ({
 });
 
 describe('Display 8 wound tracks and armor', () => {
-  it('charges head wounds one CF each and chest boxes 11 and 12 as one CF', () => {
+  it('charges CF from the printed Display 8 modifier cells', () => {
     expect(cfCategoriesEntered(1, 0, 2, 12)).toBe(2);
+    expect(cfCategoriesEntered(1, 0, 2, 15)).toBe(1);
     expect(cfCategoriesEntered(2, 0, 2, 12)).toBe(1);
-    expect(cfCategoriesEntered(3, 0, 3, 12)).toBe(1);
-    expect(cfCategoriesEntered(5, 0, 4, 12)).toBe(2);
+    expect(cfCategoriesEntered(2, 0, 3, 12)).toBe(2);
+    expect(cfCategoriesEntered(2, 0, 4, 12)).toBe(2);
+    expect(cfCategoriesEntered(3, 0, 2, 12)).toBe(1);
+    expect(cfCategoriesEntered(3, 0, 3, 12)).toBe(2);
+    expect(cfCategoriesEntered(4, 0, 1, 18)).toBe(1);
+    expect(cfCategoriesEntered(4, 0, 2, 18)).toBe(2);
+    expect(cfCategoriesEntered(5, 0, 2, 12)).toBe(1);
+    expect(cfCategoriesEntered(5, 0, 3, 12)).toBe(2);
+    expect(cfCategoriesEntered(1, 0, 12, 12)).toBe(5);
   });
 
   it('reduces CF from the wound track and keeps a 0 CF gladiator conscious', () => {
@@ -312,6 +322,76 @@ describe('shield damage, stun, and victory', () => {
     expect(defender.shield.present).toBe(false);
   });
 
+  it('drops a shield from 12.1 using attacker Strength and net attacker advantage only', () => {
+    const heldState = arena();
+    const held = resolveShieldDropCheck(heldState, {
+      attacker: heldState.gladiators[0],
+      defender: heldState.gladiators[1],
+      attackCf: 2,
+      defenseCf: 2,
+      rng: sequenceRng([1, 1, 2]),
+    });
+    expect(held.total).toBe(1);
+    expect(held.dropped).toBe(false);
+    expect(heldState.gladiators[1].shield.present).toBe(true);
+
+    const dropState = arena();
+    const dropped = resolveShieldDropCheck(dropState, {
+      attacker: dropState.gladiators[0],
+      defender: dropState.gladiators[1],
+      attackCf: 4,
+      defenseCf: 1,
+      rng: sequenceRng([2, 2, 2]),
+    });
+    expect(dropped.naa).toBe(3);
+    expect(dropped.total).toBe(0);
+    expect(dropped.dropped).toBe(true);
+    expect(dropState.gladiators[1].shield.present).toBe(false);
+  });
+
+  it('adds the 9.34 CRT bonus from negative CF and ignores stun for that bonus', () => {
+    const wounded = resolveCrtAttack({attackCf: 3, defenseCf: 0, rolls: [3, 3, 3], defenderCf: -2});
+    expect(wounded.negativeCfBonus).toBe(2);
+    expect(wounded.modifiedRoll).toBe(11);
+
+    const stunnedOnly = resolveCrtAttack({attackCf: 3, defenseCf: 0, rolls: [3, 3, 3], defenderCf: 1});
+    expect(stunnedOnly.negativeCfBonus).toBe(0);
+    expect(stunnedOnly.modifiedRoll).toBe(9);
+  });
+
+  it('applies 9.34 from the defender CF display during combat, not from stun', () => {
+    const fight = (cf, stun) => {
+      let state = createMatch({
+        seed: 7,
+        playMode: 'sandbox',
+        gladiators: [
+          {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+          {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        ],
+      });
+      state = {
+        ...state,
+        gladiators: state.gladiators.map((gladiator, index) => ({
+          ...gladiator,
+          position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+          facing: index === 0 ? 0 : 3,
+          cf: index === 1 ? {current: cf, max: gladiator.cf.max} : gladiator.cf,
+          stun: index === 1 ? stun : 0,
+        })),
+      };
+      state = beginCombatPhase(state).state;
+      state = lockCombatAllocation(state, 'g1', {attacks: [{area: 2, cf: 2, order: 1}], defense: {}});
+      state = lockCombatAllocation(state, 'g2', {attacks: [], defense: {2: 0}});
+      state = resolveCombatPhase(state);
+      return state.combat.results[0];
+    };
+
+    const negative = fight(-1, 0);
+    const stunned = fight(1, 2);
+    expect(negative.modifiedRoll - negative.dice - negative.diceModifier).toBe(1);
+    expect(stunned.modifiedRoll - stunned.dice - stunned.diceModifier).toBe(0);
+  });
+
   it('leaves a wound-only 0 CF gladiator conscious and drops consciousness when stun does it', () => {
     const state = arena(fighter({cf: {current: 0, max: 11}, stun: 0}));
     evaluateMatchEnd(state);
@@ -339,7 +419,18 @@ describe('shield damage, stun, and victory', () => {
     expect(state.gladiators[1].stun).toBe(1);
   });
 
-  it('ends the match when only one conscious gladiator remains and survives JSON round-trip', () => {
+  it('keeps an unconscious gladiator in the match and restores consciousness when stun clears at 0 CF', () => {
+    const state = arena(fighter({cf: {current: 0, max: 11}, stun: 2, conscious: false, posture: 'prone', stunAtMovementStart: 2}));
+    expect(evaluateMatchEnd(state)).toBeNull();
+    expect(state.status).toBe('ready');
+    recoverStun(state, sequenceRng([1]));
+    expect(state.gladiators[1].stun).toBe(0);
+    expect(state.gladiators[1].conscious).toBe(true);
+    expect(state.gladiators[1].posture).toBe('prone');
+    expect(evaluateMatchEnd(state)).toBeNull();
+  });
+
+  it('ends the match when only one living gladiator remains and survives JSON round-trip', () => {
     const state = {...arena(), version: 1, players: [{id: 'p1', gladiatorId: 'g1'}, {id: 'p2', gladiatorId: 'g2'}]};
     state.gladiators[1].alive = false;
     state.gladiators[1].conscious = false;

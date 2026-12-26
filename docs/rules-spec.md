@@ -274,7 +274,7 @@ Each phase, in order:
   - **M** Missed badly. Attacker is off balance and must cancel remaining attacks that phase. If attacked during the rest of the phase, the defender must deduct the CFs allocated to the attack from the defense allocation to the body area of the opponent's next attack.
   - **S** Shield Hit. Check for shield damage. If the defender lacks a shield, treat as a P result.
   - **S\*** Shield Edge Hit. Check for shield damage and add 1 to the shield-damage die roll. Check for shield dropped (12.1). If the defender lacks a shield, treat as a P result.
-  - **P** Parried with Weapon. Check for weapon drop (12.2). If the attacker lacks a weapon, treat as an H result.
+  - **P** Parried with Weapon. Check for weapon drop (12.2). If the defender lacks a weapon, treat as an H result.
   - **P\*** Parried with Weapon and Shield. Check for weapon drop (12.2). If the defender lacks either a weapon or a shield, treat as an H result.
   - **H** Body Hit. Check for wounds.
   - **H + #** Increased Severity Body Hit. Check for wounds with a +# DRM.
@@ -301,14 +301,14 @@ Each phase, in order:
   - 9.21 Complete armor (letter, no number): A subtracts 8, B subtracts 6, C subtracts 3 from the wound dice.
   - 9.22 Partial armor (letter + number): the number is the penetration threshold. The attacker rolls two dice. If the roll is equal to or less than (≤) the armor number, the armor protects and the letter's DRM applies. If the roll is greater than the armor number, there is no armor protection. Confirmed from printed 9.22.
 - 9.3 Wound effects: wounds are checked off on the body-area record.
-  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category. Wound boxes are checked from the gladiator's W factor downward. Display 8 prints a K in box 1 of every area. Each CF category applies −1 CF:
-  - Head: every wound box is its own category, so each head wound costs 1 CF.
-  - Chest: categories pair boxes (1–2), (3–4), … (17–18). The worked example checks chest boxes 11 and 12 with W 12 and loses 1 CF; the same two head wounds lose 2 CF.
-  - Groin, Arms, and Legs: categories group boxes (1–3), (4–6), … (16–18).
-  - The attached log-sheet JPEG shows the head modifiers across the full track. The right half of the chest, groin, arms, and legs modifier rows is faded on that JPEG; the readable left boxes, the category widths above, and the printed 9.31 example fix those tracks.
+  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category. Wound boxes are checked from the gladiator's W factor downward. Display 8 prints a K in box 1 of every area; box 1 is the kill box and is not a CF category. Each printed category applies −1 CF. The categories are the merged modifier cells on the 1981 log sheet:
+  - Head: (2), (3–4), (5–7), (8–11), (12–15), (16–18). With W 12, boxes 12 and 11 sit in different categories, so the first two head wounds cost 2 CF.
+  - Chest and Legs: (2), (3–4), (5–7), (8–10), (11–13), (14–16), (17–18). With W 12, boxes 11 and 12 sit in (11–13), so those two chest wounds cost 1 CF.
+  - Groin: (2), (3–5), (6–10), (11–14), (15–18).
+  - Arms: (2), (3–4), (5–7), (8–10), (11–13), (14–15), (16–17), (18). Arm CF loss is the weapon-drop modifier in 12.2.
   - 9.32 When all wound boxes in any one body area are checked, the gladiator is killed.
   - 9.33 A gladiator reduced to 0 CFs by wounds may remain alive and conscious. He cannot attack unless 8.2 positional-advantage bonuses temporarily return his CF to a positive number for that phase. Those positional CFs must be used in attack and cannot be used to defend. Unconsciousness and prone come from 9.36, when stun, or stun plus wounds, bring CF to 0 or less. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
-  - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack.
+  - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack. Stun does not change the CF display (11.2), so this bonus uses the CF display, not CF minus stun.
 - 9.35 Reducing Strength or Agility by a Critical Hit (9.5) does not further reduce CF.
 - 9.36 A gladiator whose CF total is reduced to 0 or less by stun, or by stun plus wound losses, loses consciousness and is treated as prone in the current hex.
 - 9.4 Critical Hits: whenever a body area suffers one or more wounds, there is a chance of critical anatomical injury. Compute 2d6 + max(0, wounds sustained in that attack − 1). Find that number in the dice-roll columns (2–6, 7, 8, …, 13, 14+) and read the cell in the row for the body area hit. This is a result lookup, not a pass/fail threshold. Confirmed from 1981 rulebook PDF p.8 / printed p.7 and Tables Back.
@@ -336,7 +336,7 @@ Each phase, in order:
   - ST Reduce Strength by one.
   - AG Reduce Agility by one.
   - LMP Lose movement capability in one phase of every turn starting with the next game turn.
-  - STU The Stumble standard move replaces the written move at the start of the next movement phase. Does not apply in phases where the gladiator does not attempt to leave the current hex.
+  - STU At the start of any movement phase in which the gladiator attempts to leave the current hex, roll one die for each STU result. A 1 on any die replaces the written move with the Stumble standard move (9.51).
   - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase. The Critical Hit Table prints this result as SAM.
   - WD Weapon Dropped (12.2).
   - SD Shield Dropped (12.1).
@@ -368,7 +368,7 @@ Each phase, in order:
 
 ## 12. Shield & Weapon Loss
 
-- 12.1 Shield Drop: any S* result in a non-net CRT attack may drop the defender's shield, regardless of damage. Roll three dice and subtract the attacker's current Strength, the attacker's Strength advantage over the defender, and net attacker advantage. If the result is 0 or less, the shield is dropped. A shield may also drop automatically from a Critical Hit or collision.
+- 12.1 Shield Drop: any S* result in a non-net CRT attack may drop the defender's shield, regardless of damage. Roll three dice and subtract the attacker's current Strength and the net attacker's advantage. If the result is 0 or less, the shield is dropped. A shield may also drop automatically from a Critical Hit or collision. Confirmed from printed 12.1.
   - **12.1 Shield Drop (S\*)**: (3 dice − ST) − NAA ≤ 0. NAA = Net Attacker Advantage.
 - 12.2 Weapon Drop: any P or P* result in a non-net CRT attack may cause weapon loss. The defender rolls three dice and subtracts the attacker's current Strength, net attacker advantage, and CFs the defender has lost to arm wounds. If the result is 0 or less, the weapon is dropped.
   - **12.2 Weapon Drop (P or P\*)**: [(3 dice − ST) − NAA] − Arm CF loss ≤ 0.

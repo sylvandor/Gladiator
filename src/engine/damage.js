@@ -9,9 +9,12 @@ export const availableCf = (gladiator) => (gladiator?.cf?.current ?? 0) - (gladi
 
 export const woundTrack = (area) => woundsAndStun.woundTracks.areas[String(area)];
 
+export const woundCategoryId = (area, box) => {
+  const categories = woundTrack(area)?.categories ?? [];
+  return categories.findIndex((category) => box >= category.from && box <= category.to);
+};
+
 export const cfCategoriesEntered = (area, woundsBefore, woundsAfter, capacity) => {
-  const track = woundTrack(area);
-  const size = track?.categorySize ?? 1;
   const start = Math.max(0, woundsBefore);
   const end = Math.max(start, woundsAfter);
   const categories = new Set();
@@ -20,7 +23,10 @@ export const cfCategoriesEntered = (area, woundsBefore, woundsAfter, capacity) =
     if (box < 1) {
       break;
     }
-    categories.add(Math.floor((box - 1) / size));
+    const categoryId = woundCategoryId(area, box);
+    if (categoryId >= 0) {
+      categories.add(categoryId);
+    }
   }
   return categories.size;
 };
@@ -381,6 +387,7 @@ export const resolveWoundCheck = (state, {
   let wounds = Number(row.wounds) || 0;
   let critical = null;
   if (wounds >= 1 && defender.alive !== false) {
+    pushLog(state, detail);
     critical = resolveCriticalHit(state, {
       attacker,
       defender,
@@ -410,7 +417,17 @@ export const resolveWoundCheck = (state, {
   }
   detail.wounds = wounds;
   detail.critical = critical;
-  pushLog(state, detail);
+  if (critical) {
+    const logged = [...(state.log ?? [])].reverse().find((entry) => entry === detail);
+    if (logged) {
+      logged.wounds = wounds;
+      logged.critical = critical;
+      logged.applied = detail.applied;
+      logged.killed = detail.killed;
+    }
+  } else {
+    pushLog(state, detail);
+  }
   return detail;
 };
 
@@ -441,14 +458,13 @@ export const resolveShieldDropCheck = (state, {attacker, defender, attackCf, def
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const attackerSt = attacker.characteristics?.st ?? 0;
-  const advantage = Math.max(0, attackerSt - (defender.characteristics?.st ?? 0));
   const naa = netAttackerAdvantage(attackCf, defenseCf);
-  const total = dice - attackerSt - advantage - naa;
+  const total = dice - attackerSt - naa;
   const dropped = total <= 0;
   if (dropped) {
     dropHeldItem(state, defender, 'shield', rng, '12.1 / 12.4');
   }
-  const detail = {type: 'shieldDropChecked', defenderId: defender.id, rolls, dice, advantage, naa, total, dropped, rule: '12.1'};
+  const detail = {type: 'shieldDropChecked', defenderId: defender.id, rolls, dice, attackerSt, naa, total, dropped, rule: '12.1'};
   pushLog(state, detail);
   return detail;
 };
@@ -524,7 +540,7 @@ export const resolveShieldDamage = (state, {
     const statusBoxes = display.statusRightToLeft.slice(statusStart, statusStart + Math.max(0, after - numberedCount));
     const sawH = statusBoxes.includes('H');
     statusBoxes.forEach((code) => {
-      if (sawH && (code === 'P' || code === 'P*')) {
+      if (sawH && code === 'P') {
         return;
       }
       detail.statusResults.push(code);
@@ -604,7 +620,8 @@ export const recoverStun = (state, rng) => {
     const amount = (gladiator.characteristics?.con ?? 0) - (die - 1);
     const removed = amount > 0 ? Math.min(present, amount, gladiator.stun ?? 0) : 0;
     gladiator.stun = Math.max(0, (gladiator.stun ?? 0) - removed);
-    if (gladiator.conscious === false && gladiator.alive !== false && availableCf(gladiator) > 0) {
+    const stunLeft = gladiator.stun ?? 0;
+    if (gladiator.conscious === false && gladiator.alive !== false && (stunLeft === 0 || availableCf(gladiator) > 0)) {
       gladiator.conscious = true;
     }
     const entry = {
@@ -676,15 +693,11 @@ export const stumbleCriticalForcesStumble = (gladiator, leavesHex, rng) => {
   return {forced: rolls.includes(1), rolls, rule: '9.5 STU / 9.51'};
 };
 
-export const evaluateMatchEnd = (state) => {
-  if (state.status === 'ended') {
-    return state.victory ?? null;
+export const finishMatch = (state, winnerId = null) => {
+  if (state.victory) {
+    return state.victory;
   }
-  const standing = state.gladiators.filter((gladiator) => gladiator.alive !== false && gladiator.conscious !== false);
-  if (standing.length > 1) {
-    return null;
-  }
-  const winner = standing.length === 1 ? standing[0] : null;
+  const winner = state.gladiators.find((gladiator) => gladiator.id === winnerId) ?? null;
   state.gladiators.forEach((gladiator) => {
     if (gladiator.mortal && gladiator.alive !== false) {
       killGladiator(state, gladiator, 'Mortal wound at end of match', '9.5 M');
@@ -709,4 +722,16 @@ export const evaluateMatchEnd = (state) => {
   };
   pushLog(state, {type: 'matchEnded', ...state.victory, rule: 'M5'});
   return state.victory;
+};
+
+export const evaluateMatchEnd = (state) => {
+  if (state.status === 'ended') {
+    return state.victory ?? null;
+  }
+  const living = state.gladiators.filter((gladiator) => gladiator.alive !== false);
+  if (living.length > 1) {
+    return null;
+  }
+  const winner = living.length === 1 ? living[0] : null;
+  return finishMatch(state, winner?.id ?? null);
 };

@@ -41,6 +41,9 @@ describe('log sheet selectors', () => {
     expect(sheet.areas[0].armor.code).toBe('A8');
     expect(sheet.areas[1].armor.code).toBe('B7');
     expect(sheet.shieldLabel).toContain('Large');
+    expect(sheet.shieldTrack.map((box) => box.label).slice(0, 4)).toEqual(['H', 'P*', 'P', '9']);
+    expect(sheet.shieldTrack.at(-1).label).toBe('17');
+    expect(sheet.shieldTrack.every((box) => box.checked === false)).toBe(true);
     expect(sheet.weaponLabel).toBe('Sword held');
     expect(sheet.postureLabel).toBe('Standing');
     expect(sheet.stunLabel).toBe('None');

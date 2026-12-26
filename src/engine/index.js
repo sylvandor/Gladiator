@@ -188,10 +188,12 @@ export {
   cfCategoriesEntered,
   currentShieldThreshold,
   evaluateMatchEnd,
+  finishMatch,
   recoverStun,
   resolveArmorProtection,
   resolveCriticalHit,
   resolveShieldDamage,
+  resolveShieldDropCheck,
   resolveWoundCheck,
   shieldBoxes,
 } from './damage.js';

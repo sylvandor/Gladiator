@@ -858,7 +858,7 @@ const renderVictory = (root, state) => {
   root.innerHTML = `
     <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
       <h2>Match Over</h2>
-      <p>${state.victory.draw ? 'No conscious gladiator remains.' : `${winner} wins the match.`}</p>
+      <p>${state.victory.draw ? 'No living gladiator remains.' : `${winner} wins the match.`}</p>
       <ul>${rows}</ul>
       <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
     </section>

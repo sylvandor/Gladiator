@@ -270,6 +270,14 @@ const logLine = (entry, state) => {
       return entry.damaged
         ? `Shield damage ${entry.total} vs ${entry.threshold}: ${entry.boxesChecked} box(es) checked.`
         : `Shield holds: ${entry.total} is below ${entry.threshold}.`;
+    case 'shieldDropChecked':
+      return `Shield drop check ${entry.total}: ${entry.dropped ? 'shield dropped' : 'shield held'} (12.1).`;
+    case 'weaponDropChecked':
+      return `Weapon drop check ${entry.total}: ${entry.dropped ? 'weapon dropped' : 'weapon held'} (12.2).`;
+    case 'itemDropped': {
+      const owner = state.gladiators.find((gladiator) => gladiator.id === entry.ownerId)?.name ?? 'Gladiator';
+      return `${owner} drops ${entry.kind} (12.4).`;
+    }
     case 'combatFactorLost':
       return `${name ?? 'Gladiator'} loses ${entry.amount} CF (${entry.reason}); CF now ${entry.cf}.`;
     case 'gladiatorKilled':
@@ -281,7 +289,7 @@ const logLine = (entry, state) => {
     case 'severedArteryWound':
       return `${name ?? 'Gladiator'} bleeds 1 wound in area ${entry.area} (SA).`;
     case 'matchEnded':
-      return entry.draw ? 'Match over: no conscious gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
+      return entry.draw ? 'Match over: no living gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
     case 'stumbleCritical':
       return `${name ?? 'Gladiator'} stumbles from a critical hit (STU).`;
     case 'combatAttackCancelled':

@@ -386,6 +386,28 @@ select {
   border-color: var(--crimson);
 }
 
+.shield-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0.15rem 0 0.4rem;
+}
+
+.shield-box {
+  min-width: 1.15rem;
+  padding: 0.05rem 0.15rem;
+  border: 1px solid var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.shield-box.is-hit {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+}
+
 .plot-block h3 {
   margin: 0.8rem 0 0.4rem;
   font-size: 0.95rem;
@@ -748,10 +770,21 @@ select {
   padding: 1rem 1.2rem;
   border: 2px solid var(--crimson);
   background: var(--card);
+  text-align: center;
 }
 
 .victory-banner h2 {
   margin-top: 0;
+}
+
+.victory-banner ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 1rem;
+}
+
+.victory-banner li {
+  margin: 0.2rem 0;
 }
 
 @media (max-width: 860px) {
