@@ -357,9 +357,14 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   assertHotseatPlotWindow(next, gladiatorId);
 
   const gladiator = findGladiator(next, gladiatorId);
+  const recoverRequested = Boolean(orderInput && typeof orderInput === 'object' && orderInput.recover);
   const notation = orderInput == null || orderInput === ''
     ? ''
-    : (typeof orderInput === 'string' ? orderInput : parseOrder(orderInput).notation);
+    : (typeof orderInput === 'string'
+      ? orderInput
+      : (orderInput.notation ?? orderInput.order ?? (orderInput.family || orderInput.standard
+        ? parseOrder(orderInput).notation
+        : '')));
 
   if (notation) {
     let order;
@@ -391,9 +396,11 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
     }
   }
 
+  const parsed = notation ? parseOrder(notation) : null;
   next.plots[gladiatorId][phaseNumber] = notation
     ? {
       notation,
+      recover: recoverRequested || parsed?.family === 'R',
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
     : null;

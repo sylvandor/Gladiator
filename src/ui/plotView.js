@@ -70,7 +70,7 @@ export const renderPrivacyCurtain = (root, state) => {
   `;
 };
 
-export const renderPlotStrip = (root, state, selectedPhase) => {
+export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false) => {
   const plotting = state.playMode === 'hotseat' && state.plotting?.stage === 'plotting';
   root.hidden = !plotting;
   if (!plotting) {
@@ -101,7 +101,11 @@ export const renderPlotStrip = (root, state, selectedPhase) => {
         </div>
         <p class="allowance-chip" data-testid="plot-allowance">${escapeHtml(turnPlotAllowanceLabel(state, gladiator.id))}</p>
       </header>
-      <p class="plot-strip__hint">Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1).</p>
+      <p class="plot-strip__hint">Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1). Recovery is optional: check Attempt recovery before assigning a phase, or plot R.</p>
+      <label class="recover-toggle">
+        <input type="checkbox" id="attempt-recovery-plot" data-testid="attempt-recovery-plot"${recoverChecked ? ' checked' : ''} />
+        Attempt recovery this phase (12.61)
+      </label>
       <div class="plot-strip__grid">${phases}</div>
       <p class="plot-strip__status">${allowance.remaining} of ${allowance.allowance} movement phases left. Selected phase ${selectedPhase}.</p>
       ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(validation.errors[0])}</p>`}

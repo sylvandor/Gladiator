@@ -1,5 +1,6 @@
 import {armor, shieldDamage} from '../data/index.js';
 import {BODY_AREAS} from './setupDraft.js';
+import {turnMoveAllowance} from './endurance.js';
 
 export const GLADIATOR_COLORS = ['#9b2c2c', '#1f4e79', '#1f7a4d', '#6b3fa0'];
 
@@ -134,9 +135,7 @@ export const logSheetModel = (gladiator, index = 0) => {
     moveAllowance: gladiator.moveAllowance,
     remainingAllowance: Math.max(
       0,
-      (gladiator.moveAllowance ?? 0)
-        - (gladiator.lostMovementPhases ?? 0)
-        - (gladiator.phasesMovedThisTurn ?? 0),
+      turnMoveAllowance(gladiator) - (gladiator.phasesMovedThisTurn ?? 0),
     ),
     phasesMovedThisTurn: gladiator.phasesMovedThisTurn ?? 0,
     posture: gladiator.posture,

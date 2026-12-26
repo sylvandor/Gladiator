@@ -20,6 +20,7 @@ import {applyCrtDamage, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
+import {maxPhasesThisTurn} from './endurance.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -143,12 +144,33 @@ const beginHotseatCombat = (state) => {
 
 const legalAttackCf = (available) => (available === 1 ? 1 : Math.floor(available / 2));
 
+const unableToWriteMovementOrders = (defender) => {
+  if (defender.conscious === false) {
+    return true;
+  }
+  if (
+    defender.startedPhasePosture
+    && defender.startedPhasePosture !== 'prone'
+    && defender.posture === 'prone'
+  ) {
+    return true;
+  }
+  if (defender.allowedToWriteOrdersThisPhase === false) {
+    return true;
+  }
+  if (defender.allowedToWriteOrdersThisPhase === true) {
+    return false;
+  }
+  return (defender.phasesMovedThisTurn ?? 0) >= maxPhasesThisTurn(defender);
+};
+
 const applyHelplessProneSurrender = (state) => {
   const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
   for (const defender of living) {
-    // Combat starts after movement. A gladiator who is still prone cannot move
-    // again until the next movement phase (15.2), including leftover turn allowance.
-    if (defender.posture !== 'prone') {
+    // 15.6: unable to move means this phase is one in which he is not allowed
+    // to write movement orders. A conscious prone gladiator who could still
+    // plot KN or RO is not forced to surrender.
+    if (defender.posture !== 'prone' || !unableToWriteMovementOrders(defender)) {
       continue;
     }
     const opponent = living.find((gladiator) =>

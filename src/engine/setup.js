@@ -61,6 +61,7 @@ export const createMatch = ({
     })),
     gladiators: created,
     droppedItems: [],
+    nextDroppedItemSeq: 0,
     plots: {},
     executed: {},
     pending: {recoveries: [], kicks: [], netActions: [], collisions: []},

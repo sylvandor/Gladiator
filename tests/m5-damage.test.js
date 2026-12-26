@@ -547,7 +547,7 @@ describe('shield damage, stun, and victory', () => {
     expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
   });
 
-  it('surrenders a still-prone gladiator who has leftover turn allowance after movement', () => {
+  it('does not force 15.6 surrender when a conscious prone gladiator can still write KN or RO', () => {
     let state = createMatch({
       seed: 22,
       playMode: 'sandbox',
@@ -571,9 +571,9 @@ describe('shield damage, stun, and victory', () => {
       })),
     };
     const begun = beginCombatPhase(state);
-    expect(begun.state.status).toBe('ended');
-    expect(begun.state.victory?.winnerId).toBe('g1');
-    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+    expect(begun.state.status).toBe('ready');
+    expect(begun.skipped).toBe(false);
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
   });
 
   it('clamps shield checked boxes to the printed Display 13 length', () => {
@@ -664,6 +664,7 @@ describe('shield damage, stun, and victory', () => {
         cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
         conscious: true,
         posture: index === 0 ? 'kneeling' : 'prone',
+        allowedToWriteOrdersThisPhase: index === 1 ? false : true,
       })),
     };
     const begun = beginCombatPhase(state);
