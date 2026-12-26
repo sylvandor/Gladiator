@@ -1,5 +1,11 @@
 import {applyStandardMove, applyTurn, findGladiator} from './movement.js';
 import {
+  acknowledgeCombatHandoff,
+  allocateCombatFactors,
+  lockCombatAllocation,
+  resolveCombatPhase,
+} from './combat.js';
+import {
   acknowledgeHandoff,
   clearTurnPhaseOrder,
   clearTurnPlot,
@@ -59,6 +65,18 @@ export const reduce = (state, action) => {
       return lockGladiatorPlot(state, action.payload?.gladiatorId);
     case 'RESOLVE_NEXT_PHASE':
       return resolveNextPhase(state);
+    case 'ACKNOWLEDGE_COMBAT_HANDOFF':
+      return acknowledgeCombatHandoff(state);
+    case 'ALLOCATE_COMBAT_FACTORS':
+      return allocateCombatFactors(state, action.payload?.gladiatorId, action.payload?.allocation ?? action.payload);
+    case 'LOCK_COMBAT_ALLOCATION':
+      return lockCombatAllocation(
+        state,
+        action.payload?.gladiatorId,
+        action.payload?.allocation ?? null,
+      );
+    case 'RESOLVE_COMBAT_PHASE':
+      return resolveCombatPhase(state);
     case 'DROP_ITEM':
       return dropItem(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
@@ -110,6 +128,7 @@ export const createEmptyState = () => ({
   plots: {},
   executed: {},
   pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
+  combat: null,
   playMode: 'sandbox',
   plotting: {
     stage: 'sandbox',

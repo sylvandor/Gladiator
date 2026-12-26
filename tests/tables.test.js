@@ -13,6 +13,7 @@ describe('canonical JSON tables', () => {
   it('loads every table through the single data module', () => {
     expect(Object.keys(tables).sort()).toEqual([
       'armor',
+      'attackSequence',
       'campaign',
       'characteristics',
       'collision',
@@ -115,8 +116,12 @@ describe('canonical JSON tables', () => {
       heavy: 4,
       retiarius: 5,
     });
-    expect(tables.movement.attackSequenceChart['1']).toEqual([1]);
+    expect(tables.movement.attackSequenceChart['1']).toEqual([3]);
     expect(tables.movement.attackSequenceChart['2']).toEqual([2, 4]);
+    expect(tables.attackSequence.chart['1']).toEqual([3]);
+    expect(tables.attackSequence.chart['4']).toEqual([1, 2, 4, 5]);
+    expect(tables.positionalAdvantage.diagram.verified).toBe(true);
+    expect(tables.positionalAdvantage.diagram.cells).toHaveLength(36);
     expect(tables.missus.table['6']).toEqual(['Up', 'Up', 'Up', 'Up', 'Up']);
     expect(tables.errata.items).toHaveLength(6);
     expect(tables.shieldDamage.startingDamagePoints).toBe(17);

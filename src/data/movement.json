@@ -41,11 +41,11 @@
     "recenterRule": "6.7 shift all gladiators equally toward the center; dropped items stay"
   },
   "attackSequenceChart": {
-    "note": "columns = number of attacks 1..5; listed sub-phases are those in which an attack occurs",
-    "1": [1],
+    "note": "1981 chart 8.42: columns = number of attacks 1..5; listed sub-phases are those marked x",
+    "1": [3],
     "2": [2, 4],
     "3": [1, 3, 5],
-    "4": [1, 2, 3, 4],
+    "4": [1, 2, 4, 5],
     "5": [1, 2, 3, 4, 5]
   },
   "combatFactor": "CF + Positional Advantage (8.2) - Stun (11.2) = CF"

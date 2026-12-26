@@ -2,6 +2,8 @@ import {describe, expect, it} from 'vitest';
 import {
   advancePhase,
   applyStationaryStops,
+  lockCombatAllocation,
+  resolveCombatPhase,
   buildMovementTrace,
   computeImpactFactor,
   createMatch,
@@ -339,6 +341,12 @@ describe('full phase resolution and serialization', () => {
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
     expect(state.log.some((entry) => entry.type === 'collisionResolved')).toBe(true);
+    if (state.phaseStep === 'combat') {
+      state = lockCombatAllocation(state, 'g1', {attacks: [], defense: {}});
+      state = lockCombatAllocation(state, 'g2', {attacks: [], defense: {}});
+      state = resolveCombatPhase(state);
+      state = advancePhase(state);
+    }
     expect(state.phase).toBe(2);
     const restored = deserializeGameState(serializeGameState(state));
     expect(restored.gladiators[0].position).toEqual(state.gladiators[0].position);

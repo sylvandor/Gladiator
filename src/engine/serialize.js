@@ -22,6 +22,7 @@ export const deserializeGameState = (payload) => {
     executed: state.executed ?? {},
     phaseStep: state.phaseStep ?? 'plot',
     playMode: state.playMode ?? 'sandbox',
+    combat: state.combat ?? null,
     plotting: state.plotting ?? {
       stage: (state.playMode ?? 'sandbox') === 'hotseat' ? 'handoff' : 'sandbox',
       currentGladiatorId: null,

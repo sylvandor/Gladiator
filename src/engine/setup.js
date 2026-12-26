@@ -64,6 +64,7 @@ export const createMatch = ({
     plots: {},
     executed: {},
     pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
+    combat: null,
     phaseStep: 'plot',
     playMode,
     log: [

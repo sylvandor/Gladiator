@@ -7,11 +7,13 @@ export const DIRECTIONS = [
   [-1, 0, 1],
 ];
 
+const zero = (value) => (value === 0 ? 0 : value);
+
 export const cube = (q, r, s) => {
   if (q + r + s !== 0) {
     throw new Error(`Invalid cube coordinate (${q}, ${r}, ${s})`);
   }
-  return {q, r, s};
+  return {q: zero(q), r: zero(r), s: zero(s)};
 };
 
 export const cubeFromArray = ([q, r, s]) => cube(q, r, s);

@@ -17,6 +17,7 @@ import {
   checkVoluntaryBackwardStumble,
   resolveCollisions,
 } from './collision.js';
+import {beginCombatPhase, finishCombatAndAdvance} from './combat.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
 export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
@@ -46,7 +47,7 @@ export const initializeMatchProgress = (state) => {
   const next = state;
   next.turn = next.turn || 1;
   next.phase = next.phase || 1;
-  next.phaseStep = 'plot';
+  next.phaseStep = next.phaseStep ?? 'plot';
   next.droppedItems = next.droppedItems ?? [];
   next.plots = next.plots ?? {};
   next.executed = next.executed ?? {};
@@ -369,12 +370,11 @@ export const resolveNetAttacksHook = (state) => {
 };
 
 export const resolveCombatHook = (state) => {
-  const next = clone(state);
-  next.log = [
-    ...(next.log ?? []),
-    {type: 'combatHook', hook: 'M4', rule: '4.36'},
-  ];
-  return advanceAfterCombat(next);
+  const begun = beginCombatPhase(state);
+  if (begun.skipped) {
+    return advanceAfterCombat(begun.state);
+  }
+  return begun.state;
 };
 
 const advanceAfterCombat = (state) => {
@@ -394,6 +394,7 @@ const advanceAfterCombat = (state) => {
   }
   next.phaseStep = 'plot';
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  next.combat = null;
   return next;
 };
 
@@ -409,7 +410,10 @@ export const advancePhaseStep = (state) => {
     case 'netAttacks':
       return resolveCombatHook(current);
     case 'combat':
-      return resolveCombatHook(current);
+      if (current.combat && current.combat.stage !== 'resolved') {
+        return current;
+      }
+      return finishCombatAndAdvance(current, advanceAfterCombat);
     default:
       return executeMovementStep(current);
   }
@@ -436,6 +440,12 @@ export const advancePhase = (state, options = {}) => {
     next = resolveNetAttacksHook(next);
   }
   if (next.phaseStep === 'combat') {
+    if (next.combat && next.combat.stage !== 'resolved') {
+      return next;
+    }
+    if (next.combat?.stage === 'resolved') {
+      return finishCombatAndAdvance(next, advanceAfterCombat);
+    }
     next = resolveCombatHook(next);
   }
   return next;

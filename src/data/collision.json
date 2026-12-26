@@ -18,6 +18,6 @@
     { "id": "stun", "drm": -1, "condition": "Per stun factor of previously stunned gladiator" },
     { "id": "strength", "drm": "+ST", "condition": "Add Strength modifier of gladiator" },
     { "id": "agility", "drm": "+AG", "condition": "Add Agility modifier of gladiator" },
-    { "id": "positionalAdvantage", "drm": "+?", "condition": "Add modifier for positional advantage (see 8.2)" }
+    { "id": "positionalAdvantage", "drm": "8.2", "condition": "Add modifier for positional advantage (see 8.2 diagram and 8.21-8.24)" }
   ]
 }

@@ -1,4 +1,5 @@
-import {collision, positionalAdvantage} from '../data/index.js';
+import {collision} from '../data/index.js';
+import {positionalAdvantageForAttack} from './positional.js';
 import {
   cube,
   cubeEquals,
@@ -242,22 +243,16 @@ export const positionalAdvantageBonus = (attacker, defender, allowed) => {
     return {total: 0, diagram: 0, cumulative: 0, suppressedByErrata75: true};
   }
 
-  let cumulative = 0;
-  if (defender.stumbling) {
-    cumulative += positionalAdvantage.cumulative['8.21_stumble'];
-  }
-  if (defender.posture === 'prone' || defender.rolling) {
-    cumulative += positionalAdvantage.cumulative['8.22_prone'];
-  }
-  if (defender.ensnared) {
-    cumulative += positionalAdvantage.cumulative['8.23_ensnared'];
-  }
+  const pa = positionalAdvantageForAttack(attacker, defender, {
+    stumbling: Boolean(defender.stumbling),
+    rolling: Boolean(defender.rolling),
+  });
 
   return {
-    total: cumulative,
-    diagram: 0,
-    diagramVerified: Boolean(positionalAdvantage.diagram?.verified),
-    cumulative,
+    total: pa.total,
+    diagram: pa.diagram,
+    diagramVerified: true,
+    cumulative: pa.cumulative,
     suppressedByErrata75: false,
   };
 };

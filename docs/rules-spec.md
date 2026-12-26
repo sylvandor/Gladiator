@@ -213,10 +213,17 @@ Each phase, in order:
 
 - 8.1 A gladiator may attack an opponent in any of the three hexes of his combat front. Only a Retiarius may attack an opponent up to three hexes away, using net or trident.
 - 8.11 A gladiator cannot attack an adjacent opponent if both are facing so that neither is in the other's combat front.
-- 8.12 If gladiator X is within the combat front of Y, facing determines positional advantage.
+- 8.12 If gladiator X has gladiator Y in X's combat front, but Y does not have X in Y's combat front, Y must rotate to face X, even if ensnared. Before that rotation, X calculates the 8.2 positional-advantage bonus from Y's original facing. The gladiator who rotated may still attack, but receives no positional attack bonus.
 - 8.13 If each gladiator is within the other's combat front, neither rotates in any manner. Confirmed from 1981 rulebook PDF p.6 / printed p.5.
-- 8.2 Positional Advantage Bonus: a gladiator may receive a CF bonus from advantageous position. The diagram assigns bonuses by hex relative to the defender's facing. Bonuses also apply to Retiarius ranged weapons as noted. Implement from the printed diagram, not from memory. The exact hex-by-hex diagram cells were not in the verified tables package and remain listed at the end of this document.
+- 8.2 Positional Advantage Bonus: a gladiator who did not rotate under 8.12 may receive a CF bonus from advantageous position. The printed diagram assigns bonuses by the attacker's hex relative to the defender's facing. White adjacent hexes are sword range. Gray hexes are range 2 and pink hexes are range 3, used by Retiarius ranged weapons and thrown weapons or shields. Printed bonuses assume both gladiators are right-handed; if the defender is left-handed, swap +1 with +2 and +3 with +4. Canonical cells live in `src/data/positionalAdvantage.json`, keyed by cube offset from a defender facing 0 (north).
+  - Adjacent sword-range hexes, defender facing north: front 0, front-left +1, front-right +2, rear-left +3, rear-right +4, rear +6.
+  - The same left/right/front/rear pattern continues through range 2 and range 3: the forward centerline is 0, the rear centerline is 6, the left side is 1 then 3, and the right side is 2 then 4.
+  - Verified cube offsets from a defender facing 0, written as `q,r,s=bonus`:
+    - Range 1: `0,-1,1=0`; `-1,0,1=1`; `1,-1,0=2`; `-1,1,0=3`; `1,0,-1=4`; `0,1,-1=6`.
+    - Range 2: `0,-2,2=0`; `-1,-1,2=1`; `1,-2,1=2`; `-2,0,2=1`; `2,-2,0=2`; `-2,1,1=3`; `2,-1,-1=4`; `-1,2,-1=3`; `1,1,-2=4`; `-2,2,0=3`; `2,0,-2=4`; `0,2,-2=6`.
+    - Range 3: `0,-3,3=0`; `-1,-2,3=1`; `1,-3,2=2`; `-2,-1,3=1`; `2,-3,1=2`; `-3,0,3=1`; `3,-3,0=2`; `-3,1,2=3`; `3,-2,-1=4`; `-3,2,1=3`; `3,-1,-2=4`; `-3,3,0=3`; `3,0,-3=4`; `-2,3,-1=3`; `2,1,-3=4`; `-1,3,-2=3`; `1,2,-3=4`; `0,3,-3=6`.
   - Cumulative bonuses 8.21–8.24 are settled: +2 if the defender is stumbling, +4 if prone (including rolling), +4 if ensnared.
+  - 9.33: positional-advantage CFs awarded at 0 CF must be used in attack and cannot defend.
 - 8.21 +2 if the defender is in a Stumble standard move (14.5).
 - 8.22 +4 if the defender is prone, including rolling (15.5).
 - 8.23 +4 if the defender is ensnared in a net (17.35).
@@ -225,12 +232,12 @@ Each phase, in order:
   - 8.31 Attack: any, none, or all CFs to attack. Fractions round down in favor of the defender. Multiple attacks are allowed; write approximate order with numbers.
   - 8.32 Defense: remaining CFs allocated to defense, distributed among the numbered boxes.
   - 8.33 Total allocated cannot exceed CFs available. Defense cannot exceed total CFs available for that phase.
-- 8.4 Attack Sequence: attacks resolve in sub-phases. Up to five attacks per phase, sequenced by the Attack Sequence Chart.
-  - 1 attack: sub-phase 1
+- 8.4 Attack Sequence: attacks resolve in sub-phases. Up to five attacks per phase, sequenced by the Attack Sequence Chart. Canonical chart: `src/data/attackSequence.json`.
+  - 1 attack: sub-phase 3
   - 2 attacks: sub-phases 2 and 4
-  - 3 attacks: sub-phases 1, 3, 5
-  - 4 attacks: sub-phases 1, 2, 3, 4
-  - 5 attacks: sub-phases 1, 2, 3, 4, 5
+  - 3 attacks: sub-phases 1, 3, and 5
+  - 4 attacks: sub-phases 1, 2, 4, and 5
+  - 5 attacks: sub-phases 1, 2, 3, 4, and 5
   - 8.43 Maximum five attacks per phase, regardless of CF total.
   - 8.44 Multiple attacks resolve in the order written.
   - 8.45 If opposing gladiators attack in the same sub-phase, the attack that presently has the most CFs is resolved first. If the attacks have equal CF allocations they occur simultaneously, and neither attack affects the strength of the simultaneous opposing attack. Confirmed from printed 8.45.
@@ -250,7 +257,7 @@ Each phase, in order:
 | 4 | – | – | – | – | S | S |
 | 5 | – | – | – | S | S | S |
 | 6 | – | – | S | S | S | S* |
-| 7 | – | S | S | S | S* | S* |
+| 7 | – | S | S | S | S* | P |
 | 8 | S | S | S | S* | P | P |
 | 9 | S | S | S* | P | P | P* |
 | 10 | S | S* | P | P | P* | H |
@@ -580,6 +587,8 @@ The following formerly ambiguous items are settled from the 1981 rulebook, Table
 
 - 5.1 facing: the counter front faces a single hexside, not a corner.
 - 8.13: if each gladiator is in the other's combat front, neither rotates.
+- 8.2 diagram: verified from the 1981 rulebook page 6 display. Adjacent bonuses are front 0, front-left +1, front-right +2, rear-left +3, rear-right +4, rear +6, with the same pattern on the range-2 and range-3 rings.
+- 8.42 Attack Sequence Chart: 1 attack in sub-phase 3; 2 attacks in 2 and 4; 3 attacks in 1, 3, and 5; 4 attacks in 1, 2, 4, and 5; 5 attacks in 1–5.
 - 8.45: equal CF attacks in the same sub-phase resolve simultaneously.
 - 8.463: leftover CF loss with no further attacks that phase has no extra penalty.
 - 8.51 / 8.52: column 0 when attacker CF ≤ defender CF; column 5 plus dice adds when the comparison exceeds 5; modified 19 = H+8, 20 = H+9.
@@ -598,6 +607,5 @@ The following formerly ambiguous items are settled from the 1981 rulebook, Table
 
 These values are printed on the 1981 components but were not included in the verified tables package. They are listed here rather than guessed:
 
-- Exact hex-by-hex numbers on the 8.2 positional-advantage diagram.
 - Per-box Shield Display numbers for large and small shields on the log sheet.
 - Per-area wound-track CF modifier boxes on Display 8 of the log sheet.

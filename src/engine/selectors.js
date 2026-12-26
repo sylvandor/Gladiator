@@ -160,8 +160,28 @@ export const turnPlotFor = (state, gladiatorId) =>
     };
   });
 
+const allocationMarks = (allocation) => {
+  const attackAlloc = {1: '', 2: '', 3: '', 4: '', 5: ''};
+  const defenseAlloc = {1: '', 2: '', 3: '', 4: '', 5: ''};
+  if (!allocation || allocation.hidden) {
+    return {
+      attackAlloc: {1: '?', 2: '?', 3: '?', 4: '?', 5: '?'},
+      defenseAlloc: {1: '?', 2: '?', 3: '?', 4: '?', 5: '?'},
+    };
+  }
+  (allocation.attacks ?? []).forEach((attack) => {
+    attackAlloc[attack.area] = `${attack.cf}/${attack.order}`;
+  });
+  [1, 2, 3, 4, 5].forEach((area) => {
+    const value = allocation.defense?.[area] ?? allocation.defense?.[String(area)] ?? 0;
+    defenseAlloc[area] = value ? String(value) : '';
+  });
+  return {attackAlloc, defenseAlloc};
+};
+
 export const matchLogSheets = (state) =>
   (state.gladiators ?? []).map((gladiator, index) => ({
     ...logSheetModel(gladiator, index),
     turnPlot: turnPlotFor(state, gladiator.id),
+    ...allocationMarks(state.combat?.allocations?.[gladiator.id]),
   }));

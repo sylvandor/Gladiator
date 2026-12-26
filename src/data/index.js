@@ -13,6 +13,7 @@ import collision from './collision.json';
 import recovery from './recovery.json';
 import campaign from './campaign.json';
 import positionalAdvantage from './positionalAdvantage.json';
+import attackSequence from './attackSequence.json';
 
 export const tables = {
   armor,
@@ -30,6 +31,7 @@ export const tables = {
   recovery,
   campaign,
   positionalAdvantage,
+  attackSequence,
 };
 
 export {
@@ -48,6 +50,7 @@ export {
   recovery,
   campaign,
   positionalAdvantage,
+  attackSequence,
 };
 
 export default tables;

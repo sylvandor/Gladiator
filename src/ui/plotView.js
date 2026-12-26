@@ -16,18 +16,27 @@ const playerNumber = (state, gladiatorId) =>
   (state.gladiators ?? []).findIndex((gladiator) => gladiator.id === gladiatorId) + 1;
 
 export const viewerState = (state) => {
-  if (state.playMode !== 'hotseat' || state.plotting?.revealed) {
+  const combatHidden = Boolean(state.combat) && !state.combat.revealed;
+  if (state.playMode !== 'hotseat' || (state.plotting?.revealed && !combatHidden)) {
     return state;
   }
-  const viewerId = state.plotting?.currentGladiatorId ?? state.gladiators[0]?.id;
+  const viewerId = state.combat?.currentGladiatorId
+    ?? state.plotting?.currentGladiatorId
+    ?? state.gladiators[0]?.id;
   return viewerId ? getRedactedStateForPlayer(state, viewerId) : state;
 };
 
 export const currentPlotter = (state) =>
-  state.gladiators.find((gladiator) => gladiator.id === state.plotting?.currentGladiatorId) ?? null;
+  state.gladiators.find((gladiator) =>
+    gladiator.id === (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId),
+  ) ?? null;
 
 export const renderPrivacyCurtain = (root, state) => {
-  const hotseatHandoff = state.playMode === 'hotseat' && state.plotting?.stage === 'handoff';
+  const plotHandoff = state.playMode === 'hotseat' && state.plotting?.stage === 'handoff';
+  const combatHandoff = state.playMode === 'hotseat' && (
+    state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
+  );
+  const hotseatHandoff = plotHandoff || combatHandoff;
   root.hidden = !hotseatHandoff;
   if (!hotseatHandoff) {
     root.innerHTML = '';
@@ -36,6 +45,19 @@ export const renderPrivacyCurtain = (root, state) => {
 
   const gladiator = currentPlotter(state);
   const number = playerNumber(state, gladiator?.id);
+  if (combatHandoff) {
+    root.innerHTML = `
+      <div class="privacy-curtain__card" data-testid="privacy-curtain">
+        <p class="eyebrow">Pass the device</p>
+        <h2>Pass device to Player ${number} (${escapeHtml(gladiator?.name ?? 'Gladiator')})</h2>
+        <p>Tap Ready to allocate combat factors for Turn ${state.turn} Phase ${state.phase}. Opponent allocations stay hidden until both sides lock in.</p>
+        <button type="button" class="primary-btn" id="combat-handoff-ready" data-testid="combat-handoff-ready">
+          Ready to allocate combat
+        </button>
+      </div>
+    `;
+    return;
+  }
   root.innerHTML = `
     <div class="privacy-curtain__card" data-testid="privacy-curtain">
       <p class="eyebrow">Pass the device</p>
@@ -96,7 +118,9 @@ export const renderPlotStrip = (root, state, selectedPhase) => {
 };
 
 export const renderResolutionBar = (root, state) => {
-  const resolving = state.playMode === 'hotseat' && state.plotting?.stage === 'resolution';
+  const resolving = state.playMode === 'hotseat'
+    && state.plotting?.stage === 'resolution'
+    && state.phaseStep !== 'combat';
   root.hidden = !resolving;
   if (!resolving) {
     root.innerHTML = '';
@@ -202,6 +226,35 @@ const logLine = (entry, state) => {
       return `Turn ${entry.turn} begins.`;
     case 'playModeChanged':
       return `Play mode: ${entry.playMode === 'hotseat' ? 'Hotseat Match' : 'Sandbox'}.`;
+    case 'combatStarted':
+      return `Combat begins for ${entry.engagements?.length ?? 0} engagement(s) (8.1).`;
+    case 'combatRotated':
+      return `${name ?? 'Gladiator'} rotated to face the attacker and receives no positional bonus (8.12).`;
+    case 'combatHandoffAcknowledged':
+      return `${name ?? 'Player'} is allocating combat factors.`;
+    case 'combatAllocated':
+      return entry.hidden
+        ? `${name ?? 'Opponent'} wrote a secret combat allocation.`
+        : `${name ?? 'Gladiator'} drafted a combat allocation.`;
+    case 'combatAllocationLocked':
+      return `${name ?? 'Gladiator'} locked a combat allocation (8.3).`;
+    case 'combatAllocationsRevealed':
+      return 'Combat allocations revealed (8.41).';
+    case 'combatAttackResolved': {
+      const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
+      const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
+      const area = {1: 'Head', 2: 'Chest', 3: 'Groin', 4: 'Arms', 5: 'Legs'}[entry.area] ?? entry.area;
+      const result = entry.result === '-' ? 'Miss' : entry.result;
+      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}, modified ${entry.modifiedRoll} → ${result}.`;
+    }
+    case 'combatAttackCancelled':
+      return `${name ?? 'Gladiator'} attack on area ${entry.area} cancelled (8.461).`;
+    case 'combatMissOffBalance':
+      return `${name ?? 'Gladiator'} missed badly and is off balance (8.6 M).`;
+    case 'combatResolved':
+      return 'Combat resolved. Wound application follows in M5.';
+    case 'combatSkipped':
+      return 'No combat this phase (8.1 / 8.11).';
     default:
       return null;
   }
