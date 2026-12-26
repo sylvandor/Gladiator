@@ -27,7 +27,7 @@ import {
   plotTurnPhaseOrder,
 } from './plotting.js';
 import {createSeededRng} from './rng.js';
-import {throwHeldItem} from './equipment.js';
+import {handsInUse, throwHeldItem} from './equipment.js';
 import {voluntarySurrender} from './surrender.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {PHASES_PER_TURN} from './turn.js';
@@ -386,11 +386,25 @@ const simulateOwnOrder = (gladiator, notation) => {
 
 const redactedForAi = (state, gladiatorId) => getRedactedStateForPlayer(state, gladiatorId);
 
+const shouldElectRecovery = (state, gladiator, notation) => {
+  if (!missingEquipment(gladiator) || handsInUse(gladiator) >= 2) {
+    return false;
+  }
+  const path = notation
+    ? (previewOrderGeometry(gladiator, notation).path ?? [gladiator.position])
+    : [gladiator.position];
+  return path.some((hex) =>
+    (state.droppedItems ?? []).some((item) =>
+      item.position && hex && cubeDistance(item.position, hex) <= 1,
+    ),
+  );
+};
+
 export const chooseAiPhasePlot = (state, gladiatorId, options = {}) => {
   const redacted = redactedForAi(state, gladiatorId);
   const gladiator = findGladiator(redacted, gladiatorId);
   if (!isLivingPlotter(gladiator)) {
-    return {notation: '', style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+    return {notation: '', recover: false, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
   }
   const rng = aiRngFor(redacted, gladiatorId, options.rng);
   const profile = profileFor(redacted, gladiatorId, options.style);
@@ -399,6 +413,7 @@ export const chooseAiPhasePlot = (state, gladiatorId, options = {}) => {
   const notation = pickBestNotation(redacted, gladiator, profile, budget, rng);
   return {
     notation,
+    recover: shouldElectRecovery(redacted, gladiator, notation),
     style: resolveAiStyle(options.style ?? gladiator.aiStyle),
     redacted: true,
   };
@@ -409,6 +424,7 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
   const rng = aiRngFor(redacted, gladiatorId, options.rng);
   const style = resolveAiStyle(options.style ?? findGladiator(redacted, gladiatorId).aiStyle);
   const phases = {};
+  const recovers = {};
   let simulatedState = clone(redacted);
   let simulated = findGladiator(simulatedState, gladiatorId);
   let used = simulated.phasesMovedThisTurn ?? 0;
@@ -424,6 +440,7 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
       usedAllowance: used,
     });
     phases[phase] = choice.notation;
+    recovers[phase] = Boolean(choice.recover);
     simulated = simulateOwnOrder(simulated, choice.notation);
     if (choice.notation && orderConsumesAllowance(parseOrder(choice.notation), simulated)) {
       used += 1;
@@ -433,6 +450,7 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
 
   return {
     phases,
+    recovers,
     style,
     redacted: true,
   };
@@ -629,7 +647,7 @@ export const chooseAiCombatAction = (state, gladiatorId, options = {}) => {
     return {type: 'surrender', style, redacted: true};
   }
 
-  const combatWindow = redacted.phaseStep === 'combat' || Boolean(redacted.combat);
+  const combatWindow = Boolean(redacted.combat?.revealed);
   if (!combatWindow || gladiator.posture === 'prone' || gladiator.ensnared || !opponent) {
     return {type: 'none', style, redacted: true};
   }
@@ -710,7 +728,13 @@ export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
   }
   const plot = chooseAiTurnPlot(next, gladiatorId, options);
   Object.entries(plot.phases).forEach(([phase, notation]) => {
-    next = plotTurnPhaseOrder(next, gladiatorId, Number(phase), notation);
+    const recover = Boolean(plot.recovers?.[phase] || plot.recovers?.[Number(phase)]);
+    next = plotTurnPhaseOrder(
+      next,
+      gladiatorId,
+      Number(phase),
+      recover ? {notation, recover: true} : notation,
+    );
   });
   next = lockGladiatorPlot(next, gladiatorId);
   next.log = [
@@ -757,13 +781,18 @@ export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
     return next;
   }
   if (choice.type === 'throw') {
-    const next = throwHeldItem(state, {
-      gladiatorId,
-      kind: choice.kind,
-      direction: choice.direction,
-      area: choice.area,
-      atHead: choice.atHead,
-    });
+    let next;
+    try {
+      next = throwHeldItem(state, {
+        gladiatorId,
+        kind: choice.kind,
+        direction: choice.direction,
+        area: choice.area,
+        atHead: choice.atHead,
+      });
+    } catch {
+      return state;
+    }
     next.log = [
       ...(next.log ?? []),
       {

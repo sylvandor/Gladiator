@@ -10,6 +10,7 @@ import {
   createMatch,
   dropItem,
   getRedactedStateForPlayer,
+  commitAiTurnPlot,
   lockGladiatorPlot,
   plotTurnPhaseOrder,
   resolveCombatPhase,
@@ -148,7 +149,13 @@ describe('solo AI heuristics', () => {
       const window = readyAiPlotWindow(state, 'g2');
       let drafted = window;
       Object.entries(plot.phases).forEach(([phase, notation]) => {
-        drafted = plotTurnPhaseOrder(drafted, 'g2', Number(phase), notation);
+        const recover = Boolean(plot.recovers?.[phase] || plot.recovers?.[Number(phase)]);
+        drafted = plotTurnPhaseOrder(
+          drafted,
+          'g2',
+          Number(phase),
+          recover ? {notation, recover: true} : notation,
+        );
       });
       const validation = validateTurnPlot(drafted, 'g2');
       expect(validation.ok, validation.errors.join(' ')).toBe(true);
@@ -228,6 +235,29 @@ describe('solo AI heuristics', () => {
     const allocationB = chooseAiCombatAllocation(hiddenCombat, 'g2', {rng: createSeededRng(5), style: 'balanced'});
     expect(allocationB.allocation).toEqual(allocationA.allocation);
     expect(getRedactedStateForPlayer(combatState, 'g2').combat.allocations.g1.hidden).toBe(true);
+
+    const logged = {
+      ...combatState,
+      log: [
+        ...(combatState.log ?? []),
+        {
+          type: 'combatAllocated',
+          gladiatorId: 'g1',
+          allocation: {attacks: [{area: 1, cf: 4, order: 1}], defense: {1: 4, 2: 0, 3: 0, 4: 0, 5: 0}},
+        },
+        {
+          type: 'aiCombatAllocated',
+          gladiatorId: 'g1',
+          allocation: {attacks: [{area: 5, cf: 3, order: 1}], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 5}},
+        },
+      ],
+    };
+    const redactedLog = getRedactedStateForPlayer(logged, 'g2').log.filter((entry) =>
+      entry.gladiatorId === 'g1' && (entry.type === 'combatAllocated' || entry.type === 'aiCombatAllocated'),
+    );
+    expect(redactedLog.every((entry) => entry.hidden && entry.allocation == null)).toBe(true);
+    const allocationFromLog = chooseAiCombatAllocation(logged, 'g2', {rng: createSeededRng(5), style: 'balanced'});
+    expect(allocationFromLog.allocation).toEqual(allocationA.allocation);
   });
 
   it('writes legal Rule 8.31 combat allocations for each style', () => {
@@ -313,8 +343,13 @@ describe('solo AI heuristics', () => {
       weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
     });
     const choice = chooseAiPhasePlot(state, 'g1', {rng: createSeededRng(2), style: 'balanced'});
-    expect(choice.notation.includes('R')).toBe(true);
+    expect(choice.notation.includes('R') || choice.recover).toBe(true);
     expect(validateOrder(state, state.gladiators[0], choice.notation).ok).toBe(true);
+
+    const window = readyAiPlotWindow(state, 'g1');
+    const committed = commitAiTurnPlot(window, 'g1', {rng: createSeededRng(2), style: 'balanced'});
+    const recoveredPhase = Object.values(committed.plots.g1).some((entry) => entry?.recover || String(entry?.notation ?? '').includes('R'));
+    expect(recoveredPhase).toBe(true);
   });
 
   it('surrenders only when hopelessly outmatched and otherwise returns a legal combat action', () => {

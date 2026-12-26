@@ -408,10 +408,11 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   }
 
   const parsed = notation ? parseOrder(notation) : null;
-  next.plots[gladiatorId][phaseNumber] = notation
+  const recover = recoverRequested || parsed?.family === 'R';
+  next.plots[gladiatorId][phaseNumber] = notation || recover
     ? {
       notation,
-      recover: recoverRequested || parsed?.family === 'R',
+      recover,
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
     : null;
@@ -557,14 +558,45 @@ const hiddenTurnPlots = () => {
   return plots;
 };
 
-const SECRET_LOG_TYPES = new Set([
+const SECRET_PLOT_LOG_TYPES = new Set([
   'turnPhasePlotted',
   'phaseOrderPlotted',
   'turnPlotCleared',
   'turnPlotLocked',
+  'aiTurnPlotted',
+]);
+
+const SECRET_COMBAT_LOG_TYPES = new Set([
   'combatAllocated',
   'combatAllocationLocked',
+  'aiCombatAllocated',
 ]);
+
+const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
+  const combatHidden = combatAllocationsHidden(state);
+  return (state.log ?? []).map((entry) => {
+    if (!entry.gladiatorId || entry.gladiatorId === gladiatorId) {
+      return entry;
+    }
+    if (!plotsRevealed && SECRET_PLOT_LOG_TYPES.has(entry.type)) {
+      return {
+        ...entry,
+        notation: null,
+        phases: null,
+        recover: null,
+        hidden: true,
+      };
+    }
+    if (combatHidden && SECRET_COMBAT_LOG_TYPES.has(entry.type)) {
+      return {
+        ...entry,
+        allocation: null,
+        hidden: true,
+      };
+    }
+    return entry;
+  });
+};
 
 const combatAllocationsHidden = (state) =>
   Boolean(state.combat) && !state.combat.revealed && state.combat.stage !== 'resolved';
@@ -585,37 +617,15 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   const next = clone(state);
   ensurePlottingState(next);
   const plotsRevealed = !isSecretPlayMode(next) || Boolean(next.plotting.revealed);
-  if (plotsRevealed) {
-    return redactCombatAllocations(next, gladiatorId);
+  if (!plotsRevealed) {
+    Object.keys(next.plots ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        next.plots[id] = hiddenTurnPlots();
+      }
+    });
   }
 
-  Object.keys(next.plots ?? {}).forEach((id) => {
-    if (id !== gladiatorId) {
-      next.plots[id] = hiddenTurnPlots();
-    }
-  });
-
-  next.log = (next.log ?? []).map((entry) => {
-    if (!SECRET_LOG_TYPES.has(entry.type)) {
-      return entry;
-    }
-    if (!entry.gladiatorId || entry.gladiatorId === gladiatorId) {
-      return entry;
-    }
-    if (entry.type === 'combatAllocated') {
-      return {
-        ...entry,
-        allocation: null,
-        hidden: true,
-      };
-    }
-    return {
-      ...entry,
-      notation: null,
-      hidden: true,
-    };
-  });
-
+  next.log = redactSecretLog(next, gladiatorId, {plotsRevealed});
   return redactCombatAllocations(next, gladiatorId);
 };
 

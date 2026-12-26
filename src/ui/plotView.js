@@ -36,6 +36,7 @@ const hideFutureOpponentOrders = (state, viewerId) => {
       }
     }
   });
+  const combatRevealed = Boolean(next.combat?.revealed);
   next.log = (next.log ?? []).map((entry) => {
     if (entry.gladiatorId && entry.gladiatorId !== viewerId) {
       if (entry.type === 'turnPhasePlotted' && (entry.phase ?? 0) > revealedThrough) {
@@ -43,6 +44,9 @@ const hideFutureOpponentOrders = (state, viewerId) => {
       }
       if (entry.type === 'aiTurnPlotted') {
         return {...entry, phases: null, hidden: true};
+      }
+      if (!combatRevealed && (entry.type === 'aiCombatAllocated' || entry.type === 'combatAllocated')) {
+        return {...entry, allocation: null, hidden: true};
       }
     }
     return entry;
@@ -290,6 +294,9 @@ const logLine = (entry, state) => {
         : `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) plotted Turn orders: ${phases || 'Wait'}.`;
     }
     case 'aiCombatAllocated': {
+      if (entry.hidden) {
+        return `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) locked a secret combat allocation.`;
+      }
       const attacks = (entry.allocation?.attacks ?? [])
         .map((attack) => `${attack.cf} CF on area ${attack.area}`)
         .join(', ');
