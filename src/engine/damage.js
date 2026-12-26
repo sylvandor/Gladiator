@@ -517,6 +517,18 @@ export const resolveShieldDamage = (state, {
   combatState = null,
   applyCombatCfLoss = null,
 }) => {
+  if (defender.shield?.present && defender.shield.ruined !== true) {
+    const display = shieldDisplay(defender.shield.size);
+    const numberedCount = display.numberedRightToLeft.length;
+    const displayMax = numberedCount + display.statusRightToLeft.length;
+    const checked = defender.shield.checked ?? 0;
+    if (checked > displayMax) {
+      defender.shield.checked = displayMax;
+    }
+    if ((defender.shield.checked ?? 0) >= numberedCount) {
+      defender.shield.ruined = true;
+    }
+  }
   if (!defender.shield?.present || defender.shield.ruined) {
     return resolveStatusResult(state, {attacker, defender, area: 4, attackCf, defenseCf, rng, combatState, applyCombatCfLoss}, 'P');
   }
