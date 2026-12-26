@@ -103,25 +103,39 @@
         <button type="button" id="clear-order">No Movement</button>
         <button type="button" id="advance-phase" class="primary-btn">Advance Phase</button>
       </div>
-      <div class="phase-actions" id="match-extra-actions">
-        <button type="button" id="surrender-match" data-testid="surrender-match">Surrender</button>
-        <button type="button" id="throw-weapon" data-testid="throw-weapon">Throw weapon</button>
-        <button type="button" id="throw-shield" data-testid="throw-shield">Throw shield</button>
-        <label class="throw-direction">Direction
-          <select id="throw-direction" data-testid="throw-direction">
-            <option value="1">1 Front</option>
-            <option value="2">2 Front-right</option>
-            <option value="3">3 Back-right</option>
-            <option value="4">4 Back</option>
-            <option value="5">5 Back-left</option>
-            <option value="6">6 Front-left</option>
-          </select>
-        </label>
-      </div>
       <p class="inline-helper" id="plot-helper">Tap a standard action, add specials if needed, then assign or plot the order. R recovers a nearby weapon or shield. KN kneels or stands. Prone gladiators must plot KN or RO.</p>
       <p class="order-preview" id="order-preview">Draft: —</p>
       <p class="order-hint" id="order-hint" hidden></p>
     </section>
+
+    <div class="phase-actions" id="match-extra-actions">
+      <button type="button" id="surrender-match" data-testid="surrender-match">Surrender</button>
+      <button type="button" id="throw-weapon" data-testid="throw-weapon">Throw weapon</button>
+      <button type="button" id="throw-shield" data-testid="throw-shield">Throw shield</button>
+      <label class="throw-direction">Direction
+        <select id="throw-direction" data-testid="throw-direction">
+          <option value="1">1 Front</option>
+          <option value="2">2 Front-right</option>
+          <option value="3">3 Back-right</option>
+          <option value="4">4 Back</option>
+          <option value="5">5 Back-left</option>
+          <option value="6">6 Front-left</option>
+        </select>
+      </label>
+      <label class="throw-direction">Body area
+        <select id="throw-area" data-testid="throw-area">
+          <option value="1">1 Head</option>
+          <option value="2">2 Chest</option>
+          <option value="3">3 Groin</option>
+          <option value="4">4 Arms</option>
+          <option value="5">5 Legs</option>
+        </select>
+      </label>
+      <label class="throw-head">
+        <input type="checkbox" id="throw-at-head" data-testid="throw-at-head" />
+        Throw shield at head (12.51)
+      </label>
+    </div>
 
     <div class="match-layout">
       <div class="arena-panel">

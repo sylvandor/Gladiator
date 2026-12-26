@@ -155,7 +155,8 @@ select {
 .setup-card input,
 .setup-card select,
 .combat-row input,
-#throw-direction {
+#throw-direction,
+#throw-area {
   min-height: 40px;
 }
 
@@ -163,9 +164,17 @@ select {
   min-height: 40px;
 }
 
-.reaction-toggle input {
-  width: 1.25rem;
-  height: 1.25rem;
+.reaction-toggle input,
+.throw-head input {
+  width: 40px;
+  height: 40px;
+}
+
+.throw-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
 }
 
 .primary-btn,
@@ -813,6 +822,8 @@ select {
 
 .combat-row input {
   width: 3.2rem;
+  min-width: 40px;
+  min-height: 40px;
   margin-left: 0.3rem;
 }
 

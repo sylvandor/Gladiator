@@ -111,13 +111,14 @@ export const recoveryModifiers = (state, gladiator, item, context = {}) => {
       modifiers.push({drm, reason});
     }
   };
-  const opponent = opponentRelativeToItem(state, gladiator, item);
+  const opponent = context.opponentStatus ?? opponentRelativeToItem(state, gladiator, item);
   if (opponent.inHex) {
     push(3, 'opponent in hex with item');
   } else if (opponent.adjacent) {
     push(2, 'opponent adjacent to item');
   }
-  if (cubeDistance(gladiator.position, item.position) === 1) {
+  const recoverHex = context.recoverHex ?? gladiator.position;
+  if (cubeDistance(recoverHex, item.position) === 1) {
     push(1, 'item in adjacent hex');
   }
   if (context.leftHex) {
@@ -188,7 +189,8 @@ export const attemptRecovery = (state, gladiator, item, rng, context = {}) => {
   if (gladiator.type === 'retiarius' && item.kind === 'shield' && gladiator.net?.held) {
     return {attempted: false, recovered: false, reason: 'Retiarius holding net cannot pick up a shield (12.6)'};
   }
-  const distance = cubeDistance(gladiator.position, item.position);
+  const recoverHex = context.recoverHex ?? gladiator.position;
+  const distance = cubeDistance(recoverHex, item.position);
   if (distance > 1) {
     return {attempted: false, recovered: false, reason: 'item not in current or adjacent hex'};
   }
@@ -197,6 +199,7 @@ export const attemptRecovery = (state, gladiator, item, rng, context = {}) => {
   const die = rolld6(rng);
   const total = die + drmTotal;
   const recovered = total <= 0;
+  gladiator.attemptedRecoveryThisPhase = true;
   if (recovered) {
     state.droppedItems = (state.droppedItems ?? []).filter((entry) => entry.id !== item.id);
     grantRecoveredItem(gladiator, item);
@@ -275,6 +278,31 @@ export const resolveKicks = (state, rng) => {
   return results;
 };
 
+const itemNearHex = (state, hex) =>
+  (state.droppedItems ?? []).find((item) =>
+    item.position && hex && cubeDistance(item.position, hex) <= 1,
+  ) ?? null;
+
+const opponentStatusForRecovery = (state, recoverer, item, traces, fromLastHex) => {
+  const opponents = (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.id !== recoverer.id && gladiator.alive !== false,
+  );
+  const positionsFor = (opponent) => {
+    const trace = traces.find((entry) => entry.gladiatorId === opponent.id);
+    if (fromLastHex || !trace) {
+      return [opponent.position].filter(Boolean);
+    }
+    return [trace.start, trace.end, opponent.position].filter(Boolean);
+  };
+  const inHex = opponents.some((opponent) =>
+    positionsFor(opponent).some((hex) => cubeEquals(hex, item.position)),
+  );
+  const adjacent = opponents.some((opponent) =>
+    positionsFor(opponent).some((hex) => cubeDistance(hex, item.position) === 1),
+  );
+  return {inHex, adjacent};
+};
+
 export const resolveRecoveries = (state, rng, traces = []) => {
   const results = [];
   const collided = new Set(
@@ -291,22 +319,30 @@ export const resolveRecoveries = (state, rng, traces = []) => {
       ?? state.executed?.[gladiator.id]?.[String(state.phase)];
     const order = parseOrder(executed?.notation ?? '');
     const trace = traces.find((entry) => entry.gladiatorId === gladiator.id);
-    const item = nearestRecoverable(state, gladiator);
-    if (!item) {
+    const path = (trace?.path?.length ? trace.path : [gladiator.position]).filter(Boolean);
+    let item = null;
+    let recoverHex = null;
+    for (const hex of path) {
+      item = itemNearHex(state, hex);
+      if (item) {
+        recoverHex = hex;
+        break;
+      }
+    }
+    if (!item || !recoverHex) {
       return;
     }
     const recoverMove = order.family === 'R';
-    // 12.61: recovery may be attempted once per phase from the current or an adjacent hex.
-    if (cubeDistance(gladiator.position, item.position) > 1) {
-      return;
-    }
+    const fromLastHex = cubeEquals(recoverHex, path[path.length - 1]);
     const result = attemptRecovery(state, gladiator, item, rng, {
-      leftHex: Boolean(trace?.leftHex),
+      leftHex: Boolean(trace?.leftHex) && fromLastHex,
       quick: Boolean(order.quick),
       charge: order.family === 'C',
       stumble: order.family === 'S' || Boolean(gladiator.mustStumble),
       collided: collided.has(gladiator.id),
       recoverMove,
+      recoverHex,
+      opponentStatus: opponentStatusForRecovery(state, gladiator, item, traces, fromLastHex),
     });
     results.push(result);
   });
@@ -326,7 +362,17 @@ const defenseForArea = (state, defenderId, area) => {
   return defense;
 };
 
-const applyThrownShield = (state, thrower, target, rng) => {
+const applyThrownShield = (state, thrower, target, rng, atHead) => {
+  if (!atHead) {
+    const miss = {
+      type: 'thrownShieldNoEffect',
+      throwerId: thrower.id,
+      targetId: target.id,
+      rule: '12.51',
+    };
+    state.log.push(miss);
+    return miss;
+  }
   const rolls = rollDice(2, rng);
   const dice = rolls[0] + rolls[1];
   const total = dice - 1;
@@ -351,26 +397,25 @@ const applyThrownShield = (state, thrower, target, rng) => {
   return entry;
 };
 
+const thrownWeaponColumn = (thrower) => {
+  const kind = thrower.weapon?.kind;
+  const damaged = Boolean(thrower.weapon?.damaged || thrower.weapon?.broken);
+  if (kind === 'trident' && !damaged) {
+    return 5;
+  }
+  return 0;
+};
+
 const applyThrownWeapon = (state, thrower, target, rng, area) => {
   const pa = positionalAdvantageForAttack(thrower, target, {
     stumbling: Boolean(target.mustStumble),
     rolling: false,
   });
-  const attackCf = Math.max(0, pa.total);
   const defenseCf = defenseForArea(state, target.id, area);
+  const column = thrownWeaponColumn(thrower);
+  const diceModifier = (pa.total ?? 0) - defenseCf;
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const comparison = attackCf - defenseCf;
-  let column = 0;
-  let diceModifier = 0;
-  if (comparison < 0) {
-    diceModifier = comparison;
-  } else if (comparison > 5) {
-    column = 5;
-    diceModifier = comparison - 5;
-  } else {
-    column = comparison;
-  }
   const modifiedRoll = dice + diceModifier;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   const event = {
@@ -378,7 +423,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area) => {
     attackerId: thrower.id,
     defenderId: target.id,
     area,
-    attackCf,
+    attackCf: 0,
     defenseCf,
     rolls,
     dice,
@@ -409,6 +454,12 @@ export const throwHeldItem = (state, payload = {}) => {
   if (gladiator.ensnared) {
     throw new Error('An ensnared gladiator cannot throw a weapon or shield (12.5).');
   }
+  if (gladiator.posture === 'prone') {
+    throw new Error('A prone gladiator may not attack in any manner (15.3).');
+  }
+  if (next.phaseStep !== 'combat' && !next.combat) {
+    throw new Error('A weapon or shield may be thrown only during combat resolution (12.5).');
+  }
   const kind = payload.kind;
   if (kind !== 'weapon' && kind !== 'shield') {
     throw new Error('Throw kind must be weapon or shield.');
@@ -423,11 +474,6 @@ export const throwHeldItem = (state, payload = {}) => {
   if (!Number.isInteger(direction) || direction < 1 || direction > 6) {
     throw new Error('Throw direction must be 1–6 (12.41).');
   }
-  const inCombat = next.phaseStep === 'combat' || Boolean(next.combat);
-  if (!inCombat && next.phaseStep !== 'plot') {
-    // 12.5: any time during combat resolution; also allow a voluntary discard while plotting.
-  }
-
   const rng = rngFromState(next);
   const distanceRoll = rolld6(rng);
   const facing = ((gladiator.facing + (direction - 1)) % 6 + 6) % 6;
@@ -468,10 +514,12 @@ export const throwHeldItem = (state, payload = {}) => {
 
   if (target) {
     if (kind === 'shield') {
-      applyThrownShield(next, gladiator, target, rng);
+      applyThrownShield(next, gladiator, target, rng, payload.atHead === true || payload.area === 1);
     } else {
-      const areaRoll = rolld6(rng);
-      const area = payload.area ?? (areaRoll === 6 ? 1 : areaRoll);
+      const area = Number(payload.area);
+      if (!Number.isInteger(area) || area < 1 || area > 5) {
+        throw new Error('A thrown weapon attack must announce a body area 1–5 (8.5 / 12.52).');
+      }
       applyThrownWeapon(next, gladiator, target, rng, area);
     }
   }
@@ -489,6 +537,7 @@ export const clearRecoveredWeaponFlags = (state) => {
     if (gladiator.weapon?.recoveredThisPhase) {
       gladiator.weapon = {...gladiator.weapon, recoveredThisPhase: false};
     }
+    gladiator.attemptedRecoveryThisPhase = false;
   });
 };
 

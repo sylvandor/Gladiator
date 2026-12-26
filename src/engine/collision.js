@@ -259,7 +259,7 @@ export const positionalAdvantageBonus = (attacker, defender, allowed) => {
 };
 
 const shieldDrm = (gladiator) => {
-  if (!gladiator.shield?.present || gladiator.shield?.dropped) {
+  if (!gladiator.shield?.present || gladiator.shield?.dropped || gladiator.shield?.ruined) {
     return {drm: numericDrm('noShield'), id: 'noShield'};
   }
   if (gladiator.shield.size === 'large') {
@@ -307,7 +307,7 @@ export const impactModifiers = (gladiator, trace, opponent, opponentTrace, colli
   if ((gladiator.posture ?? 'standing') === 'kneeling') {
     push('kneeling', numericDrm('kneeling'), drmById('kneeling').condition);
   }
-  if (trace.recovering) {
+  if (trace.recovering || gladiator.attemptedRecoveryThisPhase) {
     push('recover', numericDrm('recover'), drmById('recover').condition);
   }
   if (trace.stumbling) {

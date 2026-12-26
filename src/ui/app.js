@@ -289,6 +289,23 @@ export const startApp = () => {
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
     arenaControls.hidden = handoff || resolving || combatAllocating;
+    const extraActions = document.getElementById('match-extra-actions');
+    const inCombatResolution = game.phaseStep === 'combat' || Boolean(game.combat);
+    if (extraActions) {
+      extraActions.hidden = handoff || game.status === 'ended';
+    }
+    ['throw-weapon', 'throw-shield', 'throw-direction', 'throw-area', 'throw-at-head'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.hidden = !inCombatResolution;
+        if (node.closest) {
+          const label = node.closest('label');
+          if (label) {
+            label.hidden = !inCombatResolution;
+          }
+        }
+      }
+    });
     sandboxActions.hidden = hotseat;
     gladiatorPicker.hidden = hotseat || combatAllocating;
     matchRoot.classList.toggle('is-handoff', handoff);
@@ -839,11 +856,13 @@ export const startApp = () => {
   const throwItem = (kind) => {
     const gladiatorId = currentActorId();
     const direction = Number(document.getElementById('throw-direction')?.value ?? 1);
+    const area = Number(document.getElementById('throw-area')?.value ?? 2);
+    const atHead = Boolean(document.getElementById('throw-at-head')?.checked);
     if (!gladiatorId) {
       return;
     }
     try {
-      applyGame(reduce(game, {type: 'THROW_ITEM', payload: {gladiatorId, kind, direction}}));
+      applyGame(reduce(game, {type: 'THROW_ITEM', payload: {gladiatorId, kind, direction, area, atHead}}));
     } catch (error) {
       showHint(error.message);
     }

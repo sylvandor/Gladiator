@@ -354,7 +354,7 @@ Each phase, in order:
 - Display 13, large shield, printed left to right: L, H, P*, P, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 16, 17, 17. Checking runs right to left, so the numbered boxes are 17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, then status boxes P, P*, H.
 - Display 13, small shield, printed left to right: S, H, P*, P, P, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17. Checking runs right to left, so the numbered boxes are 17 down to 1, then status boxes P, P, P*, H.
 - 10.3 When the last numbered shield box is checked, the shield is useless and must be thrown away. If that same hit also checks a P or H status box, resolve that CRT result. An H status result cancels a P status result from the same hit. A checked P* status box is resolved as CRT P*.
-- **Errata 18.3: Combat factors are not halved for defensive purposes.** Apply this wherever a printed rule halves CF for defense.
+- **Errata 18.3:** while the Retiarius holds the net, only trident attack CF are halved. Combat factors allocated to defense are not halved. This does not cancel 15.4 prone defense halving.
 
 ## 11. Stun
 
@@ -377,7 +377,7 @@ Each phase, in order:
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
 - 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. The thrower picks the direction (12.41) and rolls a die for distance with no −1 modification (1981 12.5 / 12.42). This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase.
   - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head.
-  - 12.52 A discarded weapon that lands in a gladiator's hex attacks on the CRT. A sword uses the 0-column baseline; an undamaged trident uses column 5. Normal positional advantage modifiers apply.
+  - 12.52 A discarded weapon that lands in a gladiator's hex is attacked on the 0 column of the CRT. An undamaged trident uses column 5; a damaged trident uses column 0. Normal positional advantage modifiers apply to the dice roll. Defense CF on the announced body area still apply (12.53).
   - 12.53 Defense CF allocations to a body area still apply to a thrown weapon or shield even if that area was already attacked in the same phase.
 - 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by any gladiator adjacent to or in the same hex as the item, even if that hex is also occupied by an opposing gladiator. The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
   - 12.61 Recovery may be attempted once per phase during movement if the gladiator is adjacent to or in the same hex as the item. Roll a die and add DRMs. A result of 0 or less succeeds.
@@ -413,7 +413,7 @@ Each phase, in order:
 - 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
 - 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
 - 15.6 A prone gladiator who cannot move this phase and is in the combat front of an adjacent opponent who can make any attack with a positive net attack advantage must surrender. In the Advanced Game, see 19, The Moment of Truth.
-- **Errata 18.3: Combat factors are not halved for defensive purposes.**
+- 15.4 still halves prone defense. Errata 18.3 applies to trident attacks while the Retiarius holds the net, not to prone defense.
 
 ## 16. Endurance
 
@@ -500,7 +500,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 
 - 18.1 The trident attacks much like a sword and parries in the absence of a shield. CFs remaining after any net attack may be allocated for attack and defense as in the Basic Game (8.3).
 - 18.2 The trident may attack any target in the combat front within two hexes.
-- 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender.
+- 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender. Errata: defense CF are not halved.
 - 18.4 A Retiarius attacking at two-hex range cannot be attacked by that target in the same phase, except by a thrown object or against another Retiarius or other multi-hex weapon.
 - 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
   - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.

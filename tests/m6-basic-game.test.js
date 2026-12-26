@@ -11,11 +11,13 @@ import {
   deserializeGameState,
   dropItem,
   executeOrderOnGladiator,
+  impactModifiers,
   lockCombatAllocation,
   neighborInDirection,
   plotPhaseOrder,
   recoveryModifiers,
   reduce,
+  resolveCombatPhase,
   resolveKicks,
   resolveShieldDamage,
   serializeGameState,
@@ -24,7 +26,7 @@ import {
   validateOrder,
   voluntarySurrender,
 } from '../src/engine/index.js';
-import {createSeededRng} from '../src/engine/rng.js';
+import {createSeededRng, rolld6} from '../src/engine/rng.js';
 
 const sequenceRng = (faces) => {
   let index = 0;
@@ -60,6 +62,32 @@ const withGladiator = (state, id, patch) => ({
   )),
 });
 
+const inCombat = (state) => ({
+  ...state,
+  phaseStep: 'combat',
+  combat: {stage: 'allocating', allocations: {}, engagements: []},
+});
+
+const rngStateForFirstFace = (face) => {
+  for (let candidate = 1; candidate < 200000; candidate += 1) {
+    const rng = createSeededRng(0);
+    rng.setState(candidate);
+    if (rolld6(rng) === face) {
+      return candidate;
+    }
+  }
+  throw new Error(`No rng state for face ${face}`);
+};
+
+const stillTrace = {
+  hexesForward: 0,
+  hexesSidestepForward: 0,
+  hexesBackward: 0,
+  rolling: false,
+  recovering: false,
+  stumbling: false,
+};
+
 describe('dropped items and map recentering', () => {
   it('keeps dropped weapons on their arena hexes when the map recenters (6.7)', () => {
     let state = startedMatch();
@@ -67,7 +95,7 @@ describe('dropped items and map recentering', () => {
     state = withGladiator(state, 'g2', {position: cube(0, -2, 2), facing: 3});
     state = reduce(state, {
       type: 'DROP_ITEM',
-      payload: {kind: 'weapon', position: cube(1, -6, 5), ownerId: 'g1'},
+      payload: {kind: 'weapon', position: cube(2, -6, 4)},
     });
     const itemBefore = {...state.droppedItems[0].position};
     state = plotPhaseOrder(state, 'g1', 'F');
@@ -81,15 +109,56 @@ describe('dropped items and map recentering', () => {
 
 describe('throwing, recovery, and kicking', () => {
   it('throws a weapon a raw die of hexes with no -1 (12.5)', () => {
-    let state = startedMatch();
+    let state = inCombat(startedMatch());
     const start = state.gladiators[0].position;
-    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1});
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
     expect(state.gladiators[0].weapon.held).toBe(false);
     expect(state.droppedItems).toHaveLength(1);
     const distance = cubeDistance(start, state.droppedItems[0].position);
     expect(distance).toBeGreaterThanOrEqual(1);
     expect(distance).toBeLessThanOrEqual(6);
     expect(state.log.some((entry) => entry.type === 'itemThrown')).toBe(true);
+  });
+
+  it('rejects a throw during plotting and a prone throw (12.5 / 15.3)', () => {
+    const plotting = startedMatch();
+    expect(() => throwHeldItem(plotting, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
+      .toThrow(/combat resolution/);
+    const prone = inCombat(withGladiator(startedMatch(), 'g1', {posture: 'prone'}));
+    expect(() => throwHeldItem(prone, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
+      .toThrow(/prone/);
+  });
+
+  it('resolves a thrown sword on CRT column 0 with PA and defense as dice modifiers (12.52 / 12.53)', () => {
+    let state = inCombat(startedMatch());
+    const landing = neighborInDirection(state.gladiators[0].position, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g2', {position: landing, facing: (state.gladiators[0].facing + 3) % 6});
+    state.combat.allocations = {
+      g2: {defense: {2: 1}, attacks: [], hidden: false},
+    };
+    state.rngState = rngStateForFirstFace(1);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const hit = state.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(hit).toBeTruthy();
+    expect(hit.column).toBe(0);
+    expect(hit.defenseCf).toBe(1);
+    expect(hit.diceModifier).toBe((hit.positional ?? 0) - 1);
+  });
+
+  it('stuns from a thrown shield only when thrown at the head (12.51)', () => {
+    let miss = inCombat(startedMatch());
+    const landing = neighborInDirection(miss.gladiators[0].position, miss.gladiators[0].facing, 1);
+    miss = withGladiator(miss, 'g2', {position: landing});
+    miss.rngState = rngStateForFirstFace(1);
+    miss = throwHeldItem(miss, {gladiatorId: 'g1', kind: 'shield', direction: 1, atHead: false});
+    expect(miss.log.some((entry) => entry.type === 'thrownShieldNoEffect')).toBe(true);
+    expect(miss.gladiators[1].stun ?? 0).toBe(0);
+
+    let hit = inCombat(startedMatch());
+    hit = withGladiator(hit, 'g2', {position: landing});
+    hit.rngState = rngStateForFirstFace(1);
+    hit = throwHeldItem(hit, {gladiatorId: 'g1', kind: 'shield', direction: 1, atHead: true});
+    expect(hit.log.some((entry) => entry.type === 'thrownShieldHit')).toBe(true);
   });
 
   it('recovers an item on a die + DRM total of 0 or less (12.61)', () => {
@@ -225,6 +294,22 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.gladiators[0].weapon.held).toBe(true);
   });
 
+  it('attempts recovery when a charge passes a dropped weapon (12.61)', () => {
+    let state = startedMatch(['light', 'medium']);
+    const start = {...state.gladiators[0].position};
+    const mid = neighborInDirection(start, state.gladiators[0].facing, 2);
+    state = withGladiator(state, 'g1', {
+      type: 'light',
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: mid});
+    state = plotPhaseOrder(state, 'g1', 'C');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(true);
+  });
+
   it('keeps a ruined shield ruined after it is dropped and recovered (10.3 / 12.6)', () => {
     const state = startedMatch();
     const defender = state.gladiators[1];
@@ -245,16 +330,67 @@ describe('throwing, recovery, and kicking', () => {
     expect(recovered.recovered).toBe(true);
     expect(defender.shield.present).toBe(true);
     expect(defender.shield.ruined).toBe(true);
+    const impact = impactModifiers(
+      defender,
+      stillTrace,
+      state.gladiators[0],
+      stillTrace,
+      {},
+    );
+    expect(impact.modifiers.some((entry) => entry.id === 'noShield')).toBe(true);
+    expect(impact.modifiers.some((entry) => entry.id === 'largeShield')).toBe(false);
+  });
+
+  it('applies collision -3 after a recovery attempt that was not an R move (7.5)', () => {
+    const state = startedMatch();
+    const recoverer = {
+      ...state.gladiators[0],
+      attemptedRecoveryThisPhase: true,
+    };
+    const impact = impactModifiers(
+      recoverer,
+      stillTrace,
+      state.gladiators[1],
+      stillTrace,
+      {},
+    );
+    expect(impact.modifiers.some((entry) => entry.id === 'recover' && entry.drm === -3)).toBe(true);
   });
 });
 
 describe('postures, unarmed combat, endurance, and surrender', () => {
-  it('kneels from prone, stands on a later KN, and keeps kneeling attack penalties', () => {
+  it('kneels from prone, stands on a later KN, and halves kneeling attacks (13.3)', () => {
     let gladiator = {position: cube(0, 0, 0), facing: 0, posture: 'prone'};
     executeOrderOnGladiator(gladiator, 'KN');
     expect(gladiator.posture).toBe('kneeling');
     executeOrderOnGladiator(gladiator, 'KN');
     expect(gladiator.posture).toBe('standing');
+
+    let state = startedMatch();
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((entry, index) => ({
+        ...entry,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        posture: index === 0 ? 'kneeling' : 'standing',
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.skipped).toBe(false);
+    let combat = begun.state;
+    combat = lockCombatAllocation(combat, 'g1', {
+      attacks: [{area: 2, cf: 4, order: 1}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    combat = lockCombatAllocation(combat, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    combat = resolveCombatPhase(combat);
+    const attack = combat.log.find((entry) => entry.type === 'combatAttackResolved' && entry.attackerId === 'g1');
+    expect(attack.allocatedCf).toBe(4);
+    expect(attack.attackCf).toBe(2);
   });
 
   it('blocks attacks from an unarmed gladiator (12.2)', () => {
@@ -278,7 +414,19 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
     expect(heavy.modifier).toBe(1);
     expect(light.total).toBe(6 + 2 - 1 - 4);
     expect(heavy.total).toBe(6 + 2 + 1 - 4);
-    expect(state.gladiators[0].cf.current).toBe(before[0] - (light.lost ? 1 : 0));
+    expect(light.lost).toBe(false);
+    expect(heavy.lost).toBe(false);
+    expect(state.gladiators[0].cf.current).toBe(before[0]);
+
+    const lossState = startedMatch(['light', 'heavy']);
+    lossState.turn = 2;
+    lossState.gladiators[0].characteristics = {...lossState.gladiators[0].characteristics, con: 1};
+    const lossBefore = lossState.gladiators[0].cf.current;
+    applyEnduranceAtTurnStart(lossState, sequenceRng([6, 1]));
+    const loss = lossState.log.find((entry) => entry.gladiatorId === 'g1' && entry.type === 'enduranceChecked');
+    expect(loss.total).toBe(6 + 2 - 1 - 1);
+    expect(loss.lost).toBe(true);
+    expect(lossState.gladiators[0].cf.current).toBe(lossBefore - 1);
   });
 
   it('reduces next-turn allowance by two after exceeding the move allowance (16.4)', () => {
