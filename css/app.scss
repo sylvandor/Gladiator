@@ -883,6 +883,60 @@ select {
   margin-top: 0;
 }
 
+.online-lobby,
+.online-join-form {
+  margin: 1rem 1.25rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 14px;
+}
+
+.online-lobby {
+  text-align: center;
+}
+
+.online-lobby .phase-actions {
+  justify-content: center;
+}
+
+.online-lobby h2 {
+  margin: 0.2rem 0 0.6rem;
+}
+
+.online-lobby__invite,
+.online-join-form label {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+}
+
+.online-lobby__invite input,
+.online-join-form input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.45rem 0.6rem;
+}
+
+.online-lobby__seats {
+  list-style: none;
+  padding: 0;
+}
+
+.online-join-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.online-waiting {
+  margin: 0.75rem 1.25rem;
+  padding: 0.8rem 1rem;
+  border: 1px dashed var(--gold);
+  background: #fffaf0;
+}
+
 .victory-banner ul {
   list-style: none;
   padding: 0;

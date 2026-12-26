@@ -15,7 +15,18 @@ const escapeHtml = (value) =>
 const playerNumber = (state, gladiatorId) =>
   (state.gladiators ?? []).findIndex((gladiator) => gladiator.id === gladiatorId) + 1;
 
-export const isSecretPlay = (state) => state.playMode === 'hotseat' || state.playMode === 'solo';
+export const isSecretPlay = (state) =>
+  state.playMode === 'hotseat' || state.playMode === 'solo' || state.playMode === 'online';
+
+export const isOnlinePlay = (state) => state.playMode === 'online';
+
+let onlineViewerId = null;
+
+export const setOnlineViewerId = (gladiatorId) => {
+  onlineViewerId = gladiatorId ?? null;
+};
+
+export const getOnlineViewerId = () => onlineViewerId;
 
 const soloViewerId = (state) =>
   (state.gladiators ?? []).find((gladiator) => gladiator.controller !== 'ai')?.id
@@ -56,11 +67,13 @@ const hideFutureOpponentOrders = (state, viewerId) => {
 
 export const viewerState = (state) => {
   const combatHidden = Boolean(state.combat) && !state.combat.revealed;
-  const viewerId = state.playMode === 'solo'
-    ? soloViewerId(state)
-    : (state.combat?.currentGladiatorId
-      ?? state.plotting?.currentGladiatorId
-      ?? state.gladiators[0]?.id);
+  const viewerId = state.playMode === 'online'
+    ? (onlineViewerId ?? state.gladiators[0]?.id)
+    : (state.playMode === 'solo'
+      ? soloViewerId(state)
+      : (state.combat?.currentGladiatorId
+        ?? state.plotting?.currentGladiatorId
+        ?? state.gladiators[0]?.id));
   if (!isSecretPlay(state)) {
     return state;
   }
@@ -68,20 +81,24 @@ export const viewerState = (state) => {
   if (state.playMode === 'solo') {
     return hideFutureOpponentOrders(redacted, viewerId);
   }
-  if (state.plotting?.revealed && !combatHidden) {
+  if (state.playMode !== 'online' && state.plotting?.revealed && !combatHidden) {
     return state;
   }
   return redacted;
 };
 
-export const currentPlotter = (state) =>
-  state.gladiators.find((gladiator) =>
+export const currentPlotter = (state) => {
+  if (state.playMode === 'online') {
+    return state.gladiators.find((gladiator) => gladiator.id === onlineViewerId) ?? null;
+  }
+  return state.gladiators.find((gladiator) =>
     gladiator.id === (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId),
   ) ?? null;
+};
 
 export const renderPrivacyCurtain = (root, state) => {
-  const plotHandoff = isSecretPlay(state) && state.plotting?.stage === 'handoff';
-  const combatHandoff = isSecretPlay(state) && (
+  const plotHandoff = isSecretPlay(state) && state.playMode !== 'online' && state.plotting?.stage === 'handoff';
+  const combatHandoff = isSecretPlay(state) && state.playMode !== 'online' && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
   const hotseatHandoff = plotHandoff || combatHandoff;
@@ -120,13 +137,13 @@ export const renderPrivacyCurtain = (root, state) => {
 
 export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false) => {
   const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting';
-  root.hidden = !plotting;
-  if (!plotting) {
+  const gladiator = currentPlotter(state);
+  const onlineLocked = state.playMode === 'online' && Boolean(state.plotting?.locked?.[gladiator?.id]);
+  root.hidden = !plotting || !gladiator || onlineLocked;
+  if (root.hidden) {
     root.innerHTML = '';
     return;
   }
-
-  const gladiator = currentPlotter(state);
   const allowance = remainingTurnPlotAllowance(state, gladiator.id);
   const validation = validateTurnPlot(state, gladiator.id);
   const phases = [1, 2, 3, 4, 5, 6, 7, 8].map((phase) => {
@@ -283,7 +300,7 @@ const logLine = (entry, state) => {
     case 'turnAdvanced':
       return `Turn ${entry.turn} begins.`;
     case 'playModeChanged':
-      return `Play mode: ${entry.playMode === 'solo' ? 'Solo vs. AI' : entry.playMode === 'hotseat' ? 'Hotseat Match' : 'Sandbox'}.`;
+      return `Play mode: ${entry.playMode === 'solo' ? 'Solo vs. AI' : entry.playMode === 'hotseat' ? 'Hotseat Match' : entry.playMode === 'online' ? 'Online Match' : 'Sandbox'}.`;
     case 'aiTurnPlotted': {
       const phases = Object.entries(entry.phases ?? {})
         .filter(([, notation]) => notation)
@@ -422,6 +439,16 @@ export const renderActionLog = (root, state) => {
 export const renderModeBar = (root, state) => {
   const hotseat = state.playMode === 'hotseat';
   const solo = state.playMode === 'solo';
+  const online = state.playMode === 'online';
+  if (online) {
+    root.innerHTML = `
+      <div class="mode-bar" data-testid="mode-bar">
+        <p class="eyebrow">Online invite match</p>
+        <span id="reaction-clock" class="reaction-clock" hidden></span>
+      </div>
+    `;
+    return;
+  }
   root.innerHTML = `
     <div class="mode-bar" data-testid="mode-bar">
       <div class="count-toggle" role="group" aria-label="Play mode">

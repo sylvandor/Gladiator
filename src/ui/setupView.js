@@ -1,5 +1,6 @@
 import {canStartMatch} from '../engine/index.js';
 import {AI_STYLE_OPTIONS, CLASS_OPTIONS, PLAYER_COUNT_OPTIONS, setupPreviewModel, startMatchHint} from './format.js';
+import {renderJoinCodeForm} from './onlineView.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -115,26 +116,28 @@ export const renderSetupView = (root, draft) => {
       <div class="setup-hero">
         <p class="eyebrow">1981 Avalon Hill · Basic Game</p>
         <h1 id="setup-title">Match Setup</h1>
-        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena.</p>
+        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena. Online invite matches are 2-player.</p>
       </div>
       <div class="setup-toolbar">
         <fieldset>
           <legend>Match mode</legend>
           <div class="count-toggle" role="group" aria-label="Match mode">
-            <button type="button" class="count-btn${(draft.playMode ?? 'hotseat') !== 'solo' ? ' is-selected' : ''}" data-action="play-mode" data-mode="hotseat" data-testid="setup-hotseat">Hotseat (Pass Device)</button>
+            <button type="button" class="count-btn${(draft.playMode ?? 'hotseat') === 'hotseat' ? ' is-selected' : ''}" data-action="play-mode" data-mode="hotseat" data-testid="setup-hotseat">Hotseat (Pass Device)</button>
             <button type="button" class="count-btn${draft.playMode === 'solo' ? ' is-selected' : ''}" data-action="play-mode" data-mode="solo" data-testid="setup-solo">Solo vs. AI</button>
+            <button type="button" class="count-btn${draft.playMode === 'online' ? ' is-selected' : ''}" data-action="play-mode" data-mode="online" data-testid="setup-online">Online (Invite a Friend)</button>
           </div>
         </fieldset>
         <fieldset>
           <legend>Player count</legend>
           <div class="count-toggle">
             ${PLAYER_COUNT_OPTIONS.map((option) => `
-              <button type="button" class="count-btn${draft.playerCount === option.value ? ' is-selected' : ''}" data-action="player-count" data-count="${option.value}">
+              <button type="button" class="count-btn${draft.playerCount === option.value ? ' is-selected' : ''}" data-action="player-count" data-count="${option.value}" ${draft.playMode === 'online' && option.value !== 2 ? 'disabled' : ''}>
                 ${option.label}
               </button>
             `).join('')}
           </div>
         </fieldset>
+        ${renderJoinCodeForm()}
         <details class="seed-panel">
           <summary>Deterministic seed</summary>
           <label>
@@ -149,8 +152,8 @@ export const renderSetupView = (root, draft) => {
       </div>
       <footer class="setup-footer">
         <p>${escapeHtml(startMatchHint(draft))}</p>
-        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) && !(draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) ? '' : 'disabled'}>
-          Start Match
+        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) && !(draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) && !(draft.playMode === 'online' && draft.playerCount !== 2) ? '' : 'disabled'}>
+          ${draft.playMode === 'online' ? 'Create Invite Room' : 'Start Match'}
         </button>
       </footer>
     </section>

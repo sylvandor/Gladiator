@@ -11,12 +11,24 @@ export const PLAY_MODES = {
   SANDBOX: 'sandbox',
   HOTSEAT: 'hotseat',
   SOLO: 'solo',
+  ONLINE: 'online',
 };
 
+const playModeOf = (stateOrMode) =>
+  (typeof stateOrMode === 'string' ? stateOrMode : stateOrMode?.playMode);
+
 export const isSecretPlayMode = (stateOrMode) => {
-  const mode = typeof stateOrMode === 'string' ? stateOrMode : stateOrMode?.playMode;
+  const mode = playModeOf(stateOrMode);
+  return mode === PLAY_MODES.HOTSEAT || mode === PLAY_MODES.SOLO || mode === PLAY_MODES.ONLINE;
+};
+
+export const isPassTheDevicePlayMode = (stateOrMode) => {
+  const mode = playModeOf(stateOrMode);
   return mode === PLAY_MODES.HOTSEAT || mode === PLAY_MODES.SOLO;
 };
+
+export const isSimultaneousSecretPlayMode = (stateOrMode) =>
+  playModeOf(stateOrMode) === PLAY_MODES.ONLINE;
 
 export const PLOTTING_STAGES = {
   SANDBOX: 'sandbox',
@@ -53,8 +65,10 @@ const lockedMap = (state) => {
 };
 
 export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => ({
-  stage: isSecretPlayMode(playMode) ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
-  currentGladiatorId: isSecretPlayMode(playMode)
+  stage: isSimultaneousSecretPlayMode(playMode)
+    ? PLOTTING_STAGES.PLOTTING
+    : (isSecretPlayMode(playMode) ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX),
+  currentGladiatorId: isPassTheDevicePlayMode(playMode)
     ? (livingPlotters(state)[0]?.id ?? null)
     : null,
   locked: lockedMap(state),
@@ -129,7 +143,12 @@ export const beginSecretTurn = (state, playMode = null) => {
 export const beginHotseatTurn = (state) => beginSecretTurn(state, PLAY_MODES.HOTSEAT);
 
 export const setPlayMode = (state, mode) => {
-  if (mode !== PLAY_MODES.SANDBOX && mode !== PLAY_MODES.HOTSEAT && mode !== PLAY_MODES.SOLO) {
+  if (
+    mode !== PLAY_MODES.SANDBOX
+    && mode !== PLAY_MODES.HOTSEAT
+    && mode !== PLAY_MODES.SOLO
+    && mode !== PLAY_MODES.ONLINE
+  ) {
     throw new Error(`Unknown play mode: ${mode}`);
   }
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
@@ -177,19 +196,25 @@ export const acknowledgeHandoff = (state) => {
 
 const assertHotseatPlotWindow = (state, gladiatorId) => {
   if (!isSecretPlayMode(state)) {
-    throw new Error('Turn plotting is only available in hotseat or solo mode.');
+    throw new Error('Turn plotting is only available in hotseat, solo, or online mode.');
   }
   if (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION) {
     throw new Error('Turn plots are locked for this turn.');
+  }
+  if (state.plotting.locked[gladiatorId]) {
+    throw new Error('This gladiator has already locked in a turn plot.');
+  }
+  if (isSimultaneousSecretPlayMode(state)) {
+    if (state.plotting.stage !== PLOTTING_STAGES.PLOTTING) {
+      throw new Error('Online turn plots can only be written while both players are plotting.');
+    }
+    return;
   }
   if (state.plotting.stage !== PLOTTING_STAGES.PLOTTING) {
     throw new Error('The current player must acknowledge the pass-the-device handoff first.');
   }
   if (state.plotting.currentGladiatorId !== gladiatorId) {
     throw new Error('Only the current plotting gladiator may write orders.');
-  }
-  if (state.plotting.locked[gladiatorId]) {
-    throw new Error('This gladiator has already locked in a turn plot.');
   }
 };
 
@@ -484,6 +509,12 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
 
   if (allPlotsLocked(next)) {
     return revealTurnPlots(next);
+  }
+
+  if (isSimultaneousSecretPlayMode(next)) {
+    next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+    next.plotting.currentGladiatorId = null;
+    return next;
   }
 
   next.plotting.stage = PLOTTING_STAGES.HANDOFF;

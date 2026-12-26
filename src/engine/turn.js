@@ -68,10 +68,12 @@ export const initializeMatchProgress = (state) => {
   next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
   next.playMode = next.playMode ?? 'sandbox';
   next.plotting = next.plotting ?? {
-    stage: next.playMode === 'hotseat' || next.playMode === 'solo' ? 'handoff' : 'sandbox',
+    stage: next.playMode === 'online'
+      ? 'plotting'
+      : (next.playMode === 'hotseat' || next.playMode === 'solo' ? 'handoff' : 'sandbox'),
     currentGladiatorId: null,
     locked: {},
-    revealed: next.playMode !== 'hotseat' && next.playMode !== 'solo',
+    revealed: next.playMode !== 'hotseat' && next.playMode !== 'solo' && next.playMode !== 'online',
     reactionTimeSeconds: null,
   };
   next.gladiators.forEach((gladiator) => {
@@ -114,7 +116,7 @@ const normalizePlotInput = (orderInput) => {
 
 export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   const next = initializeMatchProgress(clone(state));
-  if ((next.playMode === 'hotseat' || next.playMode === 'solo') && !next.plotting?.revealed) {
+  if ((next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online') && !next.plotting?.revealed) {
     throw new Error('Secret turn plots must be written with the hotseat plotting actions.');
   }
   if (next.phaseStep !== 'plot') {
@@ -540,7 +542,7 @@ export const advancePhase = (state, options = {}) => {
   if (next.status === 'ended') {
     return next;
   }
-  if ((next.playMode === 'hotseat' || next.playMode === 'solo') && !next.plotting?.revealed) {
+  if ((next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online') && !next.plotting?.revealed) {
     throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
   }
   if (next.phaseStep === 'plot' || !next.phaseStep) {

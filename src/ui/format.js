@@ -73,6 +73,9 @@ export const startMatchHint = (draft) => {
   if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
     return 'Solo vs. AI needs at least one AI-controlled gladiator.';
   }
+  if (draft.playMode === 'online') {
+    return 'Ready to create a private invite room for a friend on another device.';
+  }
   return draft.playMode === 'solo'
     ? 'Ready for solo play against the local AI opponent.'
     : 'Ready to enter the arena.';
