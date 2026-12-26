@@ -17,6 +17,17 @@ export const woundCategoryId = (area, box) => {
 export const cfCategoriesEntered = (area, woundsBefore, woundsAfter, capacity) => {
   const start = Math.max(0, woundsBefore);
   const end = Math.max(start, woundsAfter);
+  const entered = new Set();
+  for (let wound = 1; wound <= start; wound += 1) {
+    const box = capacity - wound + 1;
+    if (box < 1) {
+      break;
+    }
+    const categoryId = woundCategoryId(area, box);
+    if (categoryId >= 0) {
+      entered.add(categoryId);
+    }
+  }
   const categories = new Set();
   for (let wound = start + 1; wound <= end; wound += 1) {
     const box = capacity - wound + 1;
@@ -24,8 +35,9 @@ export const cfCategoriesEntered = (area, woundsBefore, woundsAfter, capacity) =
       break;
     }
     const categoryId = woundCategoryId(area, box);
-    if (categoryId >= 0) {
+    if (categoryId >= 0 && !entered.has(categoryId)) {
       categories.add(categoryId);
+      entered.add(categoryId);
     }
   }
   return categories.size;
@@ -117,7 +129,7 @@ const applyConsciousness = (state, gladiator) => {
     return;
   }
   const stun = gladiator.stun ?? 0;
-  if (stun > 0 && availableCf(gladiator) <= 0) {
+  if (stun > 0 && availableCf(gladiator) <= 0 && gladiator.conscious !== false) {
     gladiator.conscious = false;
     gladiator.posture = 'prone';
     pushLog(state, {
@@ -431,7 +443,13 @@ export const resolveWoundCheck = (state, {
   return detail;
 };
 
-const netAttackerAdvantage = (attackCf, defenseCf) => Math.max(0, (attackCf ?? 0) - (defenseCf ?? 0));
+const defenderWeakness = (defender) => {
+  const cf = defender?.cf?.current ?? 0;
+  return cf < 0 ? Math.abs(cf) : 0;
+};
+
+const netAttackerAdvantage = (attackCf, defenseCf, defender) =>
+  ((attackCf ?? 0) + defenderWeakness(defender)) - (defenseCf ?? 0);
 
 export const resolveWeaponDropCheck = (state, {attacker, defender, attackCf, defenseCf, rng}) => {
   if (!defender.weapon?.held) {
@@ -439,7 +457,7 @@ export const resolveWeaponDropCheck = (state, {attacker, defender, attackCf, def
   }
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const naa = netAttackerAdvantage(attackCf, defenseCf);
+  const naa = netAttackerAdvantage(attackCf, defenseCf, defender);
   const arms = armCfLoss(defender);
   const total = dice - (attacker.characteristics?.st ?? 0) - naa - arms;
   const dropped = total <= 0;
@@ -458,7 +476,7 @@ export const resolveShieldDropCheck = (state, {attacker, defender, attackCf, def
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const attackerSt = attacker.characteristics?.st ?? 0;
-  const naa = netAttackerAdvantage(attackCf, defenseCf);
+  const naa = netAttackerAdvantage(attackCf, defenseCf, defender);
   const total = dice - attackerSt - naa;
   const dropped = total <= 0;
   if (dropped) {
@@ -536,8 +554,9 @@ export const resolveShieldDamage = (state, {
 
   if (after >= numberedCount) {
     defender.shield.ruined = true;
-    const statusStart = Math.max(0, numberedCount - before);
-    const statusBoxes = display.statusRightToLeft.slice(statusStart, statusStart + Math.max(0, after - numberedCount));
+    const statusAlready = Math.max(0, before - numberedCount);
+    const statusNow = Math.max(0, after - numberedCount);
+    const statusBoxes = display.statusRightToLeft.slice(statusAlready, statusNow);
     const sawH = statusBoxes.includes('H');
     statusBoxes.forEach((code) => {
       if (sawH && code === 'P') {

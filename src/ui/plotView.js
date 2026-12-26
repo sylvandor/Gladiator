@@ -211,6 +211,11 @@ const logLine = (entry, state) => {
       return `${name ?? 'Gladiator'} stumble check: d${entry.roll} − stun ${entry.stun} = ${entry.total}${entry.stumbled ? ', stumble next phase' : ', holds footing'} (14.1, errata 7.53).`;
     case 'backwardObjectStumbleCheck':
       return `${name ?? 'Gladiator'} backward-object stumble check: ${entry.total}${entry.stumbled ? ', stumble next phase' : ', clear'} (14.2).`;
+    case 'proneSurrender': {
+      const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} is prone, cannot move, and must surrender to ${winner} (15.6).`;
+    }
     case 'proneCollisionSurrender': {
       const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
       const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;

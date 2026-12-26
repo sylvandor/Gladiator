@@ -372,7 +372,7 @@ Each phase, in order:
   - **12.1 Shield Drop (S\*)**: (3 dice − ST) − NAA ≤ 0. NAA = Net Attacker Advantage.
 - 12.2 Weapon Drop: any P or P* result in a non-net CRT attack may cause weapon loss. The defender rolls three dice and subtracts the attacker's current Strength, net attacker advantage, and CFs the defender has lost to arm wounds. If the result is 0 or less, the weapon is dropped.
   - **12.2 Weapon Drop (P or P\*)**: [(3 dice − ST) − NAA] − Arm CF loss ≤ 0.
-- 12.3 Shield and weapon can both drop from the same attack if the result calls for both. Positional advantage can matter.
+- 12.3 In both drop checks, attacking CFs are adjusted by the defending CFs on that body area. The adjustment may include positional-advantage CFs (8.2) and defender weakness (9.34). If the attack uses 2 CF against 3 defense CF, 1 is added to the drop roll instead of 2 being subtracted. Shield and weapon can both drop from the same attack if the result calls for both. Confirmed from printed 12.3.
 - 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
 - 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. Direction as 12.4. Distance: die − N, where N is the number of written actions. This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase.

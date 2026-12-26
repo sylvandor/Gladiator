@@ -7,11 +7,14 @@ import {
 
 const normalizeFacing = (facing) => ((facing % 6) + 6) % 6;
 
-export const isCombatCapable = (gladiator) =>
+export const isLivingCombatant = (gladiator) =>
   Boolean(gladiator)
   && gladiator.alive !== false
-  && gladiator.conscious !== false
   && gladiator.position;
+
+export const isCombatCapable = (gladiator) =>
+  isLivingCombatant(gladiator)
+  && gladiator.conscious !== false;
 
 export const combatFrontHexes = (gladiator, range = 1) => {
   if (!gladiator?.position) {
@@ -46,7 +49,7 @@ export const isInCombatFront = (observer, target, range = 1) => {
 export const attackRangeFor = (gladiator) => (gladiator?.type === 'retiarius' ? 2 : 1);
 
 export const canAttackTarget = (attacker, defender) => {
-  if (!isCombatCapable(attacker) || !defender?.position) {
+  if (!isCombatCapable(attacker) || !isLivingCombatant(defender)) {
     return false;
   }
   if (attacker.posture === 'prone') {
@@ -59,7 +62,10 @@ export const canAttackTarget = (attacker, defender) => {
 };
 
 export const engagementBetween = (left, right) => {
-  if (!isCombatCapable(left) || !isCombatCapable(right)) {
+  if (!isLivingCombatant(left) || !isLivingCombatant(right)) {
+    return null;
+  }
+  if (!isCombatCapable(left) && !isCombatCapable(right)) {
     return null;
   }
   if (!left.position || !right.position || cubeEquals(left.position, right.position)) {
@@ -90,7 +96,7 @@ export const engagementBetween = (left, right) => {
 };
 
 export const detectEngagements = (state) => {
-  const gladiators = (state.gladiators ?? []).filter(isCombatCapable);
+  const gladiators = (state.gladiators ?? []).filter(isLivingCombatant);
   const engagements = [];
 
   for (let i = 0; i < gladiators.length; i += 1) {

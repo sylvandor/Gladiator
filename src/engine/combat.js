@@ -13,9 +13,12 @@ import {
   canAttackTarget,
   detectEngagements,
   isCombatCapable,
+  isInCombatFront,
   swordCombatFront,
 } from './frontage.js';
-import {applyCrtDamage} from './damage.js';
+import {applyCrtDamage, finishMatch} from './damage.js';
+import {cubeDistance} from './hex.js';
+import {remainingAllowance} from './legality.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 
@@ -136,6 +139,49 @@ const beginHotseatCombat = (state) => {
   }
 };
 
+const cannotMoveThisPhase = (gladiator) =>
+  gladiator.conscious === false || remainingAllowance(gladiator) <= 0;
+
+const applyHelplessProneSurrender = (state) => {
+  const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
+  for (const defender of living) {
+    if (defender.posture !== 'prone' || !cannotMoveThisPhase(defender)) {
+      continue;
+    }
+    const opponent = living.find((gladiator) =>
+      gladiator.id !== defender.id
+      && isCombatCapable(gladiator)
+      && gladiator.posture !== 'prone'
+      && gladiator.weapon?.held
+      && gladiator.position
+      && defender.position
+      && cubeDistance(gladiator.position, defender.position) === 1
+      && isInCombatFront(gladiator, defender));
+    if (!opponent) {
+      continue;
+    }
+    const attackCf = availableCombatFactors(state, opponent.id).available;
+    const defenseCf = defender.conscious === false
+      ? 0
+      : Math.floor((availableCombatFactors(state, defender.id).available ?? 0) / 2);
+    if (attackCf > defenseCf) {
+      state.log = [
+        ...(state.log ?? []),
+        {
+          type: 'proneSurrender',
+          loserId: defender.id,
+          winnerId: opponent.id,
+          rule: '15.6',
+        },
+      ];
+      const remaining = living.filter((gladiator) => gladiator.id !== defender.id);
+      finishMatch(state, remaining.length === 1 ? opponent.id : null);
+      return true;
+    }
+  }
+  return false;
+};
+
 export const beginCombatPhase = (state) => {
   const next = clone(state);
   next.phaseStep = 'combat';
@@ -150,6 +196,11 @@ export const beginCombatPhase = (state) => {
   }
 
   const {engagements, rotations} = applyCombatRotations(next);
+  if (applyHelplessProneSurrender(next)) {
+    next.combat = null;
+    next.phaseStep = 'plot';
+    return {state: next, skipped: true};
+  }
   next.combat = {
     stage: 'allocating',
     engagements,
@@ -164,6 +215,15 @@ export const beginCombatPhase = (state) => {
     offBalance: {},
   };
   beginHotseatCombat(next);
+  engagements.forEach((engagement) => {
+    engagement.gladiatorIds.forEach((gladiatorId) => {
+      const gladiator = findGladiator(next, gladiatorId);
+      if (gladiator && !isCombatCapable(gladiator)) {
+        next.combat.allocations[gladiatorId] = emptyAllocation();
+        next.combat.locked[gladiatorId] = true;
+      }
+    });
+  });
   next.log = [
     ...(next.log ?? []),
     {
@@ -418,8 +478,12 @@ export const applyCombatCfLossDuringPhase = (state, gladiatorId, amount, reason 
   return next;
 };
 
-const defenseAgainst = (combatState, defenderId, area) => {
-  const defense = combatState.defense?.[defenderId]?.[area] ?? 0;
+const defenseAgainst = (state, combatState, defenderId, area) => {
+  let defense = combatState.defense?.[defenderId]?.[area] ?? 0;
+  const defender = findGladiator(state, defenderId);
+  if (defender?.posture === 'prone') {
+    defense = Math.floor(defense / 2);
+  }
   const offBalance = combatState.offBalance?.[defenderId];
   if (offBalance && offBalance.area === area) {
     return defense - offBalance.amount;
@@ -432,7 +496,7 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
   const attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
-  const defenseCf = defenseAgainst(combatState, defender.id, attack.area);
+  const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area);
   if (combatState.offBalance?.[defender.id]?.area === attack.area) {
     combatState.offBalance[defender.id] = null;
   }
