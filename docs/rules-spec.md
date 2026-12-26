@@ -354,7 +354,6 @@ Each phase, in order:
 - Display 13, large shield, printed left to right: L, H, P*, P, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 16, 17, 17. Checking runs right to left, so the numbered boxes are 17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, then status boxes P, P*, H.
 - Display 13, small shield, printed left to right: S, H, P*, P, P, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17. Checking runs right to left, so the numbered boxes are 17 down to 1, then status boxes P, P, P*, H.
 - 10.3 When the last numbered shield box is checked, the shield is useless and must be thrown away. If that same hit also checks a P or H status box, resolve that CRT result. An H status result cancels a P status result from the same hit. A checked P* status box is resolved as CRT P*.
-- **Errata 18.3:** while the Retiarius holds the net, only trident attack CF are halved. Combat factors allocated to defense are not halved. This does not cancel 15.4 prone defense halving.
 
 ## 11. Stun
 
@@ -500,7 +499,8 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 
 - 18.1 The trident attacks much like a sword and parries in the absence of a shield. CFs remaining after any net attack may be allocated for attack and defense as in the Basic Game (8.3).
 - 18.2 The trident may attack any target in the combat front within two hexes.
-- 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender. Errata: defense CF are not halved.
+- 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender.
+- **Errata 18.3:** Combat factors are not halved for defensive purposes. This applies only to that trident attack while the Retiarius still holds the net. It does not override Rule 15.4.
 - 18.4 A Retiarius attacking at two-hex range cannot be attacked by that target in the same phase, except by a thrown object or against another Retiarius or other multi-hex weapon.
 - 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
   - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.
@@ -577,7 +577,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 3. **6.4** Add to the QUICK MOVE definition: "or used more than once."
 4. **7.5** Add: If both gladiators moved and end their movement in the same hex, a collision occurs but neither receives positional-advantage modifiers. This does not apply if one gladiator does not leave his hex and does not change facing.
 5. **7.53** Add: This check is made immediately after stun resolution, but stumble results and attacker benefits do not take effect until the next phase.
-6. **18.3** Add: Combat factors are not halved for defensive purposes.
+6. **18.3** Add: Combat factors are not halved for defensive purposes. This note applies only to the Retiarius trident attack while the net is still held. It does not cancel Rule 15.4.
 
 ## Colosseum Edition v5.1 — differences (reference only)
 
