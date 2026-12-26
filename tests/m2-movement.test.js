@@ -135,6 +135,7 @@ describe('Quick Move', () => {
     const result = validateOrder(state, state.gladiators[0], `(Q)${standard}`);
     expect(result.ok).toBe(false);
     expect(result.errors.join(' ')).toMatch(/Quick Move/);
+    expect(result.errors.join(' ')).not.toMatch(/not allowed with standard action/);
   });
 
   it('rejects Quick Move used more than once (errata 6.4)', () => {

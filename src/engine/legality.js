@@ -106,7 +106,12 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
         return;
       }
       if (!specialAllowedWith(order.family, kind)) {
-        errors.push(`${kind} is not allowed with standard action ${order.family}.`);
+        const alreadyExplained = errors.some((message) =>
+          message.includes(kind) || (kind === '(Q)' && message.includes('Quick Move')),
+        );
+        if (!alreadyExplained) {
+          errors.push(`${kind} is not allowed with standard action ${order.family}.`);
+        }
       }
     });
   }
