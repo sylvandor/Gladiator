@@ -103,7 +103,11 @@
         <button type="button" id="clear-order">No Movement</button>
         <button type="button" id="advance-phase" class="primary-btn">Advance Phase</button>
       </div>
-      <p class="inline-helper" id="plot-helper">Tap a standard action, add specials if needed, then assign or plot the order. R recovers a nearby weapon or shield. KN kneels or stands. Prone gladiators must plot KN or RO.</p>
+      <label class="recover-toggle" id="recover-toggle-wrap">
+        <input type="checkbox" id="attempt-recovery" data-testid="attempt-recovery" />
+        Attempt recovery this phase (12.61)
+      </label>
+      <p class="inline-helper" id="plot-helper">Tap a standard action, add specials if needed, then assign or plot the order. Recovery is optional: check Attempt recovery, or plot R. Leave it unchecked to kick or pass a dropped item. KN kneels or stands. Prone gladiators must plot KN or RO.</p>
       <p class="order-preview" id="order-preview">Draft: —</p>
       <p class="order-hint" id="order-hint" hidden></p>
     </section>

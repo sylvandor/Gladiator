@@ -58,6 +58,14 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     if (gladiator.mustStumble) {
       errors.push('A stumbling gladiator must plot S, even if movement allowance is exhausted.');
     }
+    const posture = gladiator.posture ?? 'standing';
+    const used = gladiator.phasesMovedThisTurn ?? 0;
+    const canWriteMove = gladiator.conscious !== false
+      && gladiator.alive !== false
+      && (used < maxPhasesThisTurn(gladiator) || gladiator.mustStumble);
+    if (posture === 'prone' && canWriteMove) {
+      errors.push('A prone gladiator must plot KN or RO (13.1, 15.7).');
+    }
     return {ok: errors.length === 0, errors, order, consumesAllowance: false};
   }
 

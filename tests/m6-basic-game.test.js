@@ -12,11 +12,18 @@ import {
   dropItem,
   executeOrderOnGladiator,
   impactModifiers,
+  acknowledgeCombatHandoff,
+  acknowledgeHandoff,
   lockCombatAllocation,
+  lockGladiatorPlot,
+  logSheetModel,
   neighborInDirection,
   plotPhaseOrder,
+  plotTurnPhaseOrder,
+  resolveNextPhase,
   recoveryModifiers,
   reduce,
+  remainingAllowance,
   resolveCombatPhase,
   resolveKicks,
   resolveShieldDamage,
@@ -62,11 +69,19 @@ const withGladiator = (state, id, patch) => ({
   )),
 });
 
-const inCombat = (state) => ({
+const inCombat = (state, {revealed = true} = {}) => ({
   ...state,
   phaseStep: 'combat',
-  combat: {stage: 'allocating', allocations: {}, engagements: []},
+  combat: {
+    stage: revealed ? 'revealed' : 'allocating',
+    allocations: {},
+    engagements: [],
+    revealed,
+  },
 });
+
+const plotRecover = (state, gladiatorId, notation) =>
+  plotPhaseOrder(state, gladiatorId, {notation, recover: true});
 
 const rngStateForFirstFace = (face) => {
   for (let candidate = 1; candidate < 200000; candidate += 1) {
@@ -120,9 +135,12 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.log.some((entry) => entry.type === 'itemThrown')).toBe(true);
   });
 
-  it('rejects a throw during plotting and a prone throw (12.5 / 15.3)', () => {
+  it('rejects a throw during plotting, allocation, and a prone throw (12.5 / 15.3)', () => {
     const plotting = startedMatch();
     expect(() => throwHeldItem(plotting, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
+      .toThrow(/combat resolution/);
+    const allocating = inCombat(startedMatch(), {revealed: false});
+    expect(() => throwHeldItem(allocating, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
       .toThrow(/combat resolution/);
     const prone = inCombat(withGladiator(startedMatch(), 'g1', {posture: 'prone'}));
     expect(() => throwHeldItem(prone, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
@@ -256,7 +274,7 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(true);
   });
 
-  it('attempts recovery from an adjacent hex without an R move (12.61)', () => {
+  it('does not recover unless the player elects to try (12.61)', () => {
     let state = startedMatch(['light', 'medium']);
     const start = {...state.gladiators[0].position};
     const adjacent = neighborInDirection(start, state.gladiators[0].facing, 1);
@@ -269,6 +287,24 @@ describe('throwing, recovery, and kicking', () => {
     state = plotPhaseOrder(state, 'g1', 'X');
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
+    expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(false);
+    expect(state.gladiators[0].weapon.held).toBe(false);
+    expect(state.droppedItems).toHaveLength(1);
+  });
+
+  it('attempts recovery from an adjacent hex without an R move when elected (12.61)', () => {
+    let state = startedMatch(['light', 'medium']);
+    const start = {...state.gladiators[0].position};
+    const adjacent = neighborInDirection(start, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g1', {
+      type: 'light',
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: adjacent});
+    state = plotRecover(state, 'g1', 'X');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
     const attempt = state.log.find((entry) => entry.type === 'itemRecoveryAttempted');
     expect(attempt).toBeTruthy();
     expect(attempt.recovered).toBe(true);
@@ -276,7 +312,7 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.droppedItems).toHaveLength(0);
   });
 
-  it('resolves recovery before kicking in the same movement step (4.321 / 4.322)', () => {
+  it('lets a plotted kick proceed when recovery is not elected (12.7 / 12.61)', () => {
     let state = startedMatch(['light', 'medium']);
     state = withGladiator(state, 'g1', {
       type: 'light',
@@ -287,14 +323,32 @@ describe('throwing, recovery, and kicking', () => {
     state = plotPhaseOrder(state, 'g1', 'X(K1)');
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
+    expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(false);
+    const kick = state.log.find((entry) => entry.type === 'itemKickResolved');
+    expect(kick).toBeTruthy();
+    expect(kick.reason).not.toBe('no item in kick hex');
+    expect(state.gladiators[0].weapon.held).toBe(false);
+    expect(state.droppedItems).toHaveLength(1);
+  });
+
+  it('resolves an elected recovery before kicking in the same movement step (4.321 / 4.322)', () => {
+    let state = startedMatch(['light', 'medium']);
+    state = withGladiator(state, 'g1', {
+      type: 'light',
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: state.gladiators[0].position});
+    state = plotRecover(state, 'g1', 'X(K1)');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
     const recoveryIndex = state.log.findIndex((entry) => entry.type === 'itemRecoveryAttempted');
     const kickIndex = state.log.findIndex((entry) => entry.type === 'itemKickResolved');
     expect(recoveryIndex).toBeGreaterThanOrEqual(0);
     expect(kickIndex).toBeGreaterThan(recoveryIndex);
-    expect(state.gladiators[0].weapon.held).toBe(true);
   });
 
-  it('attempts recovery when a charge passes a dropped weapon (12.61)', () => {
+  it('attempts recovery when a charge passes a dropped weapon and applies the leaving-hex DRM (12.61)', () => {
     let state = startedMatch(['light', 'medium']);
     const start = {...state.gladiators[0].position};
     const mid = neighborInDirection(start, state.gladiators[0].facing, 2);
@@ -304,10 +358,31 @@ describe('throwing, recovery, and kicking', () => {
       characteristics: {tr: 8, st: 2, ag: 6, con: 4, w: 12},
     });
     state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: mid});
-    state = plotPhaseOrder(state, 'g1', 'C');
+    state = plotRecover(state, 'g1', 'C');
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
-    expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(true);
+    const attempt = state.log.find((entry) => entry.type === 'itemRecoveryAttempted');
+    expect(attempt).toBeTruthy();
+    expect(attempt.modifiers.some((entry) => entry.reason === 'moving out of starting hex' && entry.drm === 1)).toBe(true);
+    expect(attempt.modifiers.some((entry) => entry.reason === 'Charge' && entry.drm === 2)).toBe(true);
+  });
+
+  it('assigns unique dropped-item ids after a recovery and removes only the recovered item', () => {
+    let state = startedMatch();
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: state.gladiators[0].position});
+    state = dropItem(state, {kind: 'shield', ownerId: 'g2', position: state.gladiators[1].position});
+    expect(state.droppedItems.map((item) => item.id)).toEqual(['item-1', 'item-2']);
+    const first = state.droppedItems[0];
+    state.gladiators[0].weapon = {kind: 'sword', held: false, dropped: true};
+    const recovered = attemptRecovery(state, state.gladiators[0], first, sequenceRng([1]), {recoverMove: true});
+    expect(recovered.recovered).toBe(true);
+    expect(state.droppedItems).toHaveLength(1);
+    expect(state.droppedItems[0].id).toBe('item-2');
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g1', position: state.gladiators[0].position});
+    const ids = state.droppedItems.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).toContain('item-2');
+    expect(ids).not.toContain('item-1');
   });
 
   it('keeps a ruined shield ruined after it is dropped and recovered (10.3 / 12.6)', () => {
@@ -458,6 +533,51 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
     expect(turnMoveAllowance(state.gladiators[0])).toBe(4);
     const check = state.log.find((entry) => entry.type === 'enduranceChecked' && entry.gladiatorId === 'g1');
     expect(check.turnNumber).toBe(3);
+    expect(logSheetModel(state.gladiators[0], 0).remainingAllowance).toBe(remainingAllowance(state.gladiators[0]));
+    expect(logSheetModel(state.gladiators[0], 0).remainingAllowance).toBe(4);
+  });
+
+  it('requires a conscious prone gladiator to plot KN or RO instead of a blank order (13.1 / 15.7)', () => {
+    let state = startedMatch();
+    state = withGladiator(state, 'g1', {posture: 'prone'});
+    const blank = validateOrder(state, state.gladiators[0], '');
+    expect(blank.ok).toBe(false);
+    expect(blank.errors.join(' ')).toMatch(/KN or RO/);
+    expect(validateOrder(state, state.gladiators[0], 'KN').ok).toBe(true);
+  });
+
+  it('forces 15.6 surrender only when the prone gladiator cannot write movement orders', () => {
+    let able = startedMatch();
+    able = {
+      ...able,
+      gladiators: able.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
+      })),
+    };
+    const ableCombat = beginCombatPhase(able);
+    expect(ableCombat.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
+
+    let fallen = startedMatch();
+    fallen = {
+      ...fallen,
+      gladiators: fallen.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        startedPhasePosture: index === 1 ? 'standing' : 'standing',
+        cf: index === 0 ? {current: 12, max: gladiator.cf.max} : {current: 6, max: gladiator.cf.max},
+      })),
+    };
+    const fallenCombat = beginCombatPhase(fallen);
+    expect(fallenCombat.state.status).toBe('ended');
+    expect(fallenCombat.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
   });
 
   it('ends the match on voluntary surrender and keeps forced 15.6 surrender', () => {
@@ -485,48 +605,75 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
   });
 });
 
+const plotHotseatTurn = (state) => {
+  let next = state;
+  next.gladiators.forEach(() => {
+    if (next.plotting.stage === 'handoff') {
+      next = acknowledgeHandoff(next);
+    }
+    const gladiatorId = next.plotting.currentGladiatorId;
+    const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
+    for (let phase = 1; phase <= 6; phase += 1) {
+      const order = gladiator?.posture === 'prone' ? 'KN' : 'X';
+      next = plotTurnPhaseOrder(next, gladiatorId, phase, order);
+    }
+    next = lockGladiatorPlot(next, gladiatorId);
+  });
+  return next;
+};
+
+const allocateHotseatCombat = (state) => {
+  let next = state;
+  while (next.combat && !next.combat.revealed && next.status !== 'ended') {
+    if (next.plotting?.stage === 'combatHandoff' || next.combat.stage === 'handoff') {
+      next = acknowledgeCombatHandoff(next);
+    }
+    const gladiatorId = next.combat.currentGladiatorId;
+    const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
+    if (!gladiator || next.combat.locked?.[gladiatorId]) {
+      break;
+    }
+    next = lockCombatAllocation(next, gladiatorId, {
+      attacks: gladiator.weapon?.held && gladiator.posture !== 'prone' ? [{area: 2, cf: 2, order: 1}] : [],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+  }
+  return next;
+};
+
 describe('full Basic Game hotseat simulation', () => {
-  it('plays setup through a surrender decision and round-trips JSON', () => {
+  it('plays hotseat setup through turns and a surrender decision, then round-trips JSON', () => {
     let state = createMatch({
       seed: 42,
-      playMode: 'sandbox',
+      playMode: 'hotseat',
       gladiators: [
         {type: 'light', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 6, st: 3, ag: 2, con: 3, w: 10}}},
         {type: 'light', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 6, st: 2, ag: 2, con: 3, w: 10}}},
       ],
     });
     expect(state.turn).toBe(1);
+    expect(state.playMode).toBe('hotseat');
     expect(state.gladiators).toHaveLength(2);
+    expect(state.plotting.stage).toBe('handoff');
 
     let guard = 0;
-    while (state.status !== 'ended' && guard < 12) {
-      const g1Order = (state.gladiators[0].phasesMovedThisTurn ?? 0) < 6 ? 'X' : '';
-      const g2Order = (state.gladiators[1].phasesMovedThisTurn ?? 0) < 6 ? 'X' : '';
-      state = plotPhaseOrder(state, 'g1', g1Order);
-      state = plotPhaseOrder(state, 'g2', g2Order);
-      state = advancePhase(state);
+    while (state.status !== 'ended' && guard < 24) {
+      if (state.plotting?.stage === 'handoff' || state.plotting?.stage === 'plotting') {
+        state = plotHotseatTurn(state);
+      }
       if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
-        state.gladiators.forEach((gladiator) => {
-          if (gladiator.alive === false || gladiator.conscious === false) {
-            return;
-          }
-          if (state.combat.locked?.[gladiator.id]) {
-            return;
-          }
-          state = lockCombatAllocation(state, gladiator.id, {
-            attacks: gladiator.weapon?.held ? [{area: 2, cf: 2, order: 1}] : [],
-            defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
-          });
-        });
+        state = allocateHotseatCombat(state);
       }
       if (state.combat?.revealed && state.combat.stage !== 'resolved') {
-        state = advancePhase(state);
-      } else if (state.combat?.stage === 'resolved') {
-        state = advancePhase(state);
+        state = resolveCombatPhase(state);
+      }
+      if (state.status !== 'ended' && state.plotting?.stage === 'resolution') {
+        state = resolveNextPhase(state);
       }
       guard += 1;
     }
 
+    expect(state.log.some((entry) => entry.type === 'turnPlotsRevealed' || entry.type === 'phaseOrdersRevealed')).toBe(true);
     if (state.status !== 'ended') {
       state = reduce(state, {type: 'SURRENDER', payload: {gladiatorId: 'g2'}});
     }

@@ -4,6 +4,7 @@ import {positionalAdvantageForAttack} from './positional.js';
 import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt, lookupWoundStun} from './tables.js';
 import {applyCrtDamage, availableCf, evaluateMatchEnd, finishMatch} from './damage.js';
+import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -39,7 +40,7 @@ export const holdsWeapon = (gladiator) =>
 export const holdsShield = (gladiator) =>
   Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
 
-const nextItemId = (state) => `item-${(state.droppedItems ?? []).length + 1}-${state.turn ?? 0}-${state.phase ?? 0}`;
+const nextItemId = (state) => allocateDroppedItemId(state);
 
 export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
   if (kind === 'weapon' && !holdsWeapon(gladiator)) {
@@ -201,7 +202,7 @@ export const attemptRecovery = (state, gladiator, item, rng, context = {}) => {
   const recovered = total <= 0;
   gladiator.attemptedRecoveryThisPhase = true;
   if (recovered) {
-    state.droppedItems = (state.droppedItems ?? []).filter((entry) => entry.id !== item.id);
+    removeDroppedItem(state, item);
     grantRecoveredItem(gladiator, item);
   }
   const entry = {
@@ -292,7 +293,7 @@ const opponentStatusForRecovery = (state, recoverer, item, traces, fromLastHex) 
     if (fromLastHex || !trace) {
       return [opponent.position].filter(Boolean);
     }
-    return [trace.start, trace.end, opponent.position].filter(Boolean);
+    return [...(trace.path ?? []), trace.start, trace.end, opponent.position].filter(Boolean);
   };
   const inHex = opponents.some((opponent) =>
     positionsFor(opponent).some((hex) => cubeEquals(hex, item.position)),
@@ -301,6 +302,37 @@ const opponentStatusForRecovery = (state, recoverer, item, traces, fromLastHex) 
     positionsFor(opponent).some((hex) => cubeDistance(hex, item.position) === 1),
   );
   return {inHex, adjacent};
+};
+
+const wantsRecovery = (state, gladiator, executed, order) => {
+  if (order.family === 'R') {
+    return true;
+  }
+  if (executed?.recover) {
+    return true;
+  }
+  const plotted = state.plots?.[gladiator.id]?.[state.phase]
+    ?? state.plots?.[gladiator.id]?.[String(state.phase)];
+  return Boolean(plotted?.recover);
+};
+
+const chooseRecoveryOnPath = (state, path) => {
+  let chosen = null;
+  path.forEach((hex) => {
+    const item = itemNearHex(state, hex);
+    if (!item) {
+      return;
+    }
+    const distance = cubeDistance(hex, item.position);
+    if (
+      !chosen
+      || distance < chosen.distance
+      || (distance === chosen.distance)
+    ) {
+      chosen = {item, recoverHex: hex, distance};
+    }
+  });
+  return chosen;
 };
 
 export const resolveRecoveries = (state, rng, traces = []) => {
@@ -318,24 +350,21 @@ export const resolveRecoveries = (state, rng, traces = []) => {
     const executed = state.executed?.[gladiator.id]?.[state.phase]
       ?? state.executed?.[gladiator.id]?.[String(state.phase)];
     const order = parseOrder(executed?.notation ?? '');
-    const trace = traces.find((entry) => entry.gladiatorId === gladiator.id);
-    const path = (trace?.path?.length ? trace.path : [gladiator.position]).filter(Boolean);
-    let item = null;
-    let recoverHex = null;
-    for (const hex of path) {
-      item = itemNearHex(state, hex);
-      if (item) {
-        recoverHex = hex;
-        break;
-      }
-    }
-    if (!item || !recoverHex) {
+    if (!wantsRecovery(state, gladiator, executed, order)) {
       return;
     }
+    const trace = traces.find((entry) => entry.gladiatorId === gladiator.id);
+    const path = (trace?.path?.length ? trace.path : [gladiator.position]).filter(Boolean);
+    const chosen = chooseRecoveryOnPath(state, path);
+    if (!chosen) {
+      return;
+    }
+    const {item, recoverHex} = chosen;
     const recoverMove = order.family === 'R';
     const fromLastHex = cubeEquals(recoverHex, path[path.length - 1]);
+    const startHex = trace?.start ?? path[0];
     const result = attemptRecovery(state, gladiator, item, rng, {
-      leftHex: Boolean(trace?.leftHex) && fromLastHex,
+      leftHex: Boolean(startHex && recoverHex && !cubeEquals(recoverHex, startHex)),
       quick: Boolean(order.quick),
       charge: order.family === 'C',
       stumble: order.family === 'S' || Boolean(gladiator.mustStumble),
@@ -457,7 +486,7 @@ export const throwHeldItem = (state, payload = {}) => {
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');
   }
-  if (next.phaseStep !== 'combat' && !next.combat) {
+  if (!next.combat || next.combat.revealed !== true) {
     throw new Error('A weapon or shield may be thrown only during combat resolution (12.5).');
   }
   const kind = payload.kind;

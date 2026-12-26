@@ -10,7 +10,7 @@ import {
 } from './hex.js';
 import {validateOrder, remainingAllowance} from './legality.js';
 import {resolveKicks, resolveRecoveries, clearRecoveredWeaponFlags} from './equipment.js';
-import {applyEnduranceAtTurnStart, markAllowanceExceeded} from './endurance.js';
+import {applyEnduranceAtTurnStart, markAllowanceExceeded, maxPhasesThisTurn} from './endurance.js';
 import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {createSeededRng, rollDice} from './rng.js';
@@ -29,6 +29,7 @@ import {
   stumbleCriticalForcesStumble,
 } from './damage.js';
 import {cubeEquals} from './hex.js';
+import {allocateDroppedItemId} from './droppedItems.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
 export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
@@ -60,6 +61,7 @@ export const initializeMatchProgress = (state) => {
   next.phase = next.phase || 1;
   next.phaseStep = next.phaseStep ?? 'plot';
   next.droppedItems = next.droppedItems ?? [];
+  next.nextDroppedItemSeq = next.nextDroppedItemSeq ?? 0;
   next.plots = next.plots ?? {};
   next.executed = next.executed ?? {};
   next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
@@ -91,6 +93,25 @@ const plottedOrder = (state, gladiatorId) => {
   return phasePlots[state.phase] ?? phasePlots[String(state.phase)] ?? null;
 };
 
+const normalizePlotInput = (orderInput) => {
+  if (orderInput == null || orderInput === '') {
+    return {notation: '', recover: false};
+  }
+  if (typeof orderInput === 'string') {
+    const order = parseOrder(orderInput);
+    return {notation: order.notation, recover: order.family === 'R'};
+  }
+  const raw = orderInput.notation ?? orderInput.order;
+  const notation = raw == null || raw === ''
+    ? (orderInput.family || orderInput.standard ? parseOrder(orderInput).notation : '')
+    : (typeof raw === 'string' ? raw : parseOrder(raw).notation);
+  const order = parseOrder(notation);
+  return {
+    notation: order.notation,
+    recover: Boolean(orderInput.recover) || order.family === 'R',
+  };
+};
+
 export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   const next = initializeMatchProgress(clone(state));
   if ((next.playMode === 'hotseat' || next.playMode === 'solo') && !next.plotting?.revealed) {
@@ -101,9 +122,8 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   }
 
   const gladiator = findGladiator(next, gladiatorId);
-  const notation = typeof orderInput === 'string'
-    ? orderInput
-    : parseOrder(orderInput).notation;
+  const input = normalizePlotInput(orderInput);
+  const notation = input.notation;
   const validation = validateOrder(next, gladiator, notation);
   if (!validation.ok) {
     const error = new Error(validation.errors.join(' '));
@@ -113,6 +133,7 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
 
   next.plots[gladiatorId][next.phase] = {
     notation: validation.order.notation,
+    recover: input.recover || validation.order.family === 'R',
     plottedAt: {turn: next.turn, phase: next.phase},
   };
   next.log = [
@@ -288,6 +309,13 @@ export const executeMovementStep = (state, options = {}) => {
       posture: gladiator.posture,
       mustStumble: Boolean(gladiator.mustStumble),
     };
+    gladiator.startedPhasePosture = gladiator.posture ?? 'standing';
+    gladiator.allowedToWriteOrdersThisPhase = gladiator.alive !== false
+      && gladiator.conscious !== false
+      && (
+        Boolean(gladiator.mustStumble)
+        || (gladiator.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
+      );
   });
 
   const planned = next.gladiators.map((gladiator) => {
@@ -350,8 +378,10 @@ export const executeMovementStep = (state, options = {}) => {
       gladiator.mustStumble = false;
     }
 
+    const plotted = plottedOrder(next, gladiator.id);
     next.executed[gladiator.id][next.phase] = {
       notation: skipped ? '' : notation,
+      recover: Boolean(!skipped && (plotted?.recover || validation.order?.family === 'R')),
       illegal,
       fellProne: Boolean(gladiator.fellDuringStumble),
       position: gladiator.position,
@@ -542,7 +572,7 @@ export const dropItem = (state, item) => {
   const owner = item.ownerId ? findGladiator(next, item.ownerId) : null;
   const position = item.position ?? owner?.position;
   next.droppedItems.push({
-    id: item.id ?? `item-${next.droppedItems.length + 1}`,
+    id: item.id ?? allocateDroppedItemId(next),
     kind: item.kind,
     position,
     ownerId: item.ownerId ?? null,

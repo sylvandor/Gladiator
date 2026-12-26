@@ -170,11 +170,17 @@ select {
   height: 40px;
 }
 
-.throw-head {
+.throw-head,
+.recover-toggle {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   min-height: 40px;
+}
+
+.recover-toggle input {
+  width: 40px;
+  height: 40px;
 }
 
 .primary-btn,

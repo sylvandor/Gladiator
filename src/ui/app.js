@@ -41,6 +41,8 @@ import {
 import {renderSetupView} from './setupView.js';
 import {renderGuidedStepBanner} from './guideView.js';
 
+let recoverDraft = false;
+
 const emptyDraftOrder = () => ({
   standard: null,
   rollDirection: null,
@@ -258,7 +260,11 @@ export const startApp = () => {
 
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
-    renderPlotStrip(plotStripRoot, game, selectedPhase);
+    renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft);
+    const recoverToggle = document.getElementById('attempt-recovery');
+    if (recoverToggle) {
+      recoverToggle.checked = recoverDraft;
+    }
     renderResolutionBar(resolutionRoot, game);
     renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
@@ -301,7 +307,7 @@ export const startApp = () => {
 
     arenaControls.hidden = handoff || resolving || combatAllocating;
     const extraActions = document.getElementById('match-extra-actions');
-    const inCombatResolution = game.phaseStep === 'combat' || Boolean(game.combat);
+    const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {
       extraActions.hidden = handoff || game.status === 'ended';
     }
@@ -365,6 +371,7 @@ export const startApp = () => {
     game = next;
     applyAiProgress();
     orderDraft = emptyDraftOrder();
+    recoverDraft = false;
     showHint('');
     renderMatch();
   };
@@ -381,7 +388,12 @@ export const startApp = () => {
     try {
       applyGame(reduce(game, {
         type: 'PLOT_TURN_PHASE_ORDER',
-        payload: {gladiatorId: gladiator.id, phase: selectedPhase, notation},
+        payload: {
+          gladiatorId: gladiator.id,
+          phase: selectedPhase,
+          notation,
+          recover: recoverDraft || notation === 'R' || notation.startsWith('R'),
+        },
       }));
     } catch (error) {
       plotHistory.pop();
@@ -692,6 +704,28 @@ export const startApp = () => {
     renderMatch();
   });
 
+  const syncRecoverDraft = (checked) => {
+    recoverDraft = Boolean(checked);
+    const sandboxToggle = document.getElementById('attempt-recovery');
+    const plotToggle = document.getElementById('attempt-recovery-plot');
+    if (sandboxToggle) {
+      sandboxToggle.checked = recoverDraft;
+    }
+    if (plotToggle) {
+      plotToggle.checked = recoverDraft;
+    }
+  };
+
+  document.getElementById('attempt-recovery')?.addEventListener('change', (event) => {
+    syncRecoverDraft(event.target.checked);
+  });
+
+  plotStripRoot.addEventListener('change', (event) => {
+    if (event.target?.id === 'attempt-recovery-plot') {
+      syncRecoverDraft(event.target.checked);
+    }
+  });
+
   plotStripRoot.addEventListener('click', (event) => {
     const phaseButton = event.target.closest('[data-plot-phase]');
     if (phaseButton) {
@@ -882,7 +916,11 @@ export const startApp = () => {
     try {
       game = reduce(game, {
         type: 'PLOT_PHASE_ORDER',
-        payload: {gladiatorId: gladiator.id, notation},
+        payload: {
+          gladiatorId: gladiator.id,
+          notation,
+          recover: recoverDraft || notation === 'R' || notation.startsWith('R'),
+        },
       });
       showHint('');
       renderMatch();

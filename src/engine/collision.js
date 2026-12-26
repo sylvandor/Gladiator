@@ -13,6 +13,7 @@ import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
 import {finishMatch} from './damage.js';
 import {lookupWoundStun} from './tables.js';
+import {allocateDroppedItemId} from './droppedItems.js';
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
@@ -373,7 +374,7 @@ const dropCollisionItem = (state, gladiator, kind, rng) => {
     : neighborInDirection(gladiator.position, facing, distance);
 
   state.droppedItems.push({
-    id: `item-${state.droppedItems.length + 1}`,
+    id: allocateDroppedItemId(state),
     kind,
     position,
     ownerId: gladiator.id,

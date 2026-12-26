@@ -70,7 +70,7 @@ export const guidedStepModel = (state, view = 'match') => {
     if (state.combat.revealed) {
       return {
         step: `Resolve Phase ${state.phase}/8`,
-        prompt: 'Allocations are revealed. Tap Resolve attacks to run the Attack Sequence Chart.',
+        prompt: 'Allocations are revealed. You may throw a held weapon or shield, then tap Resolve attacks to run the Attack Sequence Chart.',
         primary: '#combat-resolve',
       };
     }

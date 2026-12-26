@@ -2,6 +2,7 @@ import {shieldDamage, woundsAndStun} from '../data/index.js';
 import {neighborInDirection} from './hex.js';
 import {rollDice, rolld6} from './rng.js';
 import {lookupCriticalHit, lookupWoundStun, netFactor, parseArmorCode} from './tables.js';
+import {allocateDroppedItemId} from './droppedItems.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
@@ -114,7 +115,7 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     : neighborInDirection(gladiator.position, facing, distance);
   state.droppedItems = state.droppedItems ?? [];
   state.droppedItems.push({
-    id: `item-${state.droppedItems.length + 1}`,
+    id: allocateDroppedItemId(state),
     kind,
     position,
     ownerId: gladiator.id,

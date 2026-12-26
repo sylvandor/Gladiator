@@ -39,7 +39,14 @@ export const reduce = (state, action) => {
     case 'REPLACE_STATE':
       return clone(action.payload);
     case 'PLOT_PHASE_ORDER':
-      return plotPhaseOrder(state, action.payload?.gladiatorId, action.payload?.order ?? action.payload?.notation);
+      return plotPhaseOrder(
+        state,
+        action.payload?.gladiatorId,
+        {
+          notation: action.payload?.order ?? action.payload?.notation ?? '',
+          recover: Boolean(action.payload?.recover),
+        },
+      );
     case 'CLEAR_PHASE_ORDER':
       return clearPhaseOrder(state, action.payload?.gladiatorId);
     case 'ADVANCE_PHASE':
@@ -57,7 +64,10 @@ export const reduce = (state, action) => {
         state,
         action.payload?.gladiatorId,
         action.payload?.phase,
-        action.payload?.order ?? action.payload?.notation ?? '',
+        {
+          notation: action.payload?.order ?? action.payload?.notation ?? '',
+          recover: Boolean(action.payload?.recover),
+        },
       );
     case 'CLEAR_TURN_PHASE_ORDER':
       return clearTurnPhaseOrder(state, action.payload?.gladiatorId, action.payload?.phase);
@@ -131,6 +141,7 @@ export const createEmptyState = () => ({
   players: [],
   gladiators: [],
   droppedItems: [],
+  nextDroppedItemSeq: 0,
   plots: {},
   executed: {},
   pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
