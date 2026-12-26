@@ -85,6 +85,7 @@ export const startApp = () => {
   const resolutionRoot = document.getElementById('resolution-root');
   const combatRoot = document.getElementById('combat-root');
   const actionLogRoot = document.getElementById('action-log-root');
+  const victoryRoot = document.getElementById('victory-root');
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
   const arenaControls = matchRoot.querySelector('.arena-controls');
@@ -251,13 +252,14 @@ export const startApp = () => {
     renderResolutionBar(resolutionRoot, game);
     renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
+    renderVictory(victoryRoot, game);
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
     renderLogSheets(logRoot, visible, selectedIndex);
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
-      ? `Match ended · ${game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'Surrender'}`
+      ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
       : combatAllocating
         ? `Turn ${game.turn} · Phase ${game.phase} / 8 · combat`
         : hotseat && !resolving
@@ -831,5 +833,34 @@ export const startApp = () => {
 
   bindArenaSelection(canvas, () => game, selectGladiator);
   bindDiceUi();
+  victoryRoot?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-action="play-again"]')) {
+      newMatchButton.click();
+    }
+  });
   render();
+};
+
+const renderVictory = (root, state) => {
+  if (!root) {
+    return;
+  }
+  if (state.status !== 'ended' || !state.victory) {
+    root.hidden = true;
+    root.innerHTML = '';
+    return;
+  }
+  const winner = state.victory.winnerName ?? 'No winner';
+  const rows = (state.victory.summary ?? []).map((entry) =>
+    `<li>${entry.name}: ${entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead'} · CF ${entry.cf} · stun ${entry.stun}</li>`,
+  ).join('');
+  root.hidden = false;
+  root.innerHTML = `
+    <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
+      <h2>Match Over</h2>
+      <p>${state.victory.draw ? 'No conscious gladiator remains.' : `${winner} wins the match.`}</p>
+      <ul>${rows}</ul>
+      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
+    </section>
+  `;
 };

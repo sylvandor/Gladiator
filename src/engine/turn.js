@@ -18,6 +18,15 @@ import {
   resolveCollisions,
 } from './collision.js';
 import {beginCombatPhase, finishCombatAndAdvance} from './combat.js';
+import {
+  applyLimpAtTurnStart,
+  applySeveredArteries,
+  evaluateMatchEnd,
+  markStunAtMovementStart,
+  recoverStun,
+  stumbleCriticalForcesStumble,
+} from './damage.js';
+import {cubeEquals} from './hex.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
 export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
@@ -235,6 +244,7 @@ export const executeMovementStep = (state, options = {}) => {
   const rng = rngFromState(next);
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
+  markStunAtMovementStart(next);
 
   const starts = {};
   next.gladiators.forEach((gladiator) => {
@@ -251,6 +261,21 @@ export const executeMovementStep = (state, options = {}) => {
     let notation = plotted?.notation ?? '';
     if (gladiator.mustStumble && !notation) {
       notation = 'S';
+    }
+    if (notation && (gladiator.stumbleCriticals ?? 0) > 0) {
+      const preview = previewOrderGeometry(gladiator, notation);
+      const leavesHex = preview?.position && !cubeEquals(preview.position, gladiator.position);
+      const stumble = stumbleCriticalForcesStumble(gladiator, leavesHex, rng);
+      if (stumble.forced) {
+        notation = 'S';
+        gladiator.mustStumble = true;
+        next.log.push({
+          type: 'stumbleCritical',
+          gladiatorId: gladiator.id,
+          rolls: stumble.rolls,
+          rule: '9.5 STU',
+        });
+      }
     }
     const validation = validateOrder(next, gladiator, notation, {allowIllegal: true});
     return {gladiator, notation, validation};
@@ -345,16 +370,21 @@ export const executeMovementStep = (state, options = {}) => {
   }
 
   next.rngState = rng.getState();
+  evaluateMatchEnd(next);
   next.phaseStep = next.status === 'ended' ? 'plot' : 'stunRecovery';
   return next;
 };
 
 export const resolveStunRecoveryHook = (state) => {
   const next = clone(state);
+  const rng = rngFromState(next);
+  recoverStun(next, rng);
+  next.rngState = rng.getState();
+  evaluateMatchEnd(next);
   next.phaseStep = 'netAttacks';
   next.log = [
     ...(next.log ?? []),
-    {type: 'stunRecoveryHook', hook: 'M5', rule: '4.34'},
+    {type: 'stunRecoveryHook', hook: 'M5', rule: '4.34 / 11.5'},
   ];
   return next;
 };
@@ -379,6 +409,11 @@ export const resolveCombatHook = (state) => {
 
 const advanceAfterCombat = (state) => {
   const next = state;
+  applySeveredArteries(next);
+  if (next.status === 'ended') {
+    next.combat = null;
+    return next;
+  }
   if (next.phase >= PHASES_PER_TURN) {
     next.turn += 1;
     next.phase = 1;
@@ -388,6 +423,7 @@ const advanceAfterCombat = (state) => {
       next.executed[gladiator.id] = emptyTurnPlots();
     });
     next.log.push({type: 'turnAdvanced', turn: next.turn});
+    applyLimpAtTurnStart(next);
   } else {
     next.phase += 1;
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});

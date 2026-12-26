@@ -1,5 +1,5 @@
 {
-  "source": "Avalon Hill Gladiator (1981) Wound & Stun Severity Table, rulebook 9.1",
+  "source": "Avalon Hill Gladiator (1981) Wound & Stun Severity Table, rulebook 9.1, and log sheet Display 8",
   "note": "wounds column uses three dice; stun factors column uses two dice",
   "rows": [
     { "key": "8 or less", "min": null, "max": 8, "wounds": 0, "stun": 1, "extra": null },
@@ -13,5 +13,46 @@
     { "key": "19 or more", "min": 19, "max": null, "wounds": "kill", "stun": 9, "extra": "prone" }
   ],
   "armorDrms": { "A": -8, "B": -6, "C": -3 },
-  "recoveryFromStun": "CON - (die - 1) = Amount"
+  "recoveryFromStun": "CON - (die - 1) = Amount",
+  "woundTracks": {
+    "source": "1981 log sheet Display 8. Wound boxes are checked from the gladiator's W factor downward. Box 1 of every area is marked K. Each CF category applies -1 CF when its first box is checked (9.31).",
+    "verified": true,
+    "areas": {
+      "1": {
+        "name": "Head",
+        "categorySize": 1,
+        "cfModifier": -1,
+        "killBox": 1,
+        "note": "Every head wound box is its own CF category. Two head wounds therefore cost 2 CF."
+      },
+      "2": {
+        "name": "Chest",
+        "categorySize": 2,
+        "cfModifier": -1,
+        "killBox": 1,
+        "note": "Chest categories pair boxes (1-2), (3-4), ... (17-18). With W 12, boxes 11 and 12 are one category and cost 1 CF."
+      },
+      "3": {
+        "name": "Groin",
+        "categorySize": 3,
+        "cfModifier": -1,
+        "killBox": 1,
+        "note": "Groin categories group boxes (1-3), (4-6), ... (16-18)."
+      },
+      "4": {
+        "name": "Arms",
+        "categorySize": 3,
+        "cfModifier": -1,
+        "killBox": 1,
+        "note": "Arm categories group boxes (1-3), (4-6), ... (16-18). Arm CF loss is the weapon-drop modifier in 12.2."
+      },
+      "5": {
+        "name": "Legs",
+        "categorySize": 3,
+        "cfModifier": -1,
+        "killBox": 1,
+        "note": "Leg categories group boxes (1-3), (4-6), ... (16-18)."
+      }
+    }
+  }
 }

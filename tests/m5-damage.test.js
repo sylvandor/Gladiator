@@ -1,0 +1,427 @@
+import {describe, expect, it} from 'vitest';
+import {
+  applyWounds,
+  availableCombatFactors,
+  beginCombatPhase,
+  cfCategoriesEntered,
+  createMatch,
+  currentShieldThreshold,
+  deserializeGameState,
+  evaluateMatchEnd,
+  lockCombatAllocation,
+  lookupCriticalHit,
+  recoverStun,
+  resolveArmorProtection,
+  resolveCombatPhase,
+  resolveCriticalHit,
+  resolveShieldDamage,
+  resolveWoundCheck,
+  serializeGameState,
+} from '../src/engine/index.js';
+import {createSeededRng} from '../src/engine/rng.js';
+
+const sequenceRng = (faces) => {
+  let index = 0;
+  const rng = () => {
+    const face = faces[index] ?? 1;
+    index += 1;
+    return (face - 0.5) / 6;
+  };
+  rng.getState = () => index;
+  rng.setState = (next) => {
+    index = next;
+  };
+  return rng;
+};
+
+const fighter = (overrides = {}) => ({
+  id: 'g2',
+  name: 'Crixus',
+  facing: 0,
+  position: {q: 0, r: -1, s: 1},
+  helmet: true,
+  helmetLost: false,
+  armor: {
+    1: {code: 'A', class: 'A', complete: true, penetration: null, drm: -8},
+    2: {code: 'B6', class: 'B', complete: false, penetration: 6, drm: -6},
+    3: null,
+    4: null,
+    5: null,
+  },
+  characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12},
+  cf: {current: 11, max: 11},
+  nf: 9,
+  wounds: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+  woundCapacity: 12,
+  stun: 0,
+  posture: 'standing',
+  conscious: true,
+  alive: true,
+  weapon: {kind: 'sword', held: true, dropped: false},
+  shield: {size: 'large', present: true, dropped: false, checked: 0, ruined: false, integrity: 17},
+  injuries: [],
+  severedArteries: [],
+  stumbleCriticals: 0,
+  limp: 0,
+  ...overrides,
+});
+
+const arena = (defender = fighter()) => ({
+  seed: 1981,
+  turn: 1,
+  phase: 1,
+  status: 'ready',
+  gladiators: [
+    {
+      id: 'g1',
+      name: 'Spartacus',
+      characteristics: {tr: 8, st: 3, ag: 1, con: 4, w: 12},
+      cf: {current: 12, max: 12},
+      stun: 0,
+      alive: true,
+      conscious: true,
+      wounds: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      woundCapacity: 12,
+      weapon: {kind: 'sword', held: true, dropped: false},
+      shield: {size: 'small', present: true, dropped: false, checked: 0, ruined: false},
+      position: {q: 0, r: 0, s: 0},
+      facing: 0,
+    },
+    defender,
+  ],
+  droppedItems: [],
+  log: [],
+});
+
+describe('Display 8 wound tracks and armor', () => {
+  it('charges head wounds one CF each and chest boxes 11 and 12 as one CF', () => {
+    expect(cfCategoriesEntered(1, 0, 2, 12)).toBe(2);
+    expect(cfCategoriesEntered(2, 0, 2, 12)).toBe(1);
+    expect(cfCategoriesEntered(3, 0, 3, 12)).toBe(1);
+    expect(cfCategoriesEntered(5, 0, 4, 12)).toBe(2);
+  });
+
+  it('reduces CF from the wound track and keeps a 0 CF gladiator conscious', () => {
+    const state = arena(fighter({cf: {current: 2, max: 11}}));
+    const defender = state.gladiators[1];
+    applyWounds(state, defender, 1, 2);
+    expect(defender.wounds[1]).toBe(2);
+    expect(defender.cf.current).toBe(0);
+    expect(defender.conscious).toBe(true);
+    expect(defender.alive).toBe(true);
+  });
+
+  it('kills when every wound box in one area is checked', () => {
+    const state = arena();
+    const defender = state.gladiators[1];
+    applyWounds(state, defender, 2, 12);
+    expect(defender.alive).toBe(false);
+  });
+
+  it('applies complete armor automatically and partial armor only on a penetration success', () => {
+    const defender = fighter();
+    const complete = resolveArmorProtection(defender, 1, sequenceRng([6, 6]));
+    expect(complete).toMatchObject({protected: true, drm: -8, rule: '9.21'});
+
+    const held = resolveArmorProtection(defender, 2, sequenceRng([2, 3]));
+    expect(held).toMatchObject({protected: true, drm: -6, penetrationRoll: 5, rule: '9.22'});
+
+    const pierced = resolveArmorProtection(defender, 2, sequenceRng([4, 4]));
+    expect(pierced).toMatchObject({protected: false, drm: 0, penetrationRoll: 8});
+  });
+
+  it('ignores head armor after the helmet is lost', () => {
+    const defender = fighter({helmet: false, helmetLost: true});
+    const armor = resolveArmorProtection(defender, 1, sequenceRng([1, 1]));
+    expect(armor.protected).toBe(false);
+    expect(armor.drm).toBe(0);
+  });
+
+  it('rolls three dice plus the H bonus and records wounds from the severity table', () => {
+    const state = arena(fighter({
+      armor: {1: null, 2: null, 3: null, 4: null, 5: null},
+      helmet: false,
+    }));
+    const detail = resolveWoundCheck(state, {
+      attacker: state.gladiators[0],
+      defender: state.gladiators[1],
+      area: 3,
+      hitBonus: 1,
+      rng: sequenceRng([2, 2, 2, 1, 1]),
+    });
+    expect(detail.total).toBe(7);
+    expect(detail.wounds).toBe(0);
+    expect(state.gladiators[1].wounds[3]).toBe(0);
+  });
+});
+
+describe('critical hits', () => {
+  it('looks up 2d6 plus wounds minus one on the verified table', () => {
+    expect(lookupCriticalHit(1, 8)).toBe('V');
+    expect(lookupCriticalHit(2, 8)).toBe('1');
+    expect(lookupCriticalHit(4, 13)).toBe('SAM');
+    expect(lookupCriticalHit(5, 14)).toBe('2xM');
+  });
+
+  it('treats a helmet hit with no helmet as 3xM and never restores the helmet', () => {
+    const state = arena(fighter({helmet: false, helmetLost: true, armor: {1: null, 2: null, 3: null, 4: null, 5: null}}));
+    const result = resolveCriticalHit(state, {
+      attacker: state.gladiators[0],
+      defender: state.gladiators[1],
+      area: 1,
+      wounds: 1,
+      rng: sequenceRng([5, 5]),
+    });
+    expect(result.total).toBe(10);
+    expect(result.code).toBe('H');
+    expect(result.effect.treatedAs).toBe('3xM');
+    expect(state.gladiators[1].mortal).toBe(true);
+    expect(result.effect.mortal).toBe(true);
+  });
+
+  it('removes the helmet and blocks later head armor', () => {
+    const state = arena();
+    const result = resolveCriticalHit(state, {
+      attacker: state.gladiators[0],
+      defender: state.gladiators[1],
+      area: 1,
+      wounds: 1,
+      rng: sequenceRng([5, 5]),
+    });
+    expect(result.code).toBe('H');
+    expect(state.gladiators[1].helmetLost).toBe(true);
+    expect(resolveArmorProtection(state.gladiators[1], 1, sequenceRng([1])).drm).toBe(0);
+  });
+
+  it('applies V, S, ST, AG, WD, SD, LMP, STU, SAM, K, 2x, and 3xM', () => {
+    const cases = [
+      {area: 1, faces: [4, 4], code: 'V'},
+      {area: 1, faces: [4, 5], code: 'S'},
+      {area: 2, faces: [5, 5], code: 'ST'},
+      {area: 3, faces: [5, 5], code: 'AG'},
+      {area: 4, faces: [5, 6], code: 'WD'},
+      {area: 4, faces: [6, 6], code: 'SD'},
+      {area: 5, faces: [5, 6], code: 'LMP'},
+      {area: 5, faces: [6, 6], code: 'STU'},
+      {area: 4, faces: [6, 6], wounds: 2, code: 'SAM'},
+      {area: 1, faces: [6, 6], wounds: 3, code: 'K'},
+      {area: 2, faces: [5, 6], code: '2x'},
+      {area: 1, faces: [6, 6], wounds: 2, code: '3xM'},
+    ];
+
+    cases.forEach((entry) => {
+      const state = arena(fighter({cf: {current: 20, max: 20}}));
+      const defender = state.gladiators[1];
+      const wounds = entry.wounds ?? 1;
+      const result = resolveCriticalHit(state, {
+        attacker: state.gladiators[0],
+        defender,
+        area: entry.area,
+        wounds,
+        rng: sequenceRng([...entry.faces, 6, 6, 1, 1]),
+      });
+      expect(result.code).toBe(entry.code);
+      if (entry.code === 'V') {
+        expect(defender.cf.current).toBe(19);
+      }
+      if (entry.code === 'S') {
+        expect(defender.stun).toBeGreaterThanOrEqual(1);
+      }
+      if (entry.code === 'ST') {
+        expect(defender.characteristics.st).toBe(1);
+        expect(defender.cf.current).toBe(20);
+      }
+      if (entry.code === 'AG') {
+        expect(defender.characteristics.ag).toBe(0);
+        expect(defender.nf).toBe(8);
+        expect(defender.cf.current).toBe(20);
+      }
+      if (entry.code === 'WD') {
+        expect(defender.weapon.held).toBe(false);
+      }
+      if (entry.code === 'SD') {
+        expect(defender.shield.present).toBe(false);
+      }
+      if (entry.code === 'LMP') {
+        expect(defender.limp).toBe(1);
+        expect(defender.limpFromTurn).toBe(2);
+      }
+      if (entry.code === 'STU') {
+        expect(defender.stumbleCriticals).toBe(1);
+      }
+      if (entry.code === 'SAM') {
+        expect(defender.severedArteries).toHaveLength(1);
+        expect(defender.mortal).toBe(true);
+      }
+      if (entry.code === 'K') {
+        expect(defender.alive).toBe(false);
+      }
+      if (entry.code === '2x') {
+        expect(result.effect.multiply).toBe(2);
+      }
+      if (entry.code === '3xM') {
+        expect(result.effect.multiply).toBe(3);
+        expect(defender.mortal).toBe(true);
+      }
+    });
+  });
+});
+
+describe('shield damage, stun, and victory', () => {
+  it('starts both shields on threshold 17 and checks boxes when the roll meets N', () => {
+    const state = arena();
+    const defender = state.gladiators[1];
+    expect(currentShieldThreshold(defender)).toBe(17);
+    const held = resolveShieldDamage(state, {
+      attacker: state.gladiators[0],
+      defender,
+      attackCf: 1,
+      defenseCf: 0,
+      rng: sequenceRng([1, 1, 1]),
+    });
+    expect(held.damaged).toBe(false);
+    expect(defender.shield.checked).toBe(0);
+
+    const hit = resolveShieldDamage(state, {
+      attacker: {...state.gladiators[0], characteristics: {st: 6}},
+      defender,
+      attackCf: 8,
+      defenseCf: 0,
+      rng: sequenceRng([6, 6, 6]),
+    });
+    expect(hit.total).toBe(32);
+    expect(hit.damaged).toBe(true);
+    expect(defender.shield.checked).toBeGreaterThan(0);
+  });
+
+  it('ruins the shield after the last numbered box and drops it', () => {
+    const state = arena(fighter({
+      shield: {size: 'small', present: true, dropped: false, checked: 16, ruined: false},
+    }));
+    const defender = state.gladiators[1];
+    expect(currentShieldThreshold(defender)).toBe(1);
+    resolveShieldDamage(state, {
+      attacker: {...state.gladiators[0], characteristics: {st: 4}},
+      defender,
+      attackCf: 4,
+      defenseCf: 0,
+      area: 2,
+      rng: sequenceRng([6, 6, 6, 1, 1, 1, 1, 2, 2, 2]),
+    });
+    expect(defender.shield.ruined).toBe(true);
+    expect(defender.shield.present).toBe(false);
+  });
+
+  it('leaves a wound-only 0 CF gladiator conscious and drops consciousness when stun does it', () => {
+    const state = arena(fighter({cf: {current: 0, max: 11}, stun: 0}));
+    evaluateMatchEnd(state);
+    expect(state.gladiators[1].conscious).toBe(true);
+    expect(state.status).toBe('ready');
+
+    state.gladiators[1].stun = 1;
+    state.gladiators[1].conscious = true;
+    const stunned = arena(fighter({cf: {current: 1, max: 11}, stun: 0}));
+    resolveCriticalHit(stunned, {
+      attacker: stunned.gladiators[0],
+      defender: stunned.gladiators[1],
+      area: 1,
+      wounds: 1,
+      rng: sequenceRng([4, 5, 6, 6]),
+    });
+    expect(stunned.gladiators[1].stun).toBeGreaterThanOrEqual(1);
+    expect(stunned.gladiators[1].conscious).toBe(false);
+    expect(stunned.gladiators[1].posture).toBe('prone');
+  });
+
+  it('recovers stun with CON minus one less than the die, without restoring future stun', () => {
+    const state = arena(fighter({stun: 4, stunAtMovementStart: 3, cf: {current: 11, max: 11}}));
+    recoverStun(state, sequenceRng([2]));
+    expect(state.gladiators[1].stun).toBe(1);
+  });
+
+  it('ends the match when only one conscious gladiator remains and survives JSON round-trip', () => {
+    const state = {...arena(), version: 1, players: [{id: 'p1', gladiatorId: 'g1'}, {id: 'p2', gladiatorId: 'g2'}]};
+    state.gladiators[1].alive = false;
+    state.gladiators[1].conscious = false;
+    const victory = evaluateMatchEnd(state);
+    expect(victory.winnerId).toBe('g1');
+    expect(state.status).toBe('ended');
+    const restored = deserializeGameState(serializeGameState(state));
+    expect(restored.victory.winnerName).toBe('Spartacus');
+    expect(restored.status).toBe('ended');
+  });
+});
+
+describe('seeded duel to a decision', () => {
+  it('resolves a deterministic 1v1 until the match ends', () => {
+    let state = createMatch({
+      seed: 42,
+      playMode: 'sandbox',
+      gladiators: [
+        {
+          type: 'light',
+          name: 'Spartacus',
+          overrides: {
+            armorRoll: 4,
+            characteristics: {tr: 4, st: 4, ag: 2, con: 2, w: 9},
+          },
+        },
+        {
+          type: 'light',
+          name: 'Crixus',
+          overrides: {
+            armorRoll: 4,
+            characteristics: {tr: 4, st: 3, ag: 1, con: 2, w: 9},
+          },
+        },
+      ],
+    });
+
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+      })),
+    };
+
+    let guard = 0;
+    while (state.status !== 'ended' && guard < 40) {
+      const begun = beginCombatPhase(state);
+      state = begun.state;
+      if (!begun.skipped) {
+        state.gladiators.forEach((gladiator) => {
+          if (gladiator.alive === false || gladiator.conscious === false) {
+            return;
+          }
+          const pool = availableCombatFactors(state, gladiator.id);
+          state = lockCombatAllocation(state, gladiator.id, {
+            attacks: pool.available > 1 ? [{area: 1, cf: Math.floor(pool.available / 2), order: 1}] : [],
+            defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+          });
+        });
+        if (state.combat?.revealed) {
+          state = resolveCombatPhase(state);
+        }
+      }
+      if (state.status === 'ended') {
+        break;
+      }
+      state = {
+        ...state,
+        combat: null,
+        phase: state.phase === 8 ? 1 : state.phase + 1,
+        turn: state.phase === 8 ? state.turn + 1 : state.turn,
+        phaseStep: 'plot',
+      };
+      guard += 1;
+    }
+
+    expect(state.status).toBe('ended');
+    expect(state.victory).toBeTruthy();
+    const restored = deserializeGameState(serializeGameState(state));
+    expect(restored.victory.winnerId).toBe(state.victory.winnerId);
+    expect(createSeededRng(42).getState()).toBeTypeOf('number');
+  });
+});

@@ -15,6 +15,7 @@ import {
   isCombatCapable,
   swordCombatFront,
 } from './frontage.js';
+import {applyCrtDamage} from './damage.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 
@@ -470,6 +471,20 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   state.log.push(event);
   combatState.results.push(event);
 
+  const damage = applyCrtDamage(state, event, rng, combatState, applyCombatCfLoss);
+  if (damage) {
+    event.damage = damage;
+  }
+
+  if (state.status === 'ended') {
+    combatState.attacks.forEach((other) => {
+      if (!other.resolved) {
+        other.cancelled = true;
+        other.resolved = true;
+      }
+    });
+  }
+
   if (crt.result === 'M') {
     combatState.attacks.forEach((other) => {
       if (other.attackerId === attacker.id && !other.resolved) {
@@ -567,7 +582,6 @@ export const resolveNextCombatAttack = (state) => {
       type: 'combatResolved',
       rule: '8.5 / 8.6',
       results: combatState.results,
-      note: 'Wound, armor, critical, shield, and stun application remain M5 hooks.',
     });
     writeCombatState(next, combatState);
     return next;
@@ -600,7 +614,6 @@ export const resolveNextCombatAttack = (state) => {
       type: 'combatResolved',
       rule: '8.5 / 8.6',
       results: combatState.results,
-      note: 'Wound, armor, critical, shield, and stun application remain M5 hooks.',
     });
   }
   return next;

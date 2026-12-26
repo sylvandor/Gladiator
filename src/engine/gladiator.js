@@ -65,11 +65,14 @@ export const createGladiator = ({
     characteristicRolls,
     armor: armorResult.areas,
     helmet: armorResult.helmet,
+    helmetLost: false,
     shield: {
       size: hasShield ? shieldSize : null,
       present: hasShield,
       dropped: false,
       integrity: hasShield ? shieldDamage.startingDamagePoints : 0,
+      checked: 0,
+      ruined: false,
     },
     characteristics,
     cf: {
@@ -100,6 +103,13 @@ export const createGladiator = ({
     mustStumble: false,
     ensnared: false,
     lostMovementPhases: 0,
+    visionImpaired: false,
+    mortal: false,
+    limp: 0,
+    limpFromTurn: null,
+    stumbleCriticals: 0,
+    severedArteries: [],
+    injuries: [],
     position: null,
     facing: 0,
   };

@@ -1,6 +1,6 @@
 # Gladiator rules specification
 
-This document is a paraphrased technical specification for implementing Avalon Hill *Gladiator* (1981). It is not a verbatim copy of the printed rulebook. Section numbers follow the 1981 rules. Canonical table values live in `src/data/*.json`. Items that still cannot be read from the verified 1981 sources are listed at the end rather than guessed.
+This document is a paraphrased technical specification for implementing Avalon Hill *Gladiator* (1981). It is not a verbatim copy of the printed rulebook. Section numbers follow the 1981 rules. Canonical table values live in `src/data/*.json`. Display values read from the 1981 log sheet are recorded at the end.
 
 ## Settled design decisions
 
@@ -301,7 +301,11 @@ Each phase, in order:
   - 9.21 Complete armor (letter, no number): A subtracts 8, B subtracts 6, C subtracts 3 from the wound dice.
   - 9.22 Partial armor (letter + number): the number is the penetration threshold. The attacker rolls two dice. If the roll is equal to or less than (≤) the armor number, the armor protects and the letter's DRM applies. If the roll is greater than the armor number, there is no armor protection. Confirmed from printed 9.22.
 - 9.3 Wound effects: wounds are checked off on the body-area record.
-  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category.
+  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category. Wound boxes are checked from the gladiator's W factor downward. Display 8 prints a K in box 1 of every area. Each CF category applies −1 CF:
+  - Head: every wound box is its own category, so each head wound costs 1 CF.
+  - Chest: categories pair boxes (1–2), (3–4), … (17–18). The worked example checks chest boxes 11 and 12 with W 12 and loses 1 CF; the same two head wounds lose 2 CF.
+  - Groin, Arms, and Legs: categories group boxes (1–3), (4–6), … (16–18).
+  - The attached log-sheet JPEG shows the head modifiers across the full track. The right half of the chest, groin, arms, and legs modifier rows is faded on that JPEG; the readable left boxes, the category widths above, and the printed 9.31 example fix those tracks.
   - 9.32 When all wound boxes in any one body area are checked, the gladiator is killed.
   - 9.33 A gladiator reduced to 0 CFs by wounds may remain alive and conscious. He cannot attack unless 8.2 positional-advantage bonuses temporarily return his CF to a positive number for that phase. Those positional CFs must be used in attack and cannot be used to defend. Unconsciousness and prone come from 9.36, when stun, or stun plus wounds, bring CF to 0 or less. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
   - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack.
@@ -326,12 +330,14 @@ Each phase, in order:
   - M Mortal wound: used with multiple wounds or a severed artery. The gladiator may continue the match but dies at the end and may not advance in the Campaign Game.
   - 2x Double the wounds sustained in this attack.
   - 3x Triple the wounds sustained in this attack.
+  - 2xM Double the wounds sustained in this attack and inflict a mortal wound. The printed results list defines 2x, 3x, and M separately; the table cells combine them.
+  - 3xM Triple the wounds sustained in this attack and inflict a mortal wound.
   - K Killed instantly.
   - ST Reduce Strength by one.
   - AG Reduce Agility by one.
   - LMP Lose movement capability in one phase of every turn starting with the next game turn.
   - STU The Stumble standard move replaces the written move at the start of the next movement phase. Does not apply in phases where the gladiator does not attempt to leave the current hex.
-  - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase.
+  - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase. The Critical Hit Table prints this result as SAM.
   - WD Weapon Dropped (12.2).
   - SD Shield Dropped (12.1).
   - 9.51 Critical Hit results are cumulative.
@@ -339,14 +345,15 @@ Each phase, in order:
 ## 10. Shield Damage
 
 - 10.1 Shields absorb hits only up to a point; then they are battered and useless.
-- 10.1 All shields, regardless of size, start each match with 17 damage points.
+- 10.1 All shields, regardless of size, start each match with 17 damage points. Both printed Shield Displays begin with a rightmost numbered box of 17.
 - 10.2 When the defender suffers a shield hit (S or S*) on the CRT in a non-net attack, check shield damage: the attacker rolls three dice and adds current Strength and the CFs used in the attack (plus 1 for S*). Compare with N, the number in the rightmost unchecked Shield Display box.
 - **10.2 Shield Damage**: 3 dice + ST + CF + 1 if S* compared with N. Tables card: result ≥ N damages the shield.
 - 10.2 If the total equals N, check off that rightmost unchecked box.
 - 10.21 If the total is greater than N, check off a number of unchecked boxes equal to one plus the excess.
 - 10.22 If the total is less than N, there is no shield damage.
-- Per-box Shield Display numbers are printed on the 1981 log sheet and were not in the verified tables package; they remain listed at the end of this document.
-- 10.3 A ruined shield no longer protects and may be dropped.
+- Display 13, large shield, printed left to right: L, H, P*, P, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 16, 17, 17. Checking runs right to left, so the numbered boxes are 17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, then status boxes P, P*, H.
+- Display 13, small shield, printed left to right: S, H, P*, P, P, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17. Checking runs right to left, so the numbered boxes are 17 down to 1, then status boxes P, P, P*, H.
+- 10.3 When the last numbered shield box is checked, the shield is useless and must be thrown away. If that same hit also checks a P or H status box, resolve that CRT result. An H status result cancels a P status result from the same hit. A checked P* status box is resolved as CRT P*.
 - **Errata 18.3: Combat factors are not halved for defensive purposes.** Apply this wherever a printed rule halves CF for defense.
 
 ## 11. Stun
@@ -603,9 +610,7 @@ The following formerly ambiguous items are settled from the 1981 rulebook, Table
 - 17.34 PN modifier = −6.
 - 17.351: 3 dice − NF ≤ 6 escapes.
 
-## Items still unread from the verified sources
+## Display values read from the 1981 log sheet
 
-These values are printed on the 1981 components but were not included in the verified tables package. They are listed here rather than guessed:
-
-- Per-box Shield Display numbers for large and small shields on the log sheet.
-- Per-area wound-track CF modifier boxes on Display 8 of the log sheet.
+- Shield Display numbers and status boxes are recorded in section 10 and `src/data/shieldDamage.json`.
+- Display 8 wound-track CF categories are recorded in section 9.31 and `src/data/woundsAndStun.json`.

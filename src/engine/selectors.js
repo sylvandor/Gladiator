@@ -70,7 +70,9 @@ export const formatShieldStatus = (shield) => {
   if (shield.dropped) {
     return `${size} shield dropped`;
   }
-  return `${size} shield · ${shield.integrity} DP`;
+  const checked = shield.checked ?? 0;
+  const threshold = shield.ruined ? 'ruined' : `box ${checked} checked`;
+  return `${size} shield · ${threshold}`;
 };
 
 export const formatWeaponStatus = (weapon) => {
@@ -124,9 +126,25 @@ export const logSheetModel = (gladiator, index = 0) => {
     ),
     phasesMovedThisTurn: gladiator.phasesMovedThisTurn ?? 0,
     posture: gladiator.posture,
-    postureLabel: gladiator.conscious === false
-      ? 'Unconscious'
-      : postureLabel(gladiator.posture),
+    postureLabel: gladiator.alive === false
+      ? 'Dead'
+      : gladiator.conscious === false
+        ? 'Unconscious'
+        : postureLabel(gladiator.posture),
+    alive: gladiator.alive !== false,
+    conscious: gladiator.conscious !== false,
+    statusBadge: gladiator.alive === false
+      ? 'Dead'
+      : gladiator.conscious === false
+        ? 'Unconscious'
+        : (gladiator.stun ?? 0) > 0
+          ? 'Stunned'
+          : 'Fighting',
+    injuries: gladiator.injuries ?? [],
+    helmetLost: Boolean(gladiator.helmetLost),
+    mortal: Boolean(gladiator.mortal),
+    shieldChecked: gladiator.shield?.checked ?? 0,
+    shieldRuined: Boolean(gladiator.shield?.ruined),
     stun: gladiator.stun ?? 0,
     stunLabel: formatStunStatus(gladiator.stun),
     mustStumble: Boolean(gladiator.mustStumble),

@@ -718,6 +718,42 @@ select {
   margin-left: 0.3rem;
 }
 
+.status-badge {
+  display: inline-block;
+  margin: 0.3rem 0;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: #efe4cf;
+  font-weight: 700;
+}
+
+.status-badge--dead,
+.status-badge--unconscious {
+  background: #f3d0d0;
+  color: var(--warn);
+}
+
+.status-badge--stunned {
+  background: #f7e7b0;
+}
+
+.injury-list,
+.shield-track {
+  margin: 0.2rem 0;
+  color: var(--muted);
+}
+
+.victory-banner {
+  margin: 1rem 0;
+  padding: 1rem 1.2rem;
+  border: 2px solid var(--crimson);
+  background: var(--card);
+}
+
+.victory-banner h2 {
+  margin-top: 0;
+}
+
 @media (max-width: 860px) {
   .combat-columns {
     grid-template-columns: 1fr;

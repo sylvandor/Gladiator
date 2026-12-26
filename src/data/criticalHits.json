@@ -25,12 +25,15 @@
     "M": "Mortal wound; used with multiple wounds or a SA. Gladiator may continue match but dies at end of match and may not advance in the Campaign Game",
     "2x": "Double number of wounds sustained in this attack",
     "3x": "Triple number of wounds sustained in this attack",
+    "2xM": "Double the wounds sustained in this attack and inflict a mortal wound (2x plus M).",
+    "3xM": "Triple the wounds sustained in this attack and inflict a mortal wound (3x plus M).",
     "K": "Killed instantly",
     "ST": "Reduce Strength rating by one",
     "AG": "Reduce Agility rating by one",
     "LMP": "Loses movement capability in one phase of every turn commencing with the next game turn",
     "STU": "Stumble",
     "SA": "Severed artery",
+    "SAM": "Severed artery; the Critical Hit Table prints SAM for the SA result.",
     "WD": "Weapon dropped",
     "SD": "Shield dropped"
   }

@@ -126,6 +126,12 @@ describe('canonical JSON tables', () => {
     expect(tables.errata.items).toHaveLength(6);
     expect(tables.shieldDamage.startingDamagePoints).toBe(17);
     expect(tables.shieldDamage.tablesCard).toContain('>= N');
+    expect(tables.shieldDamage.displays.verified).toBe(true);
+    expect(tables.shieldDamage.displays.large.numberedRightToLeft).toEqual([17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9]);
+    expect(tables.shieldDamage.displays.small.numberedRightToLeft).toEqual([17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(tables.woundsAndStun.woundTracks.areas['1'].categorySize).toBe(1);
+    expect(tables.woundsAndStun.woundTracks.areas['2'].categorySize).toBe(2);
+    expect(tables.woundsAndStun.woundTracks.areas['5'].categorySize).toBe(3);
     expect(tables.collision.drms.find((entry) => entry.condition === 'Gladiator has large shield').drm).toBe(2);
     expect(tables.collision.drms.find((entry) => entry.id === 'hexSidestepForward').drm).toBe(1);
     expect(tables.collision.drms.find((entry) => entry.id === 'stumbling').drm).toBe(-2);
