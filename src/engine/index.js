@@ -45,6 +45,7 @@ export {
   applyAssignedSetupShield,
   previewSetupGladiator,
   canStartMatch,
+  classCountExceedsCounters,
   matchOptionsFromDraft,
 } from './setupDraft.js';
 export {

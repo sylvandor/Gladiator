@@ -1,5 +1,6 @@
 import {clear, drawGladiator, drawGrid, gladiatorAtCanvasPoint} from '../../js/gladiator/grid.js';
 import {gladiatorColor} from '../engine/index.js';
+import {gladiatorSelectOptions} from './format.js';
 
 export const renderArena = (state, selectedIndex) => {
   clear();
@@ -28,8 +29,12 @@ export const bindArenaSelection = (canvas, getState, onSelect) => {
 
 export const syncGladiatorSelect = (select, state, selectedIndex) => {
   const current = String(selectedIndex);
-  select.innerHTML = state.gladiators.map((gladiator, index) =>
-    `<option value="${index}">${index + 1} · ${gladiator.name}</option>`,
-  ).join('');
+  select.replaceChildren();
+  for (const option of gladiatorSelectOptions(state.gladiators)) {
+    const element = document.createElement('option');
+    element.value = option.value;
+    element.textContent = option.label;
+    select.appendChild(element);
+  }
   select.value = current;
 };
