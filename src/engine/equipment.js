@@ -680,11 +680,13 @@ export const throwHeldItem = (state, payload = {}) => {
   next.droppedItems.push(item);
   if (kind === 'weapon') {
     consumeHeldWeapon(gladiator);
-    (next.combat?.attacks ?? []).forEach((attack) => {
-      if (attack.attackerId === gladiator.id && !attack.resolved) {
-        attack.cancelled = true;
-      }
-    });
+    if (!holdsWeapon(gladiator)) {
+      (next.combat?.attacks ?? []).forEach((attack) => {
+        if (attack.attackerId === gladiator.id && !attack.resolved) {
+          attack.cancelled = true;
+        }
+      });
+    }
   }
   if (kind === 'shield') {
     consumeHeldShield(gladiator);

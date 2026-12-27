@@ -11,6 +11,7 @@ import {
   resolveNextPhase,
 } from '../src/engine/index.js';
 import {matchActionActorId, soloActorId, soloViewerId, viewerState} from '../src/ui/plotView.js';
+import {logAiProgressFailure} from '../src/ui/format.js';
 import {reduce} from '../src/engine/index.js';
 
 const mixedSoloMatch = () => createMatch({
@@ -207,5 +208,16 @@ describe('solo secret viewer', () => {
     state = plotTurnPhaseOrder(state, 'g1', 1, 'KN');
     state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
     expect(state.plots.g1[2].notation).toBe('F');
+  });
+});
+
+describe('AI progression diagnostics', () => {
+  it('logs the error class and a stable code when AI progression fails', () => {
+    const logs = [];
+    const error = new TypeError('planner exploded with secret order F');
+    logAiProgressFailure(error, (...args) => logs.push(args));
+    expect(logs).toEqual([['AI_PROGRESS_FAILED', 'TypeError']]);
+    expect(JSON.stringify(logs)).not.toContain('secret');
+    expect(JSON.stringify(logs)).not.toContain('exploded');
   });
 });
