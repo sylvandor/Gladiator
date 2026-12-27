@@ -261,7 +261,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
     };
   }
 
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = prepared.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     const notation = plottedNotation(prepared, gladiatorId, phase);
     let order;
     try {
@@ -327,7 +328,8 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
   const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = state.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     try {
       const order = parseOrder(plottedNotation(state, gladiatorId, phase));
       if (orderConsumesAllowance(order, gladiator)) {
