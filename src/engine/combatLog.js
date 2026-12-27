@@ -44,6 +44,9 @@ const diceFrom = (entry) => {
   if (entry.roll != null) {
     return [entry.roll];
   }
+  if (entry.distanceRoll != null) {
+    return [entry.distanceRoll];
+  }
   const impactDice = Object.values(entry.impactFactors ?? {})
     .map((factor) => factor?.dieRoll)
     .filter((value) => value != null);
@@ -63,7 +66,7 @@ export const formatCombatLogEntry = (entry, state = {}) => {
     return null;
   }
 
-  if (entry.hidden && (entry.type === 'turnPhasePlotted' || entry.type === 'aiTurnPlotted' || entry.type === 'combatAllocated' || entry.type === 'aiCombatAllocated')) {
+  if (entry.hidden && (entry.type === 'turnPhasePlotted' || entry.type === 'aiTurnPlotted' || entry.type === 'combatAllocated' || entry.type === 'aiCombatAllocated' || entry.type === 'proneReplotLocked')) {
     const who = nameOf(state, entry.gladiatorId);
     return line('orders', `${who} wrote a secret order.`, entry);
   }
@@ -89,7 +92,13 @@ export const formatCombatLogEntry = (entry, state = {}) => {
     case 'proneReplotStarted':
       return line('orders', `Phase ${entry.phase}: a prone gladiator must rewrite KN or RO (15.7).`, entry);
     case 'proneReplotLocked':
-      return line('orders', `${name} rewrote phase ${entry.phase} as ${entry.notation || 'Wait'} (15.7).`, entry);
+      return line(
+        'orders',
+        entry.hidden
+          ? `${name} locked a secret prone rewrite.`
+          : `${name} rewrote phase ${entry.phase} as ${entry.notation || 'Wait'} (15.7).`,
+        entry,
+      );
     case 'proneReplotCompleted':
       return line('orders', `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`, entry);
     case 'turnPlotsRevealed':
@@ -333,18 +342,19 @@ export const formatCombatLogEntry = (entry, state = {}) => {
   }
 };
 
-const viewerLogState = (state, viewer) => {
+const viewerLogState = (state, viewer, viewerId = null) => {
   if (!viewer || !state) {
     return state;
   }
-  const viewerId = state.plotting?.currentGladiatorId
+  const seatedId = viewerId
+    ?? state.plotting?.currentGladiatorId
     ?? state.combat?.currentGladiatorId
     ?? state.gladiators?.[0]?.id;
-  if (!viewerId || state.playMode === 'sandbox') {
+  if (!seatedId || state.playMode === 'sandbox') {
     return state;
   }
   try {
-    return getRedactedStateForPlayer(state, viewerId);
+    return getRedactedStateForPlayer(state, seatedId);
   } catch (error) {
     console.error({
       code: 'COMBAT_LOG_REDACTION_FAILED',
@@ -354,8 +364,8 @@ const viewerLogState = (state, viewer) => {
   }
 };
 
-export const combatLogEntries = (state, {filter = 'all', viewer = false} = {}) => {
-  const view = viewerLogState(state, viewer);
+export const combatLogEntries = (state, {filter = 'all', viewer = false, viewerId = null} = {}) => {
+  const view = viewerLogState(state, viewer, viewerId);
   const entries = (view?.log ?? [])
     .map((entry) => formatCombatLogEntry(entry, view))
     .filter(Boolean);

@@ -21,6 +21,7 @@ import {
   serializeSaveEnvelope,
 } from '../src/engine/persistence.js';
 import {createBrowserSaveStorage} from '../src/ui/browserSaveStorage.js';
+import {readFileSync} from 'node:fs';
 import {onlineResponseIsCurrent} from '../src/ui/onlineClient.js';
 
 const PINNED_NOW = Date.parse('2026-12-27T02:50:00.000Z');
@@ -364,5 +365,51 @@ describe('campaign persistence after spending', () => {
   it('ignores an online response that arrives after a local save is restored', () => {
     expect(onlineResponseIsCurrent(3, 3)).toBe(true);
     expect(onlineResponseIsCurrent(3, 4)).toBe(false);
+  });
+
+  it('checks onlineEpoch before applying room creation, join lobby, and join-online responses', () => {
+    const source = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+    const createBlock = source.slice(
+      source.indexOf('createOnlineRoomRequest(options)'),
+      source.indexOf('createOnlineRoomRequest(options)') + 700,
+    );
+    const joinLobby = source.slice(
+      source.indexOf('const openJoinLobby'),
+      source.indexOf('setupRoot.addEventListener(\'submit\''),
+    );
+    const joinOnline = source.slice(
+      source.indexOf("button.dataset.action === 'join-online'"),
+      source.indexOf("button.dataset.action === 'join-online'") + 700,
+    );
+    [createBlock, joinLobby, joinOnline].forEach((block) => {
+      expect(block).toContain('startedEpoch');
+      expect(block).toContain('onlineResponseIsCurrent(startedEpoch, onlineEpoch)');
+    });
+  });
+
+  it('reports a failed save deletion when storage removeItem throws', () => {
+    const inner = createMemoryStorage();
+    const errors = [];
+    const original = console.error;
+    console.error = (entry) => errors.push(entry);
+    try {
+      const storage = createBrowserSaveStorage({
+        getItem: (key) => inner.getItem(key),
+        setItem: (key, value) => inner.setItem(key, value),
+        removeItem: () => {
+          const error = new Error('blocked');
+          error.name = 'QuotaExceededError';
+          throw error;
+        },
+      });
+      const store = createSaveStore({storage, now: () => PINNED_NOW});
+      expect(store.save('slot-1', {kind: 'match', match: sandboxMatch(), view: 'match'}).ok).toBe(true);
+      const removed = store.remove('slot-1');
+      expect(removed.ok).toBe(false);
+      expect(store.load('slot-1').ok).toBe(true);
+      expect(errors.some((entry) => entry?.code === 'SAVE_STORAGE_DELETE_FAILED')).toBe(true);
+    } finally {
+      console.error = original;
+    }
   });
 });

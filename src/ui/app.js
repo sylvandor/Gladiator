@@ -1016,17 +1016,23 @@ export const startApp = () => {
       }
       const options = matchOptionsFromDraft(draft);
       if (draft.playMode === 'online') {
+        const startedEpoch = onlineEpoch;
         createOnlineRoomRequest(options).then((payload) => {
+          if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+            return;
+          }
           applyOnlinePayload(payload);
-      selectedIndex = 0;
-      inspectingOtherSheet = false;
-      selectedPhase = 1;
-      plotHistory = [];
-      orderDraft = emptyDraftOrder();
-      startPolling();
+          selectedIndex = 0;
+          inspectingOtherSheet = false;
+          selectedPhase = 1;
+          plotHistory = [];
+          orderDraft = emptyDraftOrder();
+          startPolling();
           render({scrollTop: true});
         }).catch((error) => {
-          showHint(error.message);
+          if (onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+            showHint(error.message);
+          }
         });
         return;
       }
@@ -1761,16 +1767,23 @@ export const startApp = () => {
   });
 
   const openJoinLobby = async (code) => {
+    const startedEpoch = onlineEpoch;
     const saved = loadSeatSession(code);
     try {
       if (saved?.seatToken) {
         const payload = await joinOnlineRoomRequest(code, saved.seatToken);
+        if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+          return;
+        }
         applyOnlinePayload(payload, {enterMatch: payload.status !== 'waiting'});
         startPolling();
         render({scrollTop: true});
         return;
       }
       const preview = await pollOnlineRoomRequest(code, null);
+      if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+        return;
+      }
       lobby = {
         mode: 'join',
         code: preview.code,
@@ -1781,6 +1794,9 @@ export const startApp = () => {
       writeRoomQuery(code);
       render({scrollTop: true});
     } catch (error) {
+      if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+        return;
+      }
       lobby = {mode: 'join', code, seats: [], error: error.message};
       view = 'lobby';
       render({scrollTop: true});
@@ -1831,13 +1847,20 @@ export const startApp = () => {
       return;
     }
     if (button.dataset.action === 'join-online' && lobby?.code) {
+      const startedEpoch = onlineEpoch;
       try {
         const saved = loadSeatSession(lobby.code);
         const payload = await joinOnlineRoomRequest(lobby.code, saved?.seatToken);
+        if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+          return;
+        }
         applyOnlinePayload(payload, {enterMatch: payload.status !== 'waiting'});
         startPolling();
         render({scrollTop: true});
       } catch (error) {
+        if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+          return;
+        }
         lobby = {...lobby, error: error.message};
         render();
       }

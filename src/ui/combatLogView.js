@@ -1,4 +1,5 @@
 import {COMBAT_LOG_FILTERS, combatLogEntries} from '../engine/combatLog.js';
+import {getOnlineViewerId} from './plotView.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -33,7 +34,10 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
       previousClientHeight: previousList.clientHeight,
     }
     : null;
-  const entries = combatLogEntries(state, {filter, viewer: true});
+  const viewerId = state?.playMode === 'online'
+    ? getOnlineViewerId()
+    : (state?.plotting?.currentGladiatorId ?? state?.combat?.currentGladiatorId ?? null);
+  const entries = combatLogEntries(state, {filter, viewer: true, viewerId});
   const filters = COMBAT_LOG_FILTERS.map((item) => `
     <button type="button" class="count-btn${filter === item.id ? ' is-selected' : ''}" data-log-filter="${item.id}" data-testid="log-filter-${item.id}">
       ${escapeHtml(item.label)}

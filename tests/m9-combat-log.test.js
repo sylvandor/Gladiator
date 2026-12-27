@@ -4,8 +4,9 @@ import {
   combatLogEntries,
   formatCombatLogEntry,
 } from '../src/engine/combatLog.js';
-import {createMatch} from '../src/engine/index.js';
+import {createMatch, getRedactedStateForPlayer} from '../src/engine/index.js';
 import {nextCombatLogScroll} from '../src/ui/combatLogView.js';
+import {setOnlineViewerId, viewerState} from '../src/ui/plotView.js';
 
 const match = () => createMatch({
   seed: 1981,
@@ -274,6 +275,49 @@ describe('combat log formatting', () => {
     });
     expect(net.text).toMatch(/negative CF \+1 \(9\.34\)/);
     expect(net.text).toMatch(/8\.12/);
+  });
+
+  it('redacts the combat log for the actual seated online viewer', () => {
+    const state = createMatch({
+      seed: 1981,
+      playMode: 'online',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    state.plotting = {...state.plotting, revealed: false, currentGladiatorId: null, stage: 'plotting'};
+    state.log = [
+      {type: 'turnPhasePlotted', gladiatorId: 'g2', phase: 1, notation: 'F'},
+    ];
+    setOnlineViewerId('g2');
+    const view = viewerState(state);
+    const lines = combatLogEntries(view, {filter: 'orders', viewer: true, viewerId: 'g2'});
+    expect(lines.some((entry) => /\bF\b/.test(entry.text))).toBe(true);
+    setOnlineViewerId(null);
+  });
+
+  it('hides a locked prone rewrite from the other plotter in the combat log (4.31)', () => {
+    const state = match();
+    state.playMode = 'hotseat';
+    state.plotting = {...state.plotting, revealed: false, stage: 'plotting', currentGladiatorId: 'g2'};
+    state.log = [
+      {type: 'proneReplotLocked', gladiatorId: 'g1', phase: 2, notation: 'RO-FL'},
+    ];
+    const redacted = getRedactedStateForPlayer(state, 'g2');
+    const lines = combatLogEntries(redacted, {filter: 'orders', viewer: true, viewerId: 'g2'});
+    expect(lines[0].text).not.toMatch(/RO-FL/);
+    expect(lines[0].text).toMatch(/secret/i);
+  });
+
+  it('includes thrown-item distance rolls in the Dice filter', () => {
+    const state = match();
+    state.log = [
+      {type: 'itemThrown', gladiatorId: 'g1', kind: 'weapon', distanceRoll: 4},
+    ];
+    const dice = combatLogEntries(state, {filter: 'dice'});
+    expect(dice).toHaveLength(1);
+    expect(dice[0].dice).toEqual([4]);
   });
 
   it('hides secret unrevealed orders from the combat log', () => {
