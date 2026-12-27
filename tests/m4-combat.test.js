@@ -29,6 +29,7 @@ import {
   rotateCubeTowardFacingZero,
   serializeGameState,
   deserializeGameState,
+  reduce,
   swordCombatFront,
   validateAllocation,
 } from '../src/engine/index.js';
@@ -144,6 +145,33 @@ describe('8.2 positional advantage', () => {
     expect(positionalAdvantageForAttack(attacker, {...defender, posture: 'prone'}).total).toBe(10);
     expect(positionalAdvantageForAttack(attacker, {...defender, stumbling: false, ensnared: true}).total).toBe(10);
     expect(positionalAdvantageForAttack(attacker, defender, {attackerRotated: true}).total).toBe(0);
+  });
+
+  it('adds positional CF to a negative current CF before clamping the pool (8.3, 9.34)', () => {
+    let state = engagedMatch();
+    state = placeFacing(state, 'g2', north, 0);
+    state = startCombat(state);
+    state = withGladiator(state, 'g1', {cf: {current: -3, max: 15}, stun: 0});
+    const pool = availableCombatFactors(state, 'g1');
+    expect(pool.positional).toBe(6);
+    expect(pool.available).toBe(3);
+    expect(validateAllocation(state, 'g1', {
+      attacks: [
+        {area: 1, cf: 1, order: 1},
+        {area: 2, cf: 1, order: 2},
+        {area: 3, cf: 1, order: 3},
+      ],
+      defense: {},
+    }).ok).toBe(true);
+    expect(validateAllocation(state, 'g1', {
+      attacks: [
+        {area: 1, cf: 1, order: 1},
+        {area: 2, cf: 1, order: 2},
+        {area: 3, cf: 1, order: 3},
+        {area: 4, cf: 1, order: 4},
+      ],
+      defense: {},
+    }).ok).toBe(false);
   });
 
   it('keeps 9.33 positional CFs attack-only at 0 CF', () => {
@@ -377,6 +405,21 @@ describe('14.4 and 14.5 stumble combat penalties', () => {
     expect(availableCombatFactors(state, 'g1').stumbleLoss).toBe(2);
     expect(availableCombatFactors(state, 'g2').positionalDetail.cumulative).toBeGreaterThanOrEqual(2);
   });
+
+  it('does not apply a collision stumble scheduled for the next phase during this combat', () => {
+    let state = startedMatch(['heavy', 'light']);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3, {stun: 6});
+    state = plotPhaseOrder(state, 'g1', 'C');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = executeMovementStep(state);
+    const defender = state.gladiators.find((gladiator) => gladiator.id === 'g2');
+    expect(defender.mustStumble).toBe(true);
+    expect(defender.posture).not.toBe('prone');
+    state = startCombat(state);
+    expect(availableCombatFactors(state, 'g2').stumbleLoss).toBe(0);
+    expect(availableCombatFactors(state, 'g1').positionalDetail.parts.some((part) => part.reason === 'stumble')).toBe(false);
+  });
 });
 
 describe('8.5 CRT resolution', () => {
@@ -437,6 +480,19 @@ describe('8.5 CRT resolution', () => {
 });
 
 describe('combat phase entry from movement', () => {
+  it('opens combat allocation when ADVANCE_PHASE_STEP reaches an engaged combat step', () => {
+    let state = engagedMatch();
+    state = plotPhaseOrder(state, 'g1', 'X');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phaseStep).toBe('combat');
+    expect(state.combat?.stage).toBe('allocating');
+    expect(state.phase).toBe(1);
+  });
+
   it('pauses sandbox resolution when adjacent gladiators become engaged', () => {
     let state = engagedMatch();
     state = plotPhaseOrder(state, 'g1', 'X');

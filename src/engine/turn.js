@@ -472,7 +472,10 @@ export const advancePhaseStep = (state) => {
     case 'netAttacks':
       return resolveNetAttacksHook(current);
     case 'combat':
-      if (current.combat && current.combat.stage !== 'resolved') {
+      if (!current.combat) {
+        return resolveCombatHook(current);
+      }
+      if (current.combat.stage !== 'resolved') {
         return current;
       }
       return finishCombatAndAdvance(current, advanceAfterCombat);

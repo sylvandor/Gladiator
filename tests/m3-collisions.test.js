@@ -615,6 +615,17 @@ describe('Codex collision follow-up', () => {
     expect(cubeEquals(state.gladiators.find((gladiator) => gladiator.id === 'g3').position, cube(2, -2, 0))).toBe(true);
   });
 
+  it('uses pre-contact hexes for collision diagram positional advantage', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', south, 0);
+    state = placeFacing(state, 'g2', origin, 0);
+    state = plotAndMove(state, {g1: 'F', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.impactFactors.g1.positionalAdvantage.diagram).toBe(6);
+    expect(resolved.impactFactors.g1.positionalAdvantage.suppressedByErrata75).toBe(false);
+  });
+
   it('suppresses positional advantage when the stationary opponent changes facing (errata 7.5)', () => {
     let state = startedMatch(['medium', 'heavy']);
     state = placeFacing(state, 'g1', origin, 3);

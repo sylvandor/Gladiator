@@ -259,6 +259,16 @@ export const positionalAdvantageBonus = (attacker, defender, allowed) => {
   };
 };
 
+const preContactHex = (trace) => {
+  if (!trace) {
+    return null;
+  }
+  if (trace.leftHex) {
+    return cloneHex(trace.originalLastHexBeforeEnd ?? trace.lastHexBeforeEnd ?? trace.start);
+  }
+  return cloneHex(trace.originalStart ?? trace.start ?? null);
+};
+
 const shieldDrm = (gladiator) => {
   if (!gladiator.shield?.present || gladiator.shield?.dropped) {
     return {drm: numericDrm('noShield'), id: 'noShield'};
@@ -329,8 +339,21 @@ export const impactModifiers = (gladiator, trace, opponent, opponentTrace, colli
 
   const allowed = positionalAdvantageAllowed(trace, opponentTrace, collision);
   const pa = positionalAdvantageBonus(
-    {...gladiator, stumbling: trace.stumbling, rolling: trace.rolling},
-    {...opponent, stumbling: opponentTrace.stumbling, rolling: opponentTrace.rolling, posture: opponent.posture},
+    {
+      ...gladiator,
+      position: preContactHex(trace) ?? gladiator.position,
+      facing: trace.startFacing ?? gladiator.facing,
+      stumbling: trace.stumbling,
+      rolling: trace.rolling,
+    },
+    {
+      ...opponent,
+      position: preContactHex(opponentTrace) ?? opponent.position,
+      facing: opponentTrace.startFacing ?? opponent.facing,
+      stumbling: opponentTrace.stumbling,
+      rolling: opponentTrace.rolling,
+      posture: opponent.posture,
+    },
     allowed,
   );
   if (pa.total) {

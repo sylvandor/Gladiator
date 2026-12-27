@@ -41,7 +41,7 @@ export const positionalAdvantageForGladiator = (state, gladiatorId) => {
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
-  const stumbling = executedOrderIsStumble(executed) || Boolean(opponent.mustStumble);
+  const stumbling = executedOrderIsStumble(executed);
 
   return positionalAdvantageForAttack(gladiator, opponent, {
     attackerRotated: rotated,
@@ -57,7 +57,7 @@ const stumblingThisPhase = (state, gladiator) => {
   }
   const executed = state.executed?.[gladiator.id]?.[state.phase]
     ?? state.executed?.[gladiator.id]?.[String(state.phase)];
-  return executedOrderIsStumble(executed) || Boolean(gladiator.mustStumble);
+  return executedOrderIsStumble(executed);
 };
 
 const executedOrderIsStumble = (executed) => {
@@ -77,8 +77,8 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const base = baseCombatFactors(gladiator) - stumbleLoss;
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positional = pa.eligible ? pa.total : 0;
-  const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
-  const available = Math.max(0, base) + Math.max(0, positional);
+  const available = Math.max(0, base + positional);
+  const attackOnly = base <= 0 ? available : 0;
   return {
     base,
     positional,
@@ -86,7 +86,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
     attackOnly,
     stumbleLoss,
     defenseMax: base <= 0 ? 0 : available,
-    zeroCfAttackOnly: base <= 0 && positional > 0,
+    zeroCfAttackOnly: base <= 0 && available > 0,
     positionalDetail: pa,
   };
 };
