@@ -190,7 +190,8 @@ export const renderResolutionBar = (root, state) => {
   const resolving = isSecretPlay(state)
     && state.status !== 'ended'
     && state.plotting?.stage === 'resolution'
-    && state.phaseStep !== 'combat';
+    && state.phaseStep !== 'combat'
+    && state.phaseStep !== 'netEscape';
   root.hidden = !resolving;
   if (!resolving) {
     root.innerHTML = '';
@@ -415,6 +416,27 @@ const logLine = (entry, state) => {
       return 'Combat resolved.';
     case 'combatSkipped':
       return 'No combat this phase (8.1 / 8.11).';
+    case 'netAttackResolved': {
+      const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
+      const target = state.gladiators.find((gladiator) => gladiator.id === entry.targetId)?.name ?? entry.targetId;
+      return `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`;
+    }
+    case 'netAttackMissed':
+      return `${name ?? 'Retiarius'} missed the ${entry.kind} net attack.`;
+    case 'netAttackCancelled':
+      return `${name ?? 'Retiarius'} net attack cancelled (${entry.reason ?? 'illegal'}).`;
+    case 'gladiatorEnsnared':
+      return `${name ?? 'Gladiator'} is ensnared (17.35).`;
+    case 'netEscapeResolved':
+      return `${name ?? 'Gladiator'} escape 3d6 ${entry.dice} − NF ${entry.netFree} = ${entry.total}: ${entry.escaped ? 'escaped' : 'still ensnared'} (17.351).`;
+    case 'netDragResolved':
+      return `${name ?? 'Retiarius'} drag ${entry.total}: ${entry.dragged ? 'opponent prone' : 'failed'} (17.352).`;
+    case 'tridentBreakChecked':
+      return `Trident break check ${entry.total}: ${entry.broken ? 'broken' : 'held'} (18.5).`;
+    case 'tridentFragmentResolved':
+      return `Broken trident die ${entry.die}: ${entry.useless ? 'useless' : 'usable at 1 hex'} (18.6).`;
+    case 'netAbandoned':
+      return `${name ?? 'Retiarius'} abandoned the net (17.36 / 18.7).`;
     default:
       return null;
   }

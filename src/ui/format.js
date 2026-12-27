@@ -21,7 +21,7 @@ export const CLASS_OPTIONS = [
   {value: 'light', label: 'Light · Move 6'},
   {value: 'medium', label: 'Medium · Move 5'},
   {value: 'heavy', label: 'Heavy · Move 4'},
-  {value: 'retiarius', label: 'Retiarius · Advanced — M8', disabled: true},
+  {value: 'retiarius', label: 'Retiarius · Net & Trident · Move 5'},
 ];
 
 export const shieldChoiceLabel = (size) => {

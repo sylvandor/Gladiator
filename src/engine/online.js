@@ -12,6 +12,7 @@ import {throwHeldItem} from './equipment.js';
 import {createMatch} from './setup.js';
 import {voluntarySurrender} from './surrender.js';
 import {PHASES_PER_TURN} from './turn.js';
+import {reduce} from './reducer.js';
 
 export const ROOM_CODE_PATTERN = /^GLAD-[A-HJ-NP-Z2-9]{4}$/;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -291,6 +292,9 @@ const applyAdvanceStep = (state) => {
   if (!state.plotting?.revealed) {
     throw new OnlineError('Both players must lock secret plots before resolution.', 409, 'plots_unlocked');
   }
+  if (state.phaseStep === 'netEscape') {
+    throw new OnlineError('Net escape choices must be locked before combat (17.351).', 409, 'net_escape_unlocked');
+  }
   if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
     throw new OnlineError('Both players must lock combat allocations first.', 409, 'allocations_unlocked');
   }
@@ -374,6 +378,31 @@ export const applyOnlineAction = (room, {
       case 'surrender':
       case 'SURRENDER':
         state = voluntarySurrender(state, gladiatorId);
+        break;
+      case 'lockNetFree':
+      case 'LOCK_NET_FREE':
+        state = reduce(state, {
+          type: 'LOCK_NET_FREE',
+          payload: {gladiatorId, netFree: action.netFree ?? action.payload?.netFree ?? 0},
+        });
+        break;
+      case 'lockDragCf':
+      case 'LOCK_DRAG_CF':
+        state = reduce(state, {
+          type: 'LOCK_DRAG_CF',
+          payload: {gladiatorId, cf: action.cf ?? action.payload?.cf ?? 0},
+        });
+        break;
+      case 'abandonNet':
+      case 'ABANDON_NET':
+        state = reduce(state, {type: 'ABANDON_NET', payload: {gladiatorId}});
+        break;
+      case 'dropGrabbedNet':
+      case 'DROP_GRABBED_NET':
+        state = reduce(state, {
+          type: 'DROP_GRABBED_NET',
+          payload: {gladiatorId, direction: action.direction ?? action.payload?.direction},
+        });
         break;
       case 'advanceStep':
       case 'RESOLVE_NEXT_PHASE':

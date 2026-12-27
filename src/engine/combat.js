@@ -21,6 +21,7 @@ import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {maxPhasesThisTurn} from './endurance.js';
+import {tridentAttackCf} from './trident.js';
 
 const isSecretPlayMode = (state) =>
   state?.playMode === 'hotseat' || state?.playMode === 'solo' || state?.playMode === 'online';
@@ -70,11 +71,13 @@ export const resolveCrtAttack = ({
   defenseCf,
   rolls,
   defenderCf = 0,
+  netLoss = 0,
 }) => {
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const {column, diceModifier, comparison, rule} = crtColumnAndModifier(attackCf, defenseCf);
   const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
-  const modifiedRoll = dice + diceModifier + negativeCfBonus;
+  const netLossBonus = Math.max(0, Number(netLoss) || 0);
+  const modifiedRoll = dice + diceModifier + negativeCfBonus + netLossBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   return {
     rolls,
@@ -85,6 +88,7 @@ export const resolveCrtAttack = ({
     column,
     diceModifier,
     negativeCfBonus,
+    netLossBonus,
     modifiedRoll,
     result,
     rule,
@@ -107,6 +111,7 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (attacker.weapon?.recoveredThisPhase) {
     next = halfInFavorOfDefender(next);
   }
+  next = tridentAttackCf(attacker, next);
   return next;
 };
 
@@ -186,6 +191,9 @@ const applyHelplessProneSurrender = (state) => {
     // to write movement orders. A conscious prone gladiator who could still
     // plot KN or RO is not forced to surrender.
     if (defender.posture !== 'prone' || !unableToWriteMovementOrders(defender)) {
+      continue;
+    }
+    if (defender.ensnared) {
       continue;
     }
     const opponent = living.find((gladiator) =>
@@ -565,6 +573,7 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
     defenseCf,
     rolls,
     defenderCf: defender.cf?.current ?? 0,
+    netLoss: defender.netLoss ?? 0,
   });
 
   const event = {

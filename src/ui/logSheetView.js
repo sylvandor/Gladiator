@@ -57,6 +57,9 @@ const logSheetCard = (sheet, selected, focusedArea) => `
       <li><span>Stun</span><strong>${escapeHtml(sheet.stunLabel)}</strong></li>
       <li><span>Stumble</span><strong>${sheet.mustStumble ? 'Next phase' : 'None'}</strong></li>
       <li><span>Weapon</span><strong>${escapeHtml(sheet.weaponLabel)}</strong></li>
+      <li><span>Net</span><strong>${escapeHtml(sheet.netLabel ?? 'No net')}</strong></li>
+      <li><span>Net Free</span><strong>${sheet.netFree ?? 0}</strong></li>
+      <li><span>Net Loss</span><strong>${sheet.netLoss ?? 0}</strong></li>
       <li><span>Shield</span><strong>${escapeHtml(sheet.shieldLabel)}</strong></li>
     </ul>
     <div class="log-sheet__wounds">

@@ -3,6 +3,7 @@ import {neighborInDirection} from './hex.js';
 import {rollDice, rolld6} from './rng.js';
 import {lookupCriticalHit, lookupWoundStun, netFactor, parseArmorCode} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
+import {resolveTridentBreakCheck} from './trident.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
@@ -48,6 +49,12 @@ export const armCfLoss = (gladiator) => {
   const wounds = gladiator?.wounds?.[4] ?? gladiator?.wounds?.['4'] ?? 0;
   const capacity = gladiator?.woundCapacity ?? 0;
   return cfCategoriesEntered(4, 0, wounds, capacity);
+};
+
+export const legCfLoss = (gladiator) => {
+  const wounds = gladiator?.wounds?.[5] ?? gladiator?.wounds?.['5'] ?? 0;
+  const capacity = gladiator?.woundCapacity ?? 0;
+  return cfCategoriesEntered(5, 0, wounds, capacity);
 };
 
 const shieldDisplay = (size) => shieldDamage.displays[size === 'small' ? 'small' : 'large'];
@@ -120,9 +127,16 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     position,
     ownerId: gladiator.id,
     ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    weaponKind: kind === 'weapon' ? (gladiator.weapon?.kind ?? 'sword') : undefined,
+    broken: kind === 'weapon' ? Boolean(gladiator.weapon?.broken) : false,
+    damaged: kind === 'weapon' ? Boolean(gladiator.weapon?.damaged) : false,
+    useless: kind === 'weapon' ? Boolean(gladiator.weapon?.useless) : false,
   });
   if (kind === 'weapon') {
     gladiator.weapon = {...gladiator.weapon, held: false, dropped: true};
+  }
+  if (kind === 'net') {
+    gladiator.net = {...(gladiator.net ?? {}), held: false, dropped: true};
   }
   if (kind === 'shield') {
     gladiator.shield = {...gladiator.shield, present: false, dropped: true};
@@ -656,6 +670,10 @@ export const applyCrtDamage = (state, event, rng, combatState, applyCombatCfLoss
     }
   } else if (event.result === 'P' || event.result === 'P*') {
     damage = resolveStatusResult(state, context, event.result);
+    if (event.result === 'P*' && attacker.weapon?.kind === 'trident') {
+      const broken = resolveTridentBreakCheck(state, {attacker, defender, rng});
+      damage = {...(damage ?? {}), tridentBreak: broken};
+    }
   }
   evaluateMatchEnd(state);
   return damage;

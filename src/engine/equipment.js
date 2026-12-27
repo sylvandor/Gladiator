@@ -35,7 +35,7 @@ export const handsInUse = (gladiator) => {
 };
 
 export const holdsWeapon = (gladiator) =>
-  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped);
+  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped && !gladiator.weapon?.useless);
 
 export const holdsShield = (gladiator) =>
   Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
@@ -66,6 +66,10 @@ export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     position,
     ownerId: gladiator.id,
     ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    weaponKind: kind === 'weapon' ? (gladiator.weapon?.kind ?? 'sword') : undefined,
+    broken: kind === 'weapon' ? Boolean(gladiator.weapon?.broken) : false,
+    damaged: kind === 'weapon' ? Boolean(gladiator.weapon?.damaged) : false,
+    useless: kind === 'weapon' ? Boolean(gladiator.weapon?.useless) : false,
   };
   state.droppedItems.push(item);
   if (kind === 'weapon') {
@@ -163,10 +167,13 @@ export const recoveryModifiers = (state, gladiator, item, context = {}) => {
 const grantRecoveredItem = (gladiator, item) => {
   if (item.kind === 'weapon') {
     gladiator.weapon = {
-      kind: gladiator.weapon?.kind ?? 'sword',
+      kind: item.weaponKind ?? gladiator.weapon?.kind ?? 'sword',
       held: true,
       dropped: false,
       recoveredThisPhase: true,
+      broken: Boolean(item.broken),
+      damaged: Boolean(item.damaged || item.broken),
+      useless: Boolean(item.useless),
     };
   }
   if (item.kind === 'shield') {
@@ -179,7 +186,7 @@ const grantRecoveredItem = (gladiator, item) => {
     };
   }
   if (item.kind === 'net') {
-    gladiator.net = {held: true, dropped: false};
+    gladiator.net = {held: true, dropped: false, grabbed: Boolean(item.grabbed)};
   }
 };
 
@@ -238,6 +245,19 @@ export const resolveKicks = (state, rng) => {
     }
     const hex = kick.hex ?? gladiator.position;
     const item = itemInHex(state, hex);
+    if (item?.noKick || item?.grabbed) {
+      const blocked = {
+        type: 'itemKickResolved',
+        gladiatorId: gladiator.id,
+        itemId: item.id,
+        missed: true,
+        reason: 'grabbed nets may not be kicked',
+        rule: '17.6',
+      };
+      state.log.push(blocked);
+      results.push(blocked);
+      return;
+    }
     if (!item) {
       const miss = {
         type: 'itemKickResolved',

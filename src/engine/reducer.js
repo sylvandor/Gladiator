@@ -25,6 +25,15 @@ import {
 } from './turn.js';
 import {throwHeldItem} from './equipment.js';
 import {voluntarySurrender} from './surrender.js';
+import {
+  abandonNet,
+  allocateDragCf,
+  allocateNetFree,
+  dropGrabbedNet,
+  lockDragCf,
+  lockNetFree,
+} from './net.js';
+import {resolveCombatHook} from './turn.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -95,6 +104,28 @@ export const reduce = (state, action) => {
       return throwHeldItem(state, action.payload ?? {});
     case 'SURRENDER':
       return voluntarySurrender(state, action.payload?.gladiatorId);
+    case 'ALLOCATE_NET_FREE':
+      return allocateNetFree(state, action.payload?.gladiatorId, action.payload?.netFree);
+    case 'LOCK_NET_FREE': {
+      const locked = lockNetFree(state, action.payload?.gladiatorId, action.payload?.netFree ?? null);
+      if (locked.phaseStep === 'combat' && !locked.combat) {
+        return resolveCombatHook(locked);
+      }
+      return locked;
+    }
+    case 'ALLOCATE_DRAG_CF':
+      return allocateDragCf(state, action.payload?.gladiatorId, action.payload?.cf);
+    case 'LOCK_DRAG_CF': {
+      const locked = lockDragCf(state, action.payload?.gladiatorId, action.payload?.cf ?? null);
+      if (locked.phaseStep === 'combat' && !locked.combat) {
+        return resolveCombatHook(locked);
+      }
+      return locked;
+    }
+    case 'ABANDON_NET':
+      return abandonNet(state, action.payload?.gladiatorId);
+    case 'DROP_GRABBED_NET':
+      return dropGrabbedNet(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
       const gladiator = findGladiator(next, action.payload?.gladiatorId);

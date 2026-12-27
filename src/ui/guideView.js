@@ -76,6 +76,21 @@ export const guidedStepModel = (state, view = 'match') => {
     };
   }
 
+  if (state.phaseStep === 'netEscape' && state.netEscape) {
+    if (state.netEscape.stage === 'drag') {
+      return {
+        step: 'Drag Prone',
+        prompt: 'The escape failed. The Retiarius may spend remaining CFs to drag the ensnared gladiator prone (17.352), then lock.',
+        primary: '#net-escape-lock',
+      };
+    }
+    return {
+      step: 'Escape the Net',
+      prompt: 'Allocate Net Free CFs and lock. 3 dice − NF ≤ 6 escapes; any result above 0 is Net Loss this phase (17.351).',
+      primary: '#net-escape-lock',
+    };
+  }
+
   if (state.phaseStep === 'combat' && state.combat) {
     if (state.combat.stage === 'resolved') {
       return {
@@ -110,7 +125,7 @@ export const guidedStepModel = (state, view = 'match') => {
       step: 'Combat Allocation',
       prompt: canAttack
         ? `${nameOf(actor)}: Engaged! Split your ${pool.available} CFs between Attack target(s) and Defense.${bonus}${pool.zeroCfAttackOnly ? ' Positional CFs at 0 CF are attack-only.' : ''}`
-        : `${nameOf(actor)}: allocate CFs to Defense this phase.${unarmed}`,
+        : `${nameOf(actor)}: allocate CFs to Defense this phase.${unarmed}${actor?.ensnared ? ' Ensnared: you cannot attack (17.35).' : ''}${actor?.weapon?.kind === 'trident' && actor?.net?.held ? ' Holding the net halves trident attack CFs; defense is not halved (18.3 / errata).' : ''}`,
       primary: '#combat-lock',
     };
   }

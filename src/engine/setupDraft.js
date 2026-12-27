@@ -12,6 +12,7 @@ export const DEFAULT_PLAYER_COUNT = 2;
 export const DEFAULT_GLADIATOR_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Commodus'];
 export const DEFAULT_GLADIATOR_TYPES = ['medium', 'medium', 'light', 'heavy'];
 export const BASIC_GAME_TYPES = ['light', 'medium', 'heavy'];
+export const ADVANCED_GAME_TYPES = ['light', 'medium', 'heavy', 'retiarius'];
 export const SETUP_PLAY_MODES = ['hotseat', 'solo', 'online'];
 export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
 export const CONTROLLERS = ['human', 'ai'];
@@ -31,10 +32,26 @@ const assertPlayerCount = (count) => {
   }
 };
 
-const assertBasicType = (type) => {
-  if (!BASIC_GAME_TYPES.includes(type)) {
-    throw new Error(`Basic Game setup supports light, medium, or heavy, got ${type}`);
+const allowedTypes = (draft) =>
+  (draft?.advancedGame ? ADVANCED_GAME_TYPES : BASIC_GAME_TYPES);
+
+const assertSetupType = (draft, type) => {
+  if (!allowedTypes(draft).includes(type)) {
+    throw new Error(
+      draft?.advancedGame
+        ? `Advanced Game setup supports light, medium, heavy, or retiarius, got ${type}`
+        : `Basic Game setup supports light, medium, or heavy, got ${type}`,
+    );
   }
+};
+
+const opponentIsRetiariusInDraft = (draft) =>
+  (draft.gladiators ?? []).some((entry) => entry.type === 'retiarius');
+
+const reassignDraftShields = (draft) => {
+  const vsRetiarius = opponentIsRetiariusInDraft(draft);
+  draft.gladiators = draft.gladiators.map((entry) => applyAssignedShield(entry, vsRetiarius));
+  return draft;
 };
 
 const emptyGladiatorDraft = (index, playMode = 'hotseat') => ({
@@ -135,10 +152,22 @@ export const createSetupDraft = ({
     rngState: normalizedSeed,
     playerCount,
     playMode,
+    advancedGame: false,
     gladiators: Array.from({length: playerCount}, (_, index) => emptyGladiatorDraft(index, playMode)),
   };
 
   return autoRoll ? rollAllSetup(draft) : draft;
+};
+
+export const setSetupAdvancedGame = (draft, advancedGame) => {
+  const next = clone(draft);
+  next.advancedGame = Boolean(advancedGame);
+  if (!next.advancedGame) {
+    next.gladiators = next.gladiators.map((entry) => (
+      entry.type === 'retiarius' ? {...entry, type: 'medium'} : entry
+    ));
+  }
+  return reassignDraftShields(next);
 };
 
 export const setSetupPlayMode = (draft, playMode) => {
@@ -182,7 +211,7 @@ export const setSetupPlayerCount = (draft, playerCount) => {
 
   if (playerCount < next.gladiators.length) {
     next.gladiators = next.gladiators.slice(0, playerCount);
-    return next;
+    return reassignDraftShields(next);
   }
 
   while (next.gladiators.length < playerCount) {
@@ -205,7 +234,7 @@ export const updateSetupGladiator = (draft, index, patch) => {
   }
 
   if (patch.type !== undefined) {
-    assertBasicType(patch.type);
+    assertSetupType(next, patch.type);
   }
   if (patch.controller !== undefined) {
     assertController(patch.controller);
@@ -219,9 +248,9 @@ export const updateSetupGladiator = (draft, index, patch) => {
     ...patch,
   };
 
-  if (patch.type !== undefined && updated.armorRoll != null) {
-    next.gladiators[index] = applyAssignedShield(updated, false);
-    return next;
+  next.gladiators[index] = updated;
+  if (patch.type !== undefined) {
+    return reassignDraftShields(next);
   }
 
   if (patch.shieldSize !== undefined) {
@@ -229,6 +258,7 @@ export const updateSetupGladiator = (draft, index, patch) => {
       updated.type,
       updated.armorRoll,
       updated.shieldSize,
+      opponentIsRetiariusInDraft(next),
     );
   }
 
@@ -246,7 +276,7 @@ export const rollSetupGladiator = (
   if (!current) {
     throw new Error(`No setup gladiator at index ${index}`);
   }
-  assertBasicType(current.type);
+  assertSetupType(next, current.type);
 
   const rng = rngFromDraft(next);
 
@@ -258,8 +288,8 @@ export const rollSetupGladiator = (
   }
 
   next.rngState = rng.getState();
-  next.gladiators[index] = applyAssignedShield(current, false);
-  return next;
+  next.gladiators[index] = current;
+  return reassignDraftShields(next);
 };
 
 export const rollAllSetup = (draft, options = {armor: true, characteristics: true}) => {
@@ -277,8 +307,13 @@ export const verifySetupShield = (draft, index) => {
     throw new Error(`No setup gladiator at index ${index}`);
   }
 
-  if (!verifyShieldSelection(current.type, current.armorRoll, current.shieldSize)) {
-    next.gladiators[index] = applyAssignedShield(current, false);
+  if (!verifyShieldSelection(
+    current.type,
+    current.armorRoll,
+    current.shieldSize,
+    opponentIsRetiariusInDraft(next),
+  )) {
+    next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
     return next;
   }
 
@@ -292,7 +327,7 @@ export const applyAssignedSetupShield = (draft, index) => {
   if (!current) {
     throw new Error(`No setup gladiator at index ${index}`);
   }
-  next.gladiators[index] = applyAssignedShield(current, false);
+  next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
   return next;
 };
 
@@ -306,7 +341,11 @@ export const previewSetupGladiator = (draft, index) => {
   const characteristics = entry.characteristicRolls
     ? lookupCharacteristics(entry.characteristicRolls[0], entry.characteristicRolls[1])
     : null;
-  const assignedShield = assignedShieldSize(entry.type, entry.armorRoll);
+  const assignedShield = assignedShieldSize(
+    entry.type,
+    entry.armorRoll,
+    opponentIsRetiariusInDraft(draft),
+  );
 
   return {
     name: entry.name,
@@ -321,18 +360,28 @@ export const previewSetupGladiator = (draft, index) => {
     assignedShield,
     shieldSize: entry.shieldSize,
     shieldVerified: Boolean(entry.shieldVerified)
-      && verifyShieldSelection(entry.type, entry.armorRoll, entry.shieldSize),
+      && verifyShieldSelection(
+        entry.type,
+        entry.armorRoll,
+        entry.shieldSize,
+        opponentIsRetiariusInDraft(draft),
+      ),
   };
 };
 
 export const canStartMatch = (draft) =>
   draft.gladiators.length === draft.playerCount
   && draft.gladiators.every((entry) =>
-    BASIC_GAME_TYPES.includes(entry.type)
+    allowedTypes(draft).includes(entry.type)
     && entry.armorRoll != null
     && Array.isArray(entry.characteristicRolls)
     && entry.characteristicRolls.length === 2
-    && verifyShieldSelection(entry.type, entry.armorRoll, entry.shieldSize)
+    && verifyShieldSelection(
+      entry.type,
+      entry.armorRoll,
+      entry.shieldSize,
+      opponentIsRetiariusInDraft(draft),
+    )
     && entry.shieldVerified,
   );
 
@@ -344,6 +393,7 @@ export const matchOptionsFromDraft = (draft) => {
   return {
     seed: draft.seed,
     playMode: draft.playMode ?? 'hotseat',
+    advancedGame: Boolean(draft.advancedGame),
     gladiators: draft.gladiators.map((entry, index) => ({
       id: `g${index + 1}`,
       playerId: `p${index + 1}`,

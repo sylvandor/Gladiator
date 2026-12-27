@@ -62,7 +62,9 @@ const stumblingThisPhase = (state, gladiator) => {
 export const availableCombatFactors = (state, gladiatorId) => {
   const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
   const stumbleLoss = stumblingThisPhase(state, gladiator) ? 2 : 0;
-  const base = baseCombatFactors(gladiator) - stumbleLoss;
+  const netSpent = gladiator?.netCfSpent ?? 0;
+  const netFree = gladiator?.netFree ?? 0;
+  const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positional = pa.eligible ? pa.total : 0;
   const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
@@ -73,6 +75,8 @@ export const availableCombatFactors = (state, gladiatorId) => {
     available,
     attackOnly,
     stumbleLoss,
+    netSpent,
+    netFree,
     defenseMax: base <= 0 ? 0 : available,
     zeroCfAttackOnly: base <= 0 && positional > 0,
     positionalDetail: pa,

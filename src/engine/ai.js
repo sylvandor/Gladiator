@@ -31,6 +31,7 @@ import {handsInUse, throwHeldItem} from './equipment.js';
 import {voluntarySurrender} from './surrender.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {PHASES_PER_TURN} from './turn.js';
+import {reduce} from './reducer.js';
 
 export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
 
@@ -117,11 +118,17 @@ const nearestOpponent = (state, gladiator) => {
     )[0] ?? null;
 };
 
-const holdsWeapon = (gladiator) => Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped);
+const holdsWeapon = (gladiator) =>
+  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped && !gladiator.weapon?.useless);
 
 const holdsShield = (gladiator) => Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
 
-const missingEquipment = (gladiator) => !holdsWeapon(gladiator) || !holdsShield(gladiator);
+const missingEquipment = (gladiator) => {
+  if (gladiator?.type === 'retiarius' && gladiator.net?.held && !gladiator.net?.dropped) {
+    return !holdsWeapon(gladiator);
+  }
+  return !holdsWeapon(gladiator) || !holdsShield(gladiator);
+};
 
 const ownDroppedItems = (state, gladiator) =>
   (state.droppedItems ?? []).filter((item) =>
@@ -202,6 +209,30 @@ const generateCandidateNotations = (state, gladiator) => {
     });
   }
 
+  if (!gladiator.ensnared && (gladiator.net?.held && !gladiator.net?.dropped)) {
+    const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+    const extras = [];
+    if (available >= 6) {
+      extras.push('(TN)');
+    }
+    if (available >= 4) {
+      extras.push('(SN)');
+    }
+    if (available >= 2) {
+      extras.push('(LN1)', '(LN2)', '(LN3)');
+    }
+    extras.forEach((net) => {
+      ['F', 'X', 'B'].forEach((standard) => {
+        notations.add(`${standard}${net}`);
+      });
+    });
+  }
+  if (!gladiator.ensnared && gladiator.type !== 'retiarius') {
+    ['F', 'X', 'B'].forEach((standard) => {
+      notations.add(`${standard}(RN)`);
+    });
+  }
+
   return [...notations];
 };
 
@@ -253,8 +284,27 @@ const scoreNotation = (state, gladiator, notation, profile, budget, rng) => {
     score += profile.extraPhaseBias;
   }
 
+  if (gladiator.ensnared && gladiator.posture === 'prone') {
+    return -Infinity;
+  }
   if (gladiator.posture === 'prone') {
     score += order.family === 'KN' ? 40 : 8;
+  }
+  if (order.net && order.net !== '(RN)') {
+    const opponentNow = nearestOpponent(state, gladiator);
+    const distance = opponentNow ? cubeDistance(preview.position, opponentNow.position) : 99;
+    if (order.net === '(TN)' && distance <= 3) {
+      score += 18 + profile.attackShare * 10;
+    } else if (order.net === '(SN)' && distance <= 2) {
+      score += 12;
+    } else if (String(order.net).startsWith('(LN') && distance <= 2) {
+      score += 8;
+    } else {
+      score -= 6;
+    }
+  }
+  if (order.net === '(RN)' && opponent && opponent.type === 'retiarius') {
+    score += 10;
   }
   if (gladiator.posture === 'kneeling' && order.family === 'KN') {
     score += profile.attackShare >= 0.5 ? 22 : 10;
@@ -352,6 +402,9 @@ const pickBestNotation = (state, gladiator, profile, budget, rng) => {
   if (candidates.length === 0) {
     if (gladiator.mustStumble) {
       return 'S';
+    }
+    if (gladiator.ensnared && gladiator.posture === 'prone') {
+      return '';
     }
     if (gladiator.posture === 'prone') {
       return 'KN';
@@ -809,11 +862,70 @@ export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
   return state;
 };
 
+const chooseAiNetFree = (gladiator) => {
+  const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+  return Math.min(available, Math.max(4, Math.ceil(available / 2)));
+};
+
+const chooseAiDragCf = (gladiator) => {
+  const available = Math.max(
+    0,
+    (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0) - (gladiator.netCfSpent ?? 0),
+  );
+  return Math.min(available, Math.max(0, 8 - (gladiator.characteristics?.st ?? 0)));
+};
+
+export const commitAiNetEscape = (state, gladiatorId) => {
+  const gladiator = findGladiator(state, gladiatorId);
+  if (!gladiator) {
+    return state;
+  }
+  if (state.netEscape?.stage === 'drag' && state.netEscape.drag?.[gladiatorId] && !state.netEscape.drag[gladiatorId].locked) {
+    const next = reduce(state, {
+      type: 'LOCK_DRAG_CF',
+      payload: {gladiatorId, cf: chooseAiDragCf(gladiator)},
+    });
+    next.log = [
+      ...(next.log ?? []),
+      {type: 'aiNetEscapeAllocated', gladiatorId, cf: chooseAiDragCf(gladiator), rule: 'M7 / 17.352'},
+    ];
+    return next;
+  }
+  if (gladiator.ensnared && state.netEscape?.stage === 'freeing' && !state.netEscape.locked?.[gladiatorId]) {
+    const netFree = chooseAiNetFree(gladiator);
+    const next = reduce(state, {
+      type: 'LOCK_NET_FREE',
+      payload: {gladiatorId, netFree},
+    });
+    next.log = [
+      ...(next.log ?? []),
+      {type: 'aiNetEscapeAllocated', gladiatorId, netFree, rule: 'M7 / 17.351'},
+    ];
+    return next;
+  }
+  return state;
+};
+
 export const advanceAiControllers = (state, options = {}) => {
   let next = state;
   let guard = 0;
   while (guard < 24 && next.status !== 'ended') {
     guard += 1;
+    if (next.phaseStep === 'netEscape' && next.netEscape) {
+      const pendingId = next.netEscape.stage === 'drag'
+        ? Object.keys(next.netEscape.drag ?? {}).find((id) => {
+          const actor = next.gladiators.find((gladiator) => gladiator.id === id);
+          return actor && isAiControlled(actor) && !next.netEscape.drag[id]?.locked;
+        })
+        : (next.gladiators ?? []).find((gladiator) =>
+          gladiator.ensnared && isAiControlled(gladiator) && !next.netEscape.locked?.[gladiator.id],
+        )?.id;
+      if (!pendingId) {
+        return next;
+      }
+      next = commitAiNetEscape(next, pendingId);
+      continue;
+    }
     if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff' || next.combat?.stage === 'handoff')) {
       if (!shouldSkipHandoff(next)) {
         return next;

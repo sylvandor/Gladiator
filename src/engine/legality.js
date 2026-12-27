@@ -63,7 +63,7 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     const canWriteMove = gladiator.conscious !== false
       && gladiator.alive !== false
       && (used < maxPhasesThisTurn(gladiator) || gladiator.mustStumble);
-    if (posture === 'prone' && canWriteMove) {
+    if (posture === 'prone' && canWriteMove && !gladiator.ensnared) {
       errors.push('A prone gladiator must plot KN or RO (13.1, 15.7).');
     }
     return {ok: errors.length === 0, errors, order, consumesAllowance: false};
@@ -80,7 +80,9 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
   }
 
   const posture = gladiator.posture ?? 'standing';
-  if (posture === 'prone' && !['KN', 'RO'].includes(order.family)) {
+  if (posture === 'prone' && gladiator.ensnared) {
+    errors.push('A prone gladiator ensnared in a net may not plot any movement action (17.354).');
+  } else if (posture === 'prone' && !['KN', 'RO'].includes(order.family)) {
     errors.push('A prone gladiator must plot KN or RO (13.1, 15.7).');
   }
   if (posture !== 'prone' && order.family === 'RO') {
@@ -152,6 +154,29 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
 
   if (gladiator.ensnared && order.specials.length > 0) {
     errors.push('An ensnared gladiator may move but may not plot special actions (17.355).');
+  }
+  if (gladiator.ensnared && (gladiator.posture ?? 'standing') === 'prone' && !order.empty) {
+    errors.push('A prone gladiator ensnared in a net may not plot any movement action (17.354).');
+  }
+  if (order.net && order.net !== '(RN)') {
+    const kind = order.net === '(TN)' ? 'TN' : order.net === '(SN)' ? 'SN' : 'LN';
+    if (gladiator.netLockUntilIndex && ((state.turn - 1) * 8 + state.phase) < gladiator.netLockUntilIndex) {
+      errors.push('A recent toss or swing prohibits any net attack this phase (17.31, 17.41, 17.51).');
+    }
+    if (!(gladiator.net?.held && !gladiator.net?.dropped)) {
+      errors.push('The net must be held to make a net attack (17.1).');
+    }
+    if (gladiator.type !== 'retiarius' && gladiator.weapon?.held && gladiator.shield?.present) {
+      errors.push('A non-Retiarius may use a net only without both a shield and another weapon (17.9).');
+    }
+    const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+    const cost = kind === 'TN' ? 6 : kind === 'SN' ? 4 : 2;
+    if (available < cost) {
+      errors.push(`A ${kind} net attack requires ${cost} remaining CFs (17.2, 17.7).`);
+    }
+  }
+  if (order.net === '(RN)' && gladiator.ensnared) {
+    errors.push('An ensnared gladiator cannot Repel Net (17.355).');
   }
 
   if (order.family === 'R') {
