@@ -441,3 +441,120 @@ describe('full phase resolution and serialization', () => {
     expect(again.log.filter((entry) => entry.type === 'phaseOrdersRevealed')).toHaveLength(revealed);
   });
 });
+
+describe('Codex collision follow-up', () => {
+  const twoSouth = neighborInDirection(south, 3);
+  const northWest = neighborInDirection(origin, 5);
+
+  it('checks intermediate hexes during a backward Quick Move (14.2)', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', northWest, 0);
+    state = {
+      ...state,
+      droppedItems: [{id: 'item-1', kind: 'weapon', position: south}],
+    };
+    state = plotAndMove(state, {g1: '(Q)B', g2: 'X'});
+    expect(cubeEquals(state.gladiators[0].position, twoSouth)).toBe(true);
+    expect(state.log.some((entry) =>
+      entry.type === 'backwardObjectStumbleCheck'
+      && entry.gladiatorId === 'g1'
+      && cubeEquals(entry.hex, south),
+    )).toBe(true);
+  });
+
+  it('checks a collision winner who moved backward into an object hex (14.2)', () => {
+    let state = startedMatch(['heavy', 'light']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {
+            ...gladiator,
+            characteristics: {tr: 14, st: 4, ag: 4, con: 4, w: 16},
+            stun: 0,
+          }
+          : {
+            ...gladiator,
+            characteristics: {tr: 4, st: -2, ag: -2, con: 4, w: 10},
+            stun: 8,
+          }
+      )),
+      droppedItems: [{id: 'item-1', kind: 'weapon', position: south}],
+    };
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', south, 0);
+    state = plotAndMove(state, {g1: 'B', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.attackerId).toBe('g1');
+    expect(cubeEquals(state.gladiators[0].position, south)).toBe(true);
+    expect(state.log.some((entry) =>
+      entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === 'g1',
+    )).toBe(true);
+  });
+
+  it('keeps original hex-swap geometry after an earlier displacement', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'light', name: 'G1', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 4, st: -2, ag: -2, con: 4, w: 10}}},
+        {type: 'medium', name: 'G2', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 10, st: 1, ag: 1, con: 4, w: 12}}},
+        {type: 'heavy', name: 'G3', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 16, st: 5, ag: 4, con: 4, w: 18}}},
+      ],
+    });
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0);
+    state = placeFacing(state, 'g3', north, 3);
+    state = plotAndMove(state, {g1: 'F', g2: 'F', g3: 'F'});
+    const first = state.log.find((entry) => entry.type === 'collisionResolved');
+    const swap = state.log.find((entry) =>
+      entry.type === 'collisionResolved' && entry.kind === 'swap',
+    );
+    expect(first.kind).toBe('sameHex');
+    expect(first.defenderId).toBe('g2');
+    expect(swap).toBeTruthy();
+    expect(swap.attackerId).toBe('g2');
+    expect(cubeEquals(swap.hex, origin)).toBe(true);
+    expect(cubeEquals(swap.attackerEntry, south)).toBe(true);
+  });
+
+  it('limits prone surrender to the pair being resolved (7.4)', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'medium', name: 'G1', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 12, st: 3, ag: 2, con: 4, w: 14}}},
+        {type: 'light', name: 'G2', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 4, st: -2, ag: -2, con: 4, w: 10}}},
+        {type: 'heavy', name: 'G3', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 16, st: 5, ag: 4, con: 4, w: 18}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g2'
+          ? {...gladiator, cf: {...gladiator.cf, current: 1}, stun: 0}
+          : gladiator
+      )),
+    };
+    state = placeFacing(state, 'g1', southwest, 1);
+    state = placeFacing(state, 'g2', southeast, 5);
+    state = placeFacing(state, 'g3', north, 3);
+    state = plotAndMove(state, {g1: 'F', g2: 'F', g3: 'F'});
+    const first = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(first).toBeTruthy();
+    expect(first.defenderId).toBe('g2');
+    expect(state.gladiators.find((gladiator) => gladiator.id === 'g2').posture).toBe('prone');
+    const standingPair = state.log.find((entry) =>
+      entry.type === 'collisionResolved'
+      && [entry.attackerId, entry.defenderId].includes('g1')
+      && [entry.attackerId, entry.defenderId].includes('g3'),
+    );
+    expect(standingPair).toBeTruthy();
+    const surrender = state.log.find((entry) => entry.type === 'proneCollisionSurrender');
+    if (state.status === 'ended') {
+      expect(surrender?.loserId).toBe('g2');
+    } else {
+      expect(surrender).toBeUndefined();
+    }
+  });
+});
