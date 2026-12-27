@@ -258,6 +258,9 @@ export const startApp = () => {
       combatDraftOwner = null;
     }
 
+    if (game.plotting?.replot) {
+      selectedPhase = game.phase;
+    }
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
     renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft);
@@ -306,6 +309,10 @@ export const startApp = () => {
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
     arenaControls.hidden = handoff || resolving || combatAllocating;
+    const recoverWrap = document.getElementById('recover-toggle-wrap');
+    if (recoverWrap) {
+      recoverWrap.hidden = plotting;
+    }
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {

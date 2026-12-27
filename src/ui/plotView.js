@@ -93,6 +93,7 @@ export const renderPrivacyCurtain = (root, state) => {
 
   const gladiator = currentPlotter(state);
   const number = playerNumber(state, gladiator?.id);
+  const replot = Boolean(state.plotting?.replot);
   if (combatHandoff) {
     root.innerHTML = `
       <div class="privacy-curtain__card" data-testid="privacy-curtain">
@@ -110,9 +111,11 @@ export const renderPrivacyCurtain = (root, state) => {
     <div class="privacy-curtain__card" data-testid="privacy-curtain">
       <p class="eyebrow">Pass the device</p>
       <h2>Pass device to Player ${number} (${escapeHtml(gladiator?.name ?? 'Gladiator')})</h2>
-      <p>Tap Ready to plot Turn ${state.turn}. Previous orders stay hidden until every living gladiator has locked in.</p>
+      <p>${replot
+        ? `Tap Ready to rewrite Phase ${state.phase} as KN or RO after falling prone (15.7).`
+        : `Tap Ready to plot Turn ${state.turn}. Previous orders stay hidden until every living gladiator has locked in.`}</p>
       <button type="button" class="primary-btn" id="handoff-ready" data-testid="handoff-ready">
-        Ready to plot Turn ${state.turn}
+        ${replot ? `Ready to rewrite Phase ${state.phase}` : `Ready to plot Turn ${state.turn}`}
       </button>
     </div>
   `;
@@ -127,9 +130,11 @@ export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = fal
   }
 
   const gladiator = currentPlotter(state);
+  const replot = Boolean(state.plotting?.replot);
   const allowance = remainingTurnPlotAllowance(state, gladiator.id);
   const validation = validateTurnPlot(state, gladiator.id);
-  const phases = [1, 2, 3, 4, 5, 6, 7, 8].map((phase) => {
+  const phaseNumbers = replot ? [state.phase] : [1, 2, 3, 4, 5, 6, 7, 8];
+  const phases = phaseNumbers.map((phase) => {
     const notation = state.plots?.[gladiator.id]?.[phase]?.notation ?? '';
     return `
       <button type="button" class="plot-cell${phase === selectedPhase ? ' is-selected' : ''}${notation ? ' is-filled' : ''}"
@@ -141,29 +146,31 @@ export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = fal
   }).join('');
 
   root.innerHTML = `
-    <section class="plot-strip" data-testid="plot-strip" aria-label="Secret turn plot">
+    <section class="plot-strip" data-testid="plot-strip" aria-label="${replot ? 'Prone replot' : 'Secret turn plot'}">
       <header class="plot-strip__header">
         <div>
-          <p class="eyebrow">Turn ${state.turn} secret plot · 4.2</p>
+          <p class="eyebrow">${replot ? `Phase ${state.phase} prone rewrite · 15.7` : `Turn ${state.turn} secret plot · 4.2`}</p>
           <h2>${escapeHtml(gladiator.name)}</h2>
         </div>
         <p class="allowance-chip" data-testid="plot-allowance">${escapeHtml(turnPlotAllowanceLabel(state, gladiator.id))}</p>
       </header>
-      <p class="plot-strip__hint">Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1). Recovery is optional: check Attempt recovery before assigning a phase, or plot R.</p>
-      <label class="recover-toggle">
+      <p class="plot-strip__hint">${replot
+        ? `You fell prone and survived the fall phase. Rewrite Phase ${state.phase} as KN or RO with a direction, then lock in. The earlier order for this phase is replaced.`
+        : 'Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1). Recovery is optional: check Attempt recovery before assigning a phase, or plot R.'}</p>
+      ${replot ? '' : `<label class="recover-toggle">
         <input type="checkbox" id="attempt-recovery-plot" data-testid="attempt-recovery-plot"${recoverChecked ? ' checked' : ''} />
         Attempt recovery this phase (12.61)
-      </label>
+      </label>`}
       <div class="plot-strip__grid">${phases}</div>
       <p class="plot-strip__status">${allowance.remaining} of ${allowance.allowance} movement phases left. Selected phase ${selectedPhase}.</p>
       ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(validation.errors[0])}</p>`}
       <div class="phase-actions">
         <button type="button" id="assign-phase" data-testid="assign-phase">Assign to Phase ${selectedPhase}</button>
-        <button type="button" id="rest-phase" data-testid="rest-phase">Rest / Wait</button>
+        ${replot ? '' : '<button type="button" id="rest-phase" data-testid="rest-phase">Rest / Wait</button>'}
         <button type="button" id="clear-phase" data-testid="clear-phase">Clear Phase</button>
         <button type="button" id="undo-plot" data-testid="undo-plot">Undo</button>
-        <button type="button" id="clear-plot" data-testid="clear-plot">Clear Plot</button>
-        <button type="button" class="primary-btn" id="lock-plot" data-testid="lock-plot">Lock In Plot</button>
+        ${replot ? '' : '<button type="button" id="clear-plot" data-testid="clear-plot">Clear Plot</button>'}
+        <button type="button" class="primary-btn" id="lock-plot" data-testid="lock-plot">${replot ? 'Lock In KN / RO' : 'Lock In Plot'}</button>
       </div>
     </section>
   `;
@@ -225,6 +232,12 @@ const logLine = (entry, state) => {
         : `${name ?? 'Gladiator'} plotted phase ${entry.phase}: ${entry.notation || 'Wait'}.`;
     case 'turnPlotLocked':
       return `${name ?? 'Gladiator'} locked in a turn plot.`;
+    case 'proneReplotStarted':
+      return `Phase ${entry.phase}: a prone gladiator must rewrite KN or RO (15.7).`;
+    case 'proneReplotLocked':
+      return `${name ?? 'Gladiator'} rewrote phase ${entry.phase} as ${entry.notation || 'Wait'} (15.7).`;
+    case 'proneReplotCompleted':
+      return `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`;
     case 'turnPlotsRevealed':
       return `Turn ${entry.turn}: all plots locked. Orders will be revealed phase by phase.`;
     case 'phaseOrdersRevealed': {

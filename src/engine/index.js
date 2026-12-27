@@ -122,6 +122,8 @@ export {
   revealCurrentPhaseOrders,
   resolveNextPhase,
   getRedactedStateForPlayer,
+  allowedToWriteOrdersNow,
+  gladiatorsNeedingProneReplot,
 } from './plotting.js';
 export {
   GLADIATOR_COLORS,
@@ -181,6 +183,7 @@ export {
   acknowledgeCombatHandoff,
   resolveCombatPhase,
   resolveNextCombatAttack,
+  prepareCombatSequence,
   applyCombatCfLoss,
   applyCombatCfLossDuringPhase,
   attackSubPhases,

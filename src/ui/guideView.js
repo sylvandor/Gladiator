@@ -42,15 +42,25 @@ export const guidedStepModel = (state, view = 'match') => {
   );
   if (plotHandoff || combatHandoff) {
     const gladiator = currentPlotter(state);
+    const replot = Boolean(state.plotting?.replot);
     return {
-      step: 'Pass Device',
-      prompt: `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
+      step: replot ? 'Prone Rewrite' : 'Pass Device',
+      prompt: replot
+        ? `Pass the device to ${nameOf(gladiator)}, then tap Ready to rewrite Phase ${state.phase} as KN or RO.`
+        : `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
       primary: combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
     };
   }
 
   if (hotseat && state.plotting?.stage === 'plotting') {
     const gladiator = currentPlotter(state);
+    if (state.plotting?.replot) {
+      return {
+        step: `Rewrite Phase ${state.phase}`,
+        prompt: `${nameOf(gladiator)} fell prone and survived. Rewrite Phase ${state.phase} as KN (Kneel) or RO with a direction, then tap Lock In KN / RO.`,
+        primary: '#lock-plot',
+      };
+    }
     const allowance = remainingTurnPlotAllowance(state, gladiator.id);
     return {
       step: `Plot Turn ${state.turn}`,

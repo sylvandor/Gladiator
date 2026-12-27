@@ -27,7 +27,7 @@ This document is a paraphrased technical specification for implementing Avalon H
 12. Shield & Weapon Loss (12.1–12.72)  
 13. Kneeling (13.1–13.3)  
 14. Stumble (14.1–14.6)  
-15. Prone (15.1–15.6)  
+15. Prone (15.1–15.7)  
 16. Endurance (16.1–16.4)  
 **Advanced Game**  
 17. Use of the Net (17.1–17.9)  
@@ -124,7 +124,7 @@ Setup: after the log sheets are filled out, place the gladiators in the center o
 
 4.1 The game is played in turns. Each turn has eight phases. Each phase consists of movement, then combat.
 
-4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases.
+4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases. If a gladiator falls prone mid-turn and later must write KN or RO (15.7), hotseat play pauses so that player can rewrite the current phase.
 
 Each phase, in order:
 
@@ -375,7 +375,7 @@ Each phase, in order:
 - 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
 - 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. The thrower picks the direction (12.41) and rolls a die for distance with no −1 modification (1981 12.5 / 12.42). This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase. Combat resolution begins after both sides lock and reveal allocations, so 12.53 defense CF can apply.
-  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head.
+  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head. Head defense CF reduce the stun dice total (12.53).
   - 12.52 A discarded weapon that lands in a gladiator's hex is attacked on the 0 column of the CRT. An undamaged trident uses column 5; a damaged trident uses column 0. Normal positional advantage modifiers apply to the dice roll. Defense CF on the announced body area still apply (12.53).
   - 12.53 Defense CF allocations to a body area still apply to a thrown weapon or shield even if that area was already attacked in the same phase.
 - 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by any gladiator adjacent to or in the same hex as the item, even if that hex is also occupied by an opposing gladiator. The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
@@ -411,8 +411,9 @@ Each phase, in order:
 - 15.3 A prone gladiator may not attack.
 - 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
 - 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
-- 15.6 A prone gladiator who is unable to move (the current phase is one in which he is not allowed to write movement orders) and is in the combat front of an adjacent opponent who can make any attack with a positive net attacker advantage after defense modification must surrender. A conscious prone gladiator who can still plot KN or RO is allowed to write movement orders. In the Advanced Game, see 19, The Moment of Truth.
+- 15.6 A prone gladiator who is unable to move (the current phase is one in which he is not allowed to write movement orders) and is in the combat front of an adjacent opponent who can make any attack with a positive net attacker advantage after defense modification must surrender. Falling prone during a phase in which he was allowed to write orders does not by itself force surrender; if he survives that phase, 15.7 requires KN or RO next. A conscious prone gladiator who can still plot KN or RO is allowed to write movement orders. In the Advanced Game, see 19, The Moment of Truth.
 - 15.4 still halves prone defense. Errata 18.3 applies to trident attacks while the Retiarius holds the net, not to prone defense.
+- 15.7 If a prone gladiator survives the phase in which he fell, the next standard move he is allowed to write must be KN or RO (13.1). In hotseat play, if that later phase was pre-plotted as something other than KN or RO, resolution pauses and that player rewrites the current phase as KN or RO before it is revealed.
 
 ## 16. Endurance
 
