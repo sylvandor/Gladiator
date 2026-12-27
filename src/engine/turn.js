@@ -442,7 +442,19 @@ export const executeMovementStep = (state, options = {}) => {
     attackerId: gladiatorId,
     defenderId: gladiatorId,
   }));
-  resolveRecoveries(next, rng, applyStationaryStops(traces));
+  const stoppedTraces = applyStationaryStops(traces);
+  (next.pending.kicks ?? []).forEach((kick) => {
+    const trace = stoppedTraces.find((entry) => entry.gladiatorId === kick.gladiatorId);
+    if (!trace || !kick.hex) {
+      return;
+    }
+    const reached = (trace.path ?? []).some((hex) => cubeEquals(hex, kick.hex));
+    if (!reached) {
+      kick.hex = {...trace.end};
+      kick.facing = trace.endFacing;
+    }
+  });
+  resolveRecoveries(next, rng, stoppedTraces);
   resolveKicks(next, rng);
   next.pending.collisions = [];
 

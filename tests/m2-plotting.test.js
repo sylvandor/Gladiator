@@ -239,7 +239,7 @@ describe('simultaneous resolution', () => {
     let state = plotAndLock(hotseatMatch(['medium', 'medium']), {1: 'X'});
     state = plotAndLock(state, {1: 'X'});
     for (let phase = 1; phase <= 8; phase += 1) {
-      state = resolveNextPhase(state);
+      state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     }
     expect(state.turn).toBe(2);
     expect(state.plotting.stage).toBe('handoff');
@@ -258,7 +258,7 @@ describe('simultaneous resolution', () => {
     expect(state.plots.g1[1].notation).toBe('KN');
     expect(state.plots.g1[2].notation).toBe('F');
     expect(state.plots.g2[1].notation).toBe('X');
-    state = resolveNextPhase(state);
+    state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     expect(state.gladiators.find((gladiator) => gladiator.id === 'g1').posture).toBe('kneeling');
   });
 });
