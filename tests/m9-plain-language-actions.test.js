@@ -247,6 +247,122 @@ describe('relevant action controls', () => {
     expect(rolling.turns).toBe(false);
     expect(rolling.quick).toBe(true);
   });
+
+  it('shows prone kneel net actions until Roll is chosen', () => {
+    const state = sandboxMatch(['retiarius', 'medium'], {advancedGame: true});
+    state.gladiators[0].posture = 'prone';
+    const prone = visibleActionControls(state, state.gladiators[0], {fullTurnPlot: false});
+    expect(prone.nets).toBe(true);
+    expect(prone.lay).toBe(true);
+    expect(prone.repel).toBe(true);
+
+    const kneeling = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      selectedStandard: 'KN',
+    });
+    expect(kneeling.nets).toBe(true);
+    expect(kneeling.repel).toBe(true);
+
+    const rolling = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      selectedStandard: 'RO',
+    });
+    expect(rolling.nets).toBe(false);
+    expect(rolling.lay).toBe(false);
+    expect(rolling.repel).toBe(false);
+
+    state.plotting = {...state.plotting, replot: true};
+    const rewrite = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      replot: true,
+    });
+    expect(rewrite.nets).toBe(true);
+    expect(rewrite.lay).toBe(true);
+    expect(rewrite.repel).toBe(true);
+
+    const rewriteRoll = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      replot: true,
+      selectedStandard: 'RO',
+    });
+    expect(rewriteRoll.nets).toBe(false);
+    expect(rewriteRoll.lay).toBe(false);
+    expect(rewriteRoll.repel).toBe(false);
+  });
+
+  it('never hides a special-action control the engine accepts with an available standard', () => {
+    const specialOrders = (standard) => [
+      {control: 'quick', notation: `(Q)${standard}`},
+      {control: 'turns', notation: `(L)${standard}`},
+      {control: 'turns', notation: `${standard}(R)`},
+      {control: 'kick', notation: `${standard}(K1)`},
+      {control: 'nets', notation: `(TN)${standard}`},
+      {control: 'nets', notation: `${standard}(SN)`},
+      {control: 'lay', notation: `(LN1)${standard}`},
+      {control: 'repel', notation: `(RN)${standard}`},
+      {control: 'repel', notation: `${standard}(RN)`},
+    ];
+    const controlVisible = (visible, control) => {
+      if (control === 'quick') return visible.quick;
+      if (control === 'turns') return visible.turns;
+      if (control === 'kick') return visible.kick;
+      if (control === 'nets') return visible.nets;
+      if (control === 'lay') return visible.lay;
+      if (control === 'repel') return visible.repel;
+      return false;
+    };
+
+    const scenarios = [
+      {label: 'sandbox standing', playMode: 'sandbox', posture: 'standing', advancedGame: true, fullTurnPlot: false},
+      {label: 'sandbox prone', playMode: 'sandbox', posture: 'prone', advancedGame: true, fullTurnPlot: false},
+      {label: 'sandbox kneeling', playMode: 'sandbox', posture: 'kneeling', advancedGame: true, fullTurnPlot: false},
+      {label: 'hotseat full turn', playMode: 'hotseat', posture: 'standing', advancedGame: true, fullTurnPlot: true},
+      {label: 'prone rewrite', playMode: 'hotseat', posture: 'prone', advancedGame: true, fullTurnPlot: false, replot: true, selectedStandard: 'KN'},
+      {label: 'sandbox prone kneel', playMode: 'sandbox', posture: 'prone', advancedGame: true, fullTurnPlot: false, selectedStandard: 'KN'},
+      {label: 'basic standing', playMode: 'sandbox', posture: 'standing', advancedGame: false, fullTurnPlot: false, types: ['medium', 'heavy']},
+      {label: 'basic prone', playMode: 'sandbox', posture: 'prone', advancedGame: false, fullTurnPlot: false, types: ['medium', 'heavy']},
+    ];
+
+    scenarios.forEach((scenario) => {
+      const types = scenario.types ?? ['retiarius', 'medium'];
+      const state = scenario.playMode === 'hotseat'
+        ? hotseatMatch(types, {advancedGame: scenario.advancedGame})
+        : sandboxMatch(types, {advancedGame: scenario.advancedGame});
+      const gladiator = state.gladiators[0];
+      gladiator.posture = scenario.posture;
+      gladiator.cf = {current: 12};
+      if (scenario.replot) {
+        state.plotting = {...state.plotting, replot: true, stage: 'plotting'};
+      }
+      state.droppedItems = [{id: 'item-1', kind: 'weapon', position: {...gladiator.position}}];
+      const visible = visibleActionControls(state, gladiator, {
+        fullTurnPlot: scenario.fullTurnPlot,
+        replot: Boolean(scenario.replot),
+        selectedStandard: scenario.selectedStandard ?? null,
+      });
+      const standards = [
+        ...visible.standards.filter((code) => code !== 'RO'),
+        ...(visible.roll ? ['RO-FL'] : []),
+      ];
+      standards.forEach((standard) => {
+        specialOrders(standard).forEach(({control, notation}) => {
+          const accepted = validateOrder(state, gladiator, notation).ok;
+          const netControl = control === 'nets' || control === 'lay' || control === 'repel';
+          if (accepted && (scenario.advancedGame || !netControl)) {
+            expect(controlVisible(visible, control), `${scenario.label} hid ${control} for legal ${notation}`).toBe(true);
+          }
+          if (scenario.posture === 'prone' && netControl) {
+            const standingVisible = visibleActionControls(
+              state,
+              {...gladiator, posture: 'standing'},
+              {fullTurnPlot: scenario.fullTurnPlot, replot: false},
+            );
+            expect(controlVisible(visible, control)).toBe(controlVisible(standingVisible, control));
+          }
+        });
+      });
+    });
+  });
 });
 
 describe('action guide and helper text', () => {
@@ -343,7 +459,7 @@ describe('review fixes for plain-language controls', () => {
 
     cases.forEach(({entry, plain}) => {
       const formatted = formatCombatLogEntry(entry, state);
-      const translated = plainCombatLogText(formatted, entry);
+      const translated = plainCombatLogText(formatted, entry, state);
       expect(translated.text).toContain(plain);
       expect(translated.text).not.toMatch(/\(Recover\)|\(Q\)|\(R\)|\(K[1-6]\)|\bSFR\b|\bRO-FR\b/);
       expect(translated.text).toContain(entry.gladiatorId === 'g2' ? 'Crixus' : 'Spartacus');
@@ -359,7 +475,16 @@ describe('review fixes for plain-language controls', () => {
         index === 0 ? {...gladiator, name: 'Rex'} : gladiator,
       ),
     });
-    expect(plainCombatLogText(named, {type: 'phaseOrderPlotted', notation: 'F'}).text).toMatch(/^Rex plotted Forward/);
+    expect(plainCombatLogText(
+      named,
+      {type: 'phaseOrderPlotted', gladiatorId: 'g1', notation: 'F'},
+      {
+        ...state,
+        gladiators: state.gladiators.map((gladiator, index) =>
+          index === 0 ? {...gladiator, name: 'Rex'} : gladiator,
+        ),
+      },
+    ).text).toMatch(/^Rex plotted Forward/);
 
     const root = fakeRoot();
     state.log = [
@@ -369,6 +494,106 @@ describe('review fixes for plain-language controls', () => {
     expect(root.innerHTML).toContain('Turn right before moving, Forward');
     expect(root.innerHTML).toContain('Crixus: Charge');
     expect(root.innerHTML).not.toContain('(R)F');
+  });
+
+  it('translates only the order slot and never rewrites player names', () => {
+    const state = sandboxMatch(['medium', 'retiarius'], {advancedGame: true});
+    const named = (name) => ({
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) =>
+        index === 0 ? {...gladiator, name} : gladiator,
+      ),
+    });
+
+    const handoff = formatCombatLogEntry(
+      {type: 'handoffAcknowledged', gladiatorId: 'g1', turn: 1},
+      named('R'),
+    );
+    expect(plainCombatLogText(handoff, {type: 'handoffAcknowledged', gladiatorId: 'g1', turn: 1}, named('R')).text)
+      .toBe('R is plotting Turn 1.');
+
+    const plotted = formatCombatLogEntry(
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: '(R)F'},
+      named('SFL guy'),
+    );
+    const plottedText = plainCombatLogText(
+      plotted,
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: '(R)F'},
+      named('SFL guy'),
+    ).text;
+    expect(plottedText).toBe('SFL guy plotted phase 1: Turn right before moving, Forward.');
+    expect(plottedText).not.toMatch(/Sidestep forward left guy/);
+
+    const cases = [
+      {
+        entry: {type: 'phaseOrderPlotted', gladiatorId: 'g1', notation: 'F(R)'},
+        text: 'R plotted Forward, Turn right after moving.',
+      },
+      {
+        entry: {type: 'phaseOrdersRevealed', phase: 2, orders: {g1: '(R)F', g2: 'C'}},
+        text: 'Phase 2 revealed — R: Turn right before moving, Forward · Crixus: Charge',
+      },
+      {
+        entry: {type: 'movementExecuted', gladiatorId: 'g1', notation: '(Q)RO-FR'},
+        text: 'R executed Quick Move, Roll forward right.',
+      },
+      {
+        entry: {type: 'illegalOrderTreatedAsNoMovement', gladiatorId: 'g1', notation: 'B(K2)'},
+        text: 'R wrote an illegal order (Backward, Kick front-right); treated as no movement (6.6).',
+      },
+      {
+        entry: {
+          type: 'aiTurnPlotted',
+          gladiatorId: 'g1',
+          style: 'balanced',
+          phases: {1: '(Q)F', 2: 'X'},
+        },
+        text: 'R (balanced AI) plotted Turn orders: Phase 1: Quick Move, Forward, Phase 2: Pause.',
+      },
+      {
+        entry: {type: 'proneReplotLocked', gladiatorId: 'g1', phase: 3, notation: '(RN)KN'},
+        formatted: {category: 'orders', text: 'R rewrote phase 3 as (RN)KN (15.7).'},
+        text: 'R rewrote phase 3 as Repel net, Kneel or stand (15.7).',
+      },
+    ];
+
+    cases.forEach(({entry, formatted, text}) => {
+      const line = formatted ?? formatCombatLogEntry(entry, named('R'));
+      expect(plainCombatLogText(line, entry, named('R')).text).toBe(text);
+    });
+
+    const secret = formatCombatLogEntry(
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: 'C', hidden: true},
+      named('R'),
+    );
+    expect(plainCombatLogText(
+      secret,
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: null, hidden: true},
+      named('R'),
+    ).text).toBe('R wrote a secret order.');
+
+    const root = fakeRoot();
+    const logState = named('R');
+    logState.log = [
+      {type: 'handoffAcknowledged', gladiatorId: 'g1', turn: 1},
+      {type: 'phaseOrderPlotted', gladiatorId: 'g1', notation: '(R)F'},
+    ];
+    renderCombatLog(root, logState, {filter: 'orders', open: true});
+    expect(root.innerHTML).toContain('R is plotting Turn 1.');
+    expect(root.innerHTML).toContain('R plotted Turn right before moving, Forward.');
+    expect(root.innerHTML).not.toContain('Recover is plotting');
+
+    const secretRoot = fakeRoot();
+    const secretState = named('R');
+    secretState.playMode = 'hotseat';
+    secretState.plotting = {...secretState.plotting, revealed: false, stage: 'plotting', currentGladiatorId: 'g2'};
+    secretState.log = [
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: 'C', hidden: true},
+    ];
+    renderCombatLog(secretRoot, secretState, {filter: 'orders', open: true});
+    expect(secretRoot.innerHTML).toMatch(/secret/i);
+    expect(secretRoot.innerHTML).not.toMatch(/\bCharge\b/);
+    expect(secretRoot.innerHTML).not.toMatch(/\bC\b/);
   });
 
   it('rewrites every order-validation message the engine can produce', () => {

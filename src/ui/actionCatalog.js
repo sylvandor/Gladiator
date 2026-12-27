@@ -310,6 +310,8 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
   const rolling = selectedStandard === 'RO' || String(selectedStandard ?? '').startsWith('RO-');
   const proneTurns = !rolling && !gladiator?.ensnared;
 
+  const proneNetControls = !rolling && !gladiator?.ensnared;
+
   if (replot) {
     return {
       standards: ['KN', 'RO'],
@@ -317,9 +319,9 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
       kick: false,
       recover: false,
       stumble: false,
-      nets: false,
-      lay: false,
-      repel: false,
+      nets: proneNetControls && nets,
+      lay: proneNetControls && nets,
+      repel: proneNetControls && repel,
       quick: true,
       turns: proneTurns,
       specials: true,
@@ -349,9 +351,9 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
       kick: false,
       recover: false,
       stumble: false,
-      nets: false,
-      lay: false,
-      repel: false,
+      nets: proneNetControls && nets,
+      lay: proneNetControls && nets,
+      repel: proneNetControls && repel,
       quick: true,
       turns: proneTurns,
       specials: true,
