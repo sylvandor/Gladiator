@@ -1,36 +1,31 @@
 # Gladiator
 
-JavaScript clone of the Avalon Hill *Gladiator* board game. The app is a static browser page bundled with Parcel 1. There is no backend, database, or automated test suite.
+JavaScript clone of the Avalon Hill *Gladiator* board game. The app is a static Vite page. Rules live in a pure engine; the browser UI sits on top. Local matches keep state in the page. Online rooms use a Netlify function and Netlify Blobs.
+
+Rules baseline: 1981 Avalon Hill rules plus the official errata. The paraphrased technical spec is `docs/rules-spec.md`. Canonical table values live in `src/data/*.json`.
 
 ## Architecture map
-- Entry point: `index.html`. Parcel bundles the page, `css/`, and the ES modules under `js/`.
-- UI wiring: `js/main.js` binds the gladiator/action controls, armor and trait rollers, canvas redraw, and coordinate readouts.
-- Game modules in `js/gladiator/`:
-  - `cube.js`: cube coordinates (`q`, `r`, `s`).
-  - `grid.js`: hex-grid canvas drawing and cube-to-pixel conversion.
-  - `gladiator.js`: piece position and facing.
-  - `game/movement.js`: standard moves, charge, sidesteps, and turns.
-  - `game/combat.js`: adjacent-hex neighbor detection only; it logs neighbors and does not resolve combat.
-  - `die.js`: d6 rolls for the on-page dice, armor, and traits.
-  - `setup/starting_positions.js`, `setup/armor.js`, `setup/characteristics.js`: starting hexes and the light/medium/heavy armor and trait tables.
-- `js/main.js` currently starts a 4-player game from `STARTING_POSITIONS[4]`.
-- Persistence and external services: none. State lives in the page.
-- Keep compatible: cube-coordinate movement, facing `0–5`, the existing action names in `index.html`, and the canvas/`glad-coord-*` readout IDs.
+- Entry point: `index.html` loads `js/main.js`, which starts `src/ui/app.js`. Vite builds the page, `css/`, and the ES modules.
+- Engine in `src/engine/`: serializable match state, setup, cube-hex movement, collisions, combat, wounds, endurance, surrender, solo AI, online rooms, retiarius net and trident, missus teams and Moment of Truth, campaign games, selectors, and the reducer. Keep this layer free of DOM, canvas, and browser APIs.
+- UI in `src/ui/`: match setup, arena canvas wiring, per-gladiator log sheets, and the online room client. Arena drawing still uses `js/gladiator/grid.js`; on-page dice still use `js/gladiator/die.js`.
+- Hex positions are cube coordinates (`q`, `r`, `s`) with `q + r + s = 0`. Facing is an integer `0–5`.
+- Persistence: local matches keep state in the page. Online rooms persist through `netlify/functions/rooms.mjs` and Netlify Blobs.
+- Keep compatible: cube-coordinate movement and facing `0–5`.
 
 ## Verification commands
-- Install: `yarn install` (lockfile is `yarn.lock`). On Node 22 this currently fails while building `deasync` from `parcel-bundler@1.12.4` because `node-gyp` is missing. Do not invent a different package manager or upgrade Parcel unless the task asks for that.
-- Build: `yarn build` or `npm run build` (`parcel build index.html`).
-- Dev server: `yarn dev` or `npm run dev` (`parcel index.html --open`). `--open` is a local-browser flag; in a headless environment use the build, or run Parcel without relying on `--open`.
-- `npm start` runs `build` then `dev`.
-- Targeted tests: none in the repo. Do not invent a test runner.
+- Install: `yarn install` (lockfile is `yarn.lock`).
+- Dev server: `yarn dev` (`vite`).
+- Build: `yarn build` (`vite build` into `dist/`).
+- Preview: `yarn preview`.
+- Tests: `yarn test` (`vitest run`). Tests live in `tests/*.test.js`.
 - Typecheck/lint: none configured.
-- Integration tests: none. For UI or rules changes, load the page and exercise movement, facing, dice, armor, and trait rolls.
+- For UI or rules changes, also load the page and exercise setup, movement, facing, dice, armor, and log sheets.
 
 ## Project constraints
 - Follow existing conventions unless specifically approved otherwise.
 - Leave generated `css/*.css` / `css/*.css.map` files alone unless the matching Sass or the build requires an update.
 - Do not modify infrastructure, secrets, production data, or external accounts without appropriate explicit authorization.
-- Out of scope unless asked: rewriting the game in another framework, adding a backend, or completing unimplemented board-game rules such as full combat resolution.
+- Out of scope unless asked: rewriting the game in another framework.
 - Agent Foundation: project instructions stay above the managed block. Refresh cloud policy with `programming/scripts/init-project.sh --cloud` and Cursor copies with `programming/scripts/sync-agent-foundation.sh`. `.cursor/environment.json` lists `github.com/sylvandor/agent-foundation` in `repositoryDependencies` so cloud `install`/`start` can sync.
 
 Keep this file factual and brief.

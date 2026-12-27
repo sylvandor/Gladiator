@@ -728,6 +728,32 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(() => continueAfterMissus(state)).toThrow(/Moment of Truth/);
   });
 
+  it('does not start a prone replot while a 7.4 Moment of Truth is pending', () => {
+    const twoSouth = neighborInDirection(south, 3);
+    const threeSouth = neighborInDirection(twoSouth, 3);
+    const far = neighborInDirection(threeSouth, 3);
+    let state = startedMatch({count: 3, playMode: 'hotseat', advancedGame: true});
+    for (const id of ['g1', 'g2', 'g3']) {
+      state = acknowledgeHandoff(state);
+      for (let phase = 1; phase <= 6; phase += 1) {
+        state = plotTurnPhaseOrder(state, id, phase, phase === 1 && id === 'g1' ? 'C' : 'X');
+      }
+      state = lockGladiatorPlot(state, id);
+    }
+    state = placeFacing(state, 'g1', threeSouth, 0);
+    state = placeFacing(state, 'g2', origin, 3, {posture: 'prone', phasesMovedThisTurn: 0});
+    state = placeFacing(state, 'g3', far, 0);
+    state = resolveNextPhase(state);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.log.some((entry) => entry.type === 'proneReplotStarted')).toBe(false);
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.phaseStep).not.toBe('missus');
+    expect(() => resolveNextPhase(state)).not.toThrow();
+  });
+
   it('runs stun recovery and net attacks after a 7.4 dispatch (4.34 / 4.35)', () => {
     const twoSouth = neighborInDirection(south, 3);
     const threeSouth = neighborInDirection(twoSouth, 3);
