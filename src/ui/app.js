@@ -31,7 +31,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {reactionTimerAction, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
+import {onlineSelectedIndexAfterRender, reactionTimerAction, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -126,6 +126,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let inspectingOtherSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -435,9 +436,11 @@ export const startApp = () => {
     }
     if (game.playMode === 'online' && online?.gladiatorId) {
       const onlineIndex = game.gladiators.findIndex((entry) => entry.id === online.gladiatorId);
-      if (onlineIndex >= 0) {
-        selectedIndex = onlineIndex;
-      }
+      selectedIndex = onlineSelectedIndexAfterRender({
+        selectedIndex,
+        onlineIndex,
+        inspectingOtherSheet,
+      });
     } else {
       syncSelectedToPlotter();
     }
@@ -641,6 +644,7 @@ export const startApp = () => {
       return;
     }
     selectedIndex = index;
+    inspectingOtherSheet = game.playMode === 'online';
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
@@ -865,11 +869,12 @@ export const startApp = () => {
       if (draft.playMode === 'online') {
         createOnlineRoomRequest(options).then((payload) => {
           applyOnlinePayload(payload);
-          selectedIndex = 0;
-          selectedPhase = 1;
-          plotHistory = [];
-          orderDraft = emptyDraftOrder();
-          startPolling();
+      selectedIndex = 0;
+      inspectingOtherSheet = false;
+      selectedPhase = 1;
+      plotHistory = [];
+      orderDraft = emptyDraftOrder();
+      startPolling();
           render({scrollTop: true});
         }).catch((error) => {
           showHint(error.message);
@@ -890,6 +895,7 @@ export const startApp = () => {
       }
       applyAiProgress();
       selectedIndex = 0;
+      inspectingOtherSheet = false;
       selectedPhase = 1;
       plotHistory = [];
       orderDraft = emptyDraftOrder();
@@ -945,6 +951,7 @@ export const startApp = () => {
     });
     game = createEmptyState();
     selectedIndex = 0;
+    inspectingOtherSheet = false;
     selectedPhase = 1;
     plotHistory = [];
     orderDraft = emptyDraftOrder();

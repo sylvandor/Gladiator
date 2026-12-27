@@ -527,7 +527,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 19.21 If net attack CFs minus defense CFs is 0 or less, the result is automatically Down. If the net total is greater than 61, use the "61 or more" column.
 - 19.22 Down: the helpless gladiator is immediately killed by the victor.
 - 19.23 Up: the downed gladiator is granted mercy (missus) and may leave the arena alive.
-- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal.
+- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. Other fighters who are not the victor or the downed gladiator still finish that phase. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal. Confirmed from 1981 rulebook PDF p.13 / printed p.12.
 
 ## 20. Team Combat
 

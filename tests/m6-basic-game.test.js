@@ -979,7 +979,7 @@ describe('postures, unarmed combat, endurance, and surrender', () => {
     state = voluntarySurrender(state, 'g2');
     expect(state.status).toBe('ended');
     expect(state.victory.winnerId).toBe('g1');
-    expect(state.log.some((entry) => entry.type === 'voluntarySurrender' && entry.rule === 'voluntary surrender')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'voluntarySurrender' && entry.rule === '15.6 voluntary')).toBe(true);
 
     let prone = startedMatch();
     prone = {

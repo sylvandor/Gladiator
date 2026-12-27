@@ -169,7 +169,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
 const areaId = (value) => Number(value);
 
 export const normalizeAllocation = (allocation = {}) => {
-  const attacks = (allocation.attacks ?? [])
+  const surviving = (allocation.attacks ?? [])
     .map((attack, index) => ({
       area: areaId(attack.area ?? attack.bodyArea),
       cf: Number(attack.cf ?? 0),
@@ -177,8 +177,9 @@ export const normalizeAllocation = (allocation = {}) => {
       targetId: attack.targetId ?? attack.defenderId ?? null,
     }))
     .filter((attack) => attack.cf > 0)
-    .sort((a, b) => a.order - b.order)
-    .map((attack, index) => ({...attack, order: index + 1}));
+    .sort((a, b) => a.order - b.order);
+  const markedIndex = surviving.findIndex((attack) => attack.order === Number(allocation.twentyFiveDrmOrder));
+  const attacks = surviving.map((attack, index) => ({...attack, order: index + 1}));
 
   const defense = emptyDefense();
   BODY_AREAS.forEach((area) => {
@@ -186,14 +187,11 @@ export const normalizeAllocation = (allocation = {}) => {
     defense[area.id] = Math.max(0, Number(value) || 0);
   });
 
-  const twentyFiveDrmOrder = Number(allocation.twentyFiveDrmOrder);
   return {
     attacks,
     defense,
     locked: Boolean(allocation.locked),
-    twentyFiveDrmOrder: Number.isInteger(twentyFiveDrmOrder) && twentyFiveDrmOrder > 0
-      ? twentyFiveDrmOrder
-      : null,
+    twentyFiveDrmOrder: markedIndex >= 0 ? markedIndex + 1 : null,
   };
 };
 
@@ -392,14 +390,9 @@ export const convertTwentyFiveAllocations = (state) => {
     const after = allocationTotals(allocation);
     gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - (before.attack - after.attack));
     gladiator.cfAllocatedDefense = Math.max(0, (gladiator.cfAllocatedDefense ?? 0) - (before.defense - after.defense));
-    if (
-      allocation.twentyFiveDrmOrder
-      && !allocation.attacks.some((attack) => attack.order === allocation.twentyFiveDrmOrder)
-    ) {
-      allocation.twentyFiveDrmOrder = null;
-    }
+    const remapped = normalizeAllocation(allocation);
     state.combat.allocations[gladiator.id] = {
-      ...allocation,
+      ...remapped,
       locked: true,
       twentyFiveApplied: true,
     };

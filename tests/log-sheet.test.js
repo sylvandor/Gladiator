@@ -9,6 +9,7 @@ import {
 } from '../src/engine/index.js';
 import {
   gladiatorSelectOptions,
+  onlineSelectedIndexAfterRender,
   selectionAfterBodyAreaFocus,
   reactionTimerAction,
   setupChangeRequiresRender,
@@ -159,6 +160,19 @@ describe('setup preview formatting', () => {
       playMode: 'solo',
       seconds: 10,
     })).toBe('keep');
+  });
+
+  it('keeps an online player on the log sheet they selected', () => {
+    expect(onlineSelectedIndexAfterRender({
+      selectedIndex: 2,
+      onlineIndex: 0,
+      inspectingOtherSheet: true,
+    })).toBe(2);
+    expect(onlineSelectedIndexAfterRender({
+      selectedIndex: 2,
+      onlineIndex: 0,
+      inspectingOtherSheet: false,
+    })).toBe(0);
   });
 
   it('clears the movement draft only when body-area focus switches fighters', () => {

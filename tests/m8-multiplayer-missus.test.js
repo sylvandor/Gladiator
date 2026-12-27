@@ -12,6 +12,8 @@ import {
   chooseMissusDispatch,
   continueAfterMissus,
   createMatch,
+  createSeededRng,
+  rollDice,
   createOnlineRoom,
   createSetupDraft,
   cube,
@@ -49,6 +51,7 @@ import {
   validateAllocation,
   verifySetupShield,
   voluntarySurrender,
+  needsNetEscapeWindow,
 } from '../src/engine/index.js';
 import {resolveNetDrags} from '../src/engine/net.js';
 import {tables} from '../src/data/index.js';
@@ -577,7 +580,9 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
     expect(state.log.some((entry) => entry.type === 'movementExecuted' && entry.gladiatorId === 'g1')).toBe(true);
     expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement' && entry.gladiatorId === 'g3')).toBe(false);
-    expect(state.phase).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.phaseStep).toBe('combat');
+    expect(state.combat?.revealed).toBe(true);
     expect(state.status).not.toBe('ended');
   });
 
@@ -675,8 +680,10 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(state.pending?.proneCollisions?.length).toBe(1);
     state = chooseMissusAppeal(state);
     state = continueAfterMissus(state);
-    expect(state.phaseStep).toBe('plot');
-    expect(state.pending?.proneCollisions?.length).toBe(1);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.loserId).not.toBe(firstLoser);
+    expect(['g2', 'g4']).toContain(state.missus.loserId);
+    expect(state.pending?.proneCollisions ?? []).toEqual([]);
     const living = state.gladiators.filter((entry) => entry.alive !== false && !entry.leftArena);
     living.forEach((left) => {
       living.forEach((right) => {
@@ -685,16 +692,6 @@ describe('review regressions for 1981 Missus and team combat', () => {
         }
       });
     });
-    const nextPlots = {};
-    state.gladiators.forEach((entry) => {
-      if (entry.alive !== false && !entry.leftArena && entry.conscious !== false) {
-        nextPlots[entry.id] = '';
-      }
-    });
-    state = plotAndMove(state, nextPlots);
-    expect(state.phaseStep).toBe('missus');
-    expect(state.missus.loserId).not.toBe(firstLoser);
-    expect(['g2', 'g4']).toContain(state.missus.loserId);
   });
 
   it('dispatches a queued second 7.4 Moment of Truth and resumes the same phase', () => {
@@ -1393,5 +1390,165 @@ describe('review regressions for 1981 Missus and team combat', () => {
       action: {type: 'MISSUS_DISPATCH'},
     });
     expect(dispatched.room.state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
+  });
+});
+
+describe('M8 Missus Codex review regressions', () => {
+  it('hides locked combat allocation totals from the opposing online player until reveal', () => {
+    let state = startedMatch({count: 2, playMode: 'online', advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = beginCombatPhase(state).state;
+    const before = getRedactedStateForPlayer(state, 'g2').gladiators.find((entry) => entry.id === 'g1');
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 4, order: 1, targetId: 'g2'}],
+      defense: {1: 2, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    const hidden = getRedactedStateForPlayer(state, 'g2').gladiators.find((entry) => entry.id === 'g1');
+    expect(hidden.cfAllocatedAttack).toBe(before.cfAllocatedAttack);
+    expect(hidden.cfAllocatedDefense).toBe(before.cfAllocatedDefense);
+    expect(state.gladiators.find((entry) => entry.id === 'g1').cfAllocatedAttack).toBe(4);
+  });
+
+  it('resumes an in-progress combat allocation after a 19.24 dispatch', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 3, order: 1, targetId: 'g2'}],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    const lockedAttack = state.gladiators.find((entry) => entry.id === 'g1').cfAllocatedAttack;
+    state = voluntarySurrender(state, 'g3');
+    expect(state.missus.resume).toBe('combat');
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+    expect(state.phaseStep).toBe('combat');
+    expect(state.combat?.locked?.g1).toBe(true);
+    expect(state.combat?.allocations?.g1?.attacks?.[0]?.cf).toBe(3);
+    expect(state.gladiators.find((entry) => entry.id === 'g1').cfAllocatedAttack).toBe(lockedAttack);
+  });
+
+  it('rolls the drag-triggered Missus die after the three drag dice', () => {
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    state = placeFacing(state, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 15, max: 15},
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    state = placeFacing(state, 'g2', north, 3, {
+      ensnared: true,
+      posture: 'standing',
+      cfAllocatedAttack: 20,
+      cfAllocatedDefense: 0,
+    });
+    state.netEscape = {drag: {g1: {targetId: 'g2', cf: 1}}};
+    const rng = createSeededRng(state.seed);
+    rng.setState(state.rngState);
+    rollDice(3, rng);
+    const expectedDie = Math.floor(rng() * 6) + 1;
+    state = resolveNetDrags(state);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.dieRoll).toBe(expectedDie);
+  });
+
+  it('lets unrelated team fighters finish the phase after a 19.24 appeal', () => {
+    let state = startedMatch({count: 4, combatMode: 'team', advancedGame: true});
+    const far = neighborInDirection(south, 3);
+    const farther = neighborInDirection(far, 3);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g3', north, 3, {
+      posture: 'prone',
+      conscious: false,
+    });
+    state = placeFacing(state, 'g2', farther, 0);
+    state = placeFacing(state, 'g4', neighborInDirection(farther, 0), 3);
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = plotPhaseOrder(state, 'g4', 'X');
+    state = executeMovementStep(state);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.loserId).toBe('g3');
+    state = chooseMissusAppeal(state);
+    state = continueAfterMissus(state);
+    expect(state.log.some((entry) => entry.type === 'movementExecuted' && entry.gladiatorId === 'g2')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'movementExecuted' && entry.gladiatorId === 'g4')).toBe(true);
+    expect(state.status).not.toBe('ended');
+  });
+
+  it('does not reopen net escape for a spared ensnared gladiator who left the arena', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = withGladiator(state, 'g2', {ensnared: true, leftArena: true, missus: 'spared', alive: true});
+    expect(needsNetEscapeWindow(state)).toBe(false);
+  });
+
+  it('opens Moment of Truth from a later adjacent enemy when the first cannot force it', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g2', origin, 0, {
+      posture: 'prone',
+      conscious: true,
+      allowedToWriteOrdersThisPhase: false,
+      cf: {current: 14, max: 14},
+    });
+    state = placeFacing(state, 'g1', north, 3, {cf: {current: 0, max: 15}});
+    state = placeFacing(state, 'g3', south, 0, {cf: {current: 30, max: 30}});
+    const cases = findMomentOfTruthCases(state);
+    expect(cases).toHaveLength(1);
+    expect(cases[0].loserId).toBe('g2');
+    expect(cases[0].winnerId).toBe('g3');
+  });
+
+  it('keeps the marked 20.5 DRM on the surviving attack after conversion removes an earlier attack', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    state = beginCombatPhase(state).state;
+    const single = state.gladiators.find((entry) => entry.id === 'g1');
+    const outsider = ['g2', 'g3']
+      .map((id) => state.gladiators.find((entry) => entry.id === id))
+      .find((entry) => !isInCombatFront(single, entry, 1));
+    const insider = ['g2', 'g3'].find((id) => id !== outsider.id);
+    state = withGladiator(state, outsider.id, {cf: {current: 10, max: 10}});
+    const pa = positionalAdvantageForGladiator(state, outsider.id, 'g1');
+    expect(pa.total).toBe(4);
+    state = lockCombatAllocation(state, outsider.id, {
+      attacks: [
+        {area: 1, cf: 5, order: 1, targetId: 'g1'},
+        {area: 2, cf: 4, order: 2, targetId: 'g1'},
+        {area: 3, cf: 5, order: 3, targetId: 'g1'},
+      ],
+      defense: {},
+      twentyFiveDrmOrder: 3,
+    });
+    state = lockCombatAllocation(state, insider, {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g1'}],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    const converted = state.combat.allocations[outsider.id];
+    expect(converted.attacks).toHaveLength(2);
+    expect(converted.attacks.some((entry) => entry.area === 2)).toBe(false);
+    state = resolveCombatPhase(state);
+    const marked = (state.combat.results ?? []).find((entry) =>
+      entry.attackerId === outsider.id && entry.area === 3,
+    );
+    const unmarked = (state.combat.results ?? []).find((entry) =>
+      entry.attackerId === outsider.id && entry.area === 1,
+    );
+    expect(marked.positionalDrm).toBe(4);
+    expect(unmarked.positionalDrm).toBe(0);
   });
 });

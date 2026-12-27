@@ -739,7 +739,35 @@ export const continueAfterMissus = (state) => {
       return advancePhase(next);
     }
   }
-  return advancePhaseStep(next);
+  const winner = findGladiator(next, next.missus?.winnerId);
+  const loser = findGladiator(next, next.missus?.loserId);
+  if (winner) {
+    winner.appealSitOut = true;
+  }
+  if (loser) {
+    loser.appealSitOut = true;
+  }
+  next.missus = null;
+  const queued = takeNextProneCollision(next);
+  if (queued) {
+    beginMomentOfTruth(next, {...queued, resume});
+    if (next.phaseStep === 'missus' && next.missus) {
+      return next;
+    }
+  }
+  if (maybeBeginMomentOfTruth(next, resume)) {
+    return next;
+  }
+  if (resume === 'combat' || next.combat) {
+    next.phaseStep = 'combat';
+    return resolveCombatHook(next);
+  }
+  if (resume === 'stunRecovery') {
+    next.phaseStep = 'stunRecovery';
+    return advancePhase(next);
+  }
+  next.phaseStep = 'plot';
+  return advancePhase(next);
 };
 
 export const resolveNextPhase = (state) => {
@@ -904,6 +932,21 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   }
 
   next.log = redactSecretLog(next, gladiatorId, {plotsRevealed});
+  if (combatAllocationsHidden(next)) {
+    next.gladiators.forEach((gladiator) => {
+      if (gladiator.id === gladiatorId || !next.combat?.locked?.[gladiator.id]) {
+        return;
+      }
+      const locked = state.combat?.allocations?.[gladiator.id];
+      if (!locked || locked.hidden) {
+        return;
+      }
+      const attack = (locked.attacks ?? []).reduce((sum, entry) => sum + (Number(entry.cf) || 0), 0);
+      const defense = Object.values(locked.defense ?? {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+      gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - attack);
+      gladiator.cfAllocatedDefense = Math.max(0, (gladiator.cfAllocatedDefense ?? 0) - defense);
+    });
+  }
   const redactedCombat = redactCombatAllocations(next, gladiatorId);
   return redactNetEscape(redactedCombat, gladiatorId);
 };

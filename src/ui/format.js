@@ -135,6 +135,17 @@ export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false}
   return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
 };
 
+export const onlineSelectedIndexAfterRender = ({
+  selectedIndex,
+  onlineIndex,
+  inspectingOtherSheet = false,
+} = {}) => {
+  if (inspectingOtherSheet && Number.isInteger(selectedIndex) && selectedIndex >= 0) {
+    return selectedIndex;
+  }
+  return onlineIndex >= 0 ? onlineIndex : (selectedIndex ?? 0);
+};
+
 export const selectionAfterBodyAreaFocus = (selectedIndex, nextIndex, {canSwitchFighter = true} = {}) => {
   if (!canSwitchFighter) {
     return {selectedIndex, switched: false};

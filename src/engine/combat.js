@@ -256,6 +256,66 @@ const applyHelplessProneSurrender = (state) => {
   return false;
 };
 
+const fighterStillInCombat = (gladiator) =>
+  Boolean(gladiator)
+  && gladiator.alive !== false
+  && !gladiator.leftArena
+  && !gladiator.appealSitOut;
+
+export const resumeExistingCombat = (state) => {
+  const next = clone(state);
+  next.phaseStep = 'combat';
+  if (!next.combat) {
+    return beginCombatPhase(next);
+  }
+  const remainingIds = new Set(
+    (next.gladiators ?? []).filter(fighterStillInCombat).map((gladiator) => gladiator.id),
+  );
+  next.combat.engagements = (next.combat.engagements ?? [])
+    .map((engagement) => ({
+      ...engagement,
+      gladiatorIds: (engagement.gladiatorIds ?? []).filter((id) => remainingIds.has(id)),
+    }))
+    .filter((engagement) => engagement.gladiatorIds.length >= 2);
+  Object.keys(next.combat.allocations ?? {}).forEach((id) => {
+    if (!remainingIds.has(id)) {
+      delete next.combat.allocations[id];
+      delete next.combat.locked?.[id];
+    }
+  });
+  if (Array.isArray(next.combat.attacks)) {
+    next.combat.attacks = next.combat.attacks.map((attack) => {
+      if (!remainingIds.has(attack.attackerId) || !remainingIds.has(attack.defenderId)) {
+        return {...attack, cancelled: true, resolved: true};
+      }
+      return attack;
+    });
+  }
+  if ((next.combat.engagements ?? []).length === 0 && !next.combat.attacks) {
+    return beginCombatPhase({...next, combat: null});
+  }
+  if (!next.combat.revealed) {
+    const unlocked = livingCombatants(next).find((gladiator) => !next.combat.locked?.[gladiator.id]);
+    if (!unlocked) {
+      next.combat.revealed = true;
+      next.combat.stage = 'revealed';
+      return {state: prepareCombatSequence(next), skipped: false};
+    }
+    next.combat.stage = isPassTheDevicePlayMode(next) ? 'handoff' : 'allocating';
+    next.combat.currentGladiatorId = isPassTheDevicePlayMode(next) || next.playMode !== 'online'
+      ? unlocked.id
+      : null;
+    if (isPassTheDevicePlayMode(next)) {
+      next.plotting = {
+        ...(next.plotting ?? {}),
+        stage: 'combatHandoff',
+        currentGladiatorId: unlocked.id,
+      };
+    }
+  }
+  return {state: next, skipped: false};
+};
+
 export const beginCombatPhase = (state) => {
   const next = clone(state);
   next.phaseStep = 'combat';

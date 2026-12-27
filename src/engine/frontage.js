@@ -47,6 +47,7 @@ export const isLivingCombatant = (gladiator) =>
   Boolean(gladiator)
   && gladiator.alive !== false
   && !gladiator.leftArena
+  && !gladiator.appealSitOut
   && gladiator.position;
 
 export const isCombatCapable = (gladiator) =>

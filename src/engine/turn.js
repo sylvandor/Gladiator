@@ -20,7 +20,7 @@ import {
   checkVoluntaryBackwardStumble,
   resolveCollisions,
 } from './collision.js';
-import {beginCombatPhase, finishCombatAndAdvance} from './combat.js';
+import {beginCombatPhase, finishCombatAndAdvance, resumeExistingCombat} from './combat.js';
 import {
   applyLimpAtTurnStart,
   applySeveredArteries,
@@ -414,7 +414,7 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, notation, validation}) => {
-    const inactive = gladiator.alive === false || Boolean(gladiator.leftArena);
+    const inactive = gladiator.alive === false || Boolean(gladiator.leftArena) || Boolean(gladiator.appealSitOut);
     const illegal = !inactive && !validation.ok;
     const skipped = inactive || gladiator.fellDuringStumble || illegal || !notation;
     let preview = null;
@@ -586,7 +586,9 @@ export const continueAfterNetEscape = (state) => {
 };
 
 export const resolveCombatHook = (state) => {
-  const begun = beginCombatPhase(state);
+  const begun = state.combat && (state.combat.allocations || state.combat.attacks)
+    ? resumeExistingCombat(state)
+    : beginCombatPhase(state);
   if (begun.missus || begun.state.phaseStep === 'missus') {
     return begun.state;
   }
@@ -631,6 +633,9 @@ const advanceAfterCombat = (state) => {
   };
   next.combat = null;
   next.netEscape = null;
+  next.gladiators.forEach((gladiator) => {
+    gladiator.appealSitOut = false;
+  });
   clearPhaseNetFlags(next);
   return next;
 };

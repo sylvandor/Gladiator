@@ -574,7 +574,9 @@ export const resolvePendingNetAttacks = (state, rng) => {
 };
 
 const ensnaredGladiators = (state) =>
-  (state.gladiators ?? []).filter((gladiator) => gladiator.ensnared && gladiator.alive !== false);
+  (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.ensnared && gladiator.alive !== false && !gladiator.leftArena,
+  );
 
 export const needsNetEscapeWindow = (state) => ensnaredGladiators(state).length > 0;
 
@@ -923,6 +925,7 @@ export const resolveNetDrags = (state) => {
       rule: '17.352',
     });
     const unusedCf = Math.max(0, (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0) - (retiarius.netFree ?? 0));
+    next.rngState = rng.getState();
     if (
       dragged
       && cubeDistance(retiarius.position, target.position) === 1
@@ -945,7 +948,9 @@ export const resolveNetDrags = (state) => {
       });
     }
   });
-  next.rngState = rng.getState();
+  if (next.phaseStep !== 'missus') {
+    next.rngState = rng.getState();
+  }
   return leaveNetEscapeWindow(next);
 };
 
