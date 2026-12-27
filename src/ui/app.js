@@ -14,6 +14,7 @@ import {
   setSetupPlayerCount,
   setSetupPlayMode,
   setSetupAdvancedGame,
+  setSetupCombatMode,
   setSetupSeed,
   updateSetupGladiator,
   validateOrder,
@@ -41,6 +42,7 @@ import {
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
 import {renderGuidedStepBanner} from './guideView.js';
+import {renderMissusPanel} from './missusView.js';
 import {netEscapeActor, renderNetEscapePanel} from './netView.js';
 import {
   createOnlineRoomRequest,
@@ -432,7 +434,7 @@ export const startApp = () => {
       recoverToggle.checked = recoverDraft;
     }
     renderResolutionBar(resolutionRoot, game);
-    if (!renderNetEscapePanel(combatRoot, game, {
+    if (!renderMissusPanel(combatRoot, game) && !renderNetEscapePanel(combatRoot, game, {
       ...netEscapeDraft,
       viewerId: game.playMode === 'online' ? online?.gladiatorId : null,
     })) {
@@ -633,6 +635,9 @@ export const startApp = () => {
     if (game.playMode !== 'solo' || game.status === 'ended') {
       return;
     }
+    if (game.phaseStep === 'missus') {
+      return;
+    }
     if (game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat' && game.phaseStep !== 'netEscape' && !game.combat) {
       autoPlayTurn();
     }
@@ -646,7 +651,7 @@ export const startApp = () => {
         return;
       }
       resolvePhase();
-      if (isSecretPlay(game) && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat' && game.phaseStep !== 'netEscape') {
+      if (isSecretPlay(game) && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat' && game.phaseStep !== 'netEscape' && game.phaseStep !== 'missus') {
         autoPlayTimer = setTimeout(step, 650);
       }
     };
@@ -674,6 +679,11 @@ export const startApp = () => {
     }
     if (action === 'game-rules') {
       draft = setSetupAdvancedGame(draft, button.dataset.advanced === 'true');
+      render();
+      return;
+    }
+    if (action === 'combat-mode') {
+      draft = setSetupCombatMode(draft, button.dataset.mode);
       render();
       return;
     }
@@ -882,6 +892,28 @@ export const startApp = () => {
   });
 
   combatRoot.addEventListener('click', (event) => {
+    const missusAppeal = event.target.closest('#missus-appeal');
+    const missusDispatch = event.target.closest('#missus-dispatch');
+    const missusContinue = event.target.closest('#missus-continue');
+    if (missusAppeal || missusDispatch || missusContinue) {
+      const type = missusAppeal ? 'MISSUS_APPEAL' : missusDispatch ? 'MISSUS_DISPATCH' : 'ACKNOWLEDGE_MISSUS';
+      if (game.playMode === 'online') {
+        const onlineType = missusAppeal ? 'missusAppeal' : missusDispatch ? 'missusDispatch' : 'acknowledgeMissus';
+        submitOnline({type: onlineType}).catch((error) => showHint(error.message));
+        return;
+      }
+      try {
+        applyGame(reduce(game, {type}));
+        if (type === 'ACKNOWLEDGE_MISSUS' && game.status !== 'ended') {
+          applyGame(reduce(game, {
+            type: isSecretPlay(game) ? 'RESOLVE_NEXT_PHASE' : 'ADVANCE_PHASE',
+          }));
+        }
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
     const netAdjust = event.target.closest('[data-net-adjust]');
     if (netAdjust) {
       const kind = netAdjust.dataset.netAdjust;
@@ -933,6 +965,7 @@ export const startApp = () => {
         adjust.dataset.combatAdjust,
         adjust.dataset.area,
         Number(adjust.dataset.delta),
+        adjust.dataset.target || null,
       );
       renderMatch();
       return;
@@ -1003,6 +1036,7 @@ export const startApp = () => {
       combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
       orderInput.dataset.combatOrder,
       orderInput.value,
+      orderInput.dataset.target || null,
     );
     renderMatch();
   });
@@ -1492,14 +1526,24 @@ const renderVictory = (root, state) => {
     return;
   }
   const winner = state.victory.winnerName ?? 'No winner';
-  const rows = (state.victory.summary ?? []).map((entry) =>
-    `<li>${entry.name}: ${entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead'} · CF ${entry.cf} · stun ${entry.stun}</li>`,
-  ).join('');
+  const rows = (state.victory.summary ?? []).map((entry) => {
+    const fate = entry.missus === 'spared' || entry.leftArena
+      ? 'Missus — spared'
+      : entry.missus === 'polliceVerso'
+        ? 'Pollice Verso'
+        : (entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead');
+    return `<li>${entry.name}${entry.teamId ? ` · Team ${entry.teamId}` : ''}: ${fate} · CF ${entry.cf} · stun ${entry.stun}</li>`;
+  }).join('');
+  const missusRows = (state.victory.missus ?? []).map((entry) => {
+    const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+    return `<li>${loser}: ${entry.spared ? 'Missus' : 'Pollice Verso'}${entry.dieRoll != null ? ` · die ${entry.dieRoll}` : ''} · net CF ${entry.netCf ?? 0}</li>`;
+  }).join('');
   root.hidden = false;
   root.innerHTML = `
     <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
       <h2>Match Over</h2>
-      <p>${state.victory.draw ? 'No living gladiator remains.' : `${winner} wins the match.`}</p>
+      <p>${state.victory.draw ? 'No remaining side holds the arena.' : `${winner} wins the match.`}</p>
+      ${missusRows ? `<h3>Moment of Truth</h3><ul>${missusRows}</ul>` : ''}
       <ul>${rows}</ul>
       <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
     </section>

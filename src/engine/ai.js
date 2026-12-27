@@ -1,8 +1,11 @@
 import {
   availableCombatFactors,
   opponentOf,
+  opponentsOf,
   validateAllocation,
 } from './allocation.js';
+import {chooseMissusAppeal, chooseMissusDispatch} from './missus.js';
+import {livingEnemiesOf} from './teams.js';
 import {canAttackTarget} from './frontage.js';
 import {
   cubeDistance,
@@ -105,9 +108,7 @@ const profileFor = (state, gladiatorId, style) => {
 };
 
 const livingOpponents = (state, gladiatorId) =>
-  (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== gladiatorId && gladiator.alive !== false && gladiator.position,
-  );
+  livingEnemiesOf(state, gladiatorId).filter((gladiator) => gladiator.position);
 
 const nearestOpponent = (state, gladiator) => {
   const opponents = livingOpponents(state, gladiator.id);
@@ -592,11 +593,12 @@ const distributeDefense = (amount, gladiator, profile) => {
 export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
   const redacted = redactedForAi(state, gladiatorId);
   const gladiator = findGladiator(redacted, gladiatorId);
-  const opponent = opponentOf(redacted, gladiatorId) ?? nearestOpponent(redacted, gladiator);
+  const engaged = opponentsOf(redacted, gladiatorId).filter((entry) => canAttackTarget(gladiator, entry));
+  const opponent = engaged[0] ?? opponentOf(redacted, gladiatorId) ?? nearestOpponent(redacted, gladiator);
   const pool = availableCombatFactors(redacted, gladiatorId);
   const profile = profileFor(redacted, gladiatorId, options.style);
   const rng = aiRngFor(redacted, gladiatorId, options.rng);
-  const canAttack = canAttackTarget(gladiator, opponent);
+  const canAttack = engaged.length > 0 || canAttackTarget(gladiator, opponent);
   const cap = halfCap(pool.available);
   const allocation = {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}};
 
@@ -607,6 +609,42 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
   if (!canAttack) {
     allocation.defense = distributeDefense(Math.min(pool.available, pool.defenseMax), gladiator, profile);
     return {allocation, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+  }
+
+  if (engaged.length > 1) {
+    const ranked = engaged
+      .slice()
+      .sort((left, right) =>
+        ((left.cf?.current ?? 0) - (left.stun ?? 0)) - ((right.cf?.current ?? 0) - (right.stun ?? 0)),
+      );
+    let remainingAttack = Math.min(pool.available, Math.max(1, Math.round(pool.available * profile.attackShare)));
+    ranked.forEach((target) => {
+      if (remainingAttack <= 0 || allocation.attacks.length >= 5) {
+        return;
+      }
+      const cf = Math.min(cap, Math.max(1, Math.ceil(remainingAttack / Math.max(1, ranked.length - allocation.attacks.length))));
+      allocation.attacks.push({
+        area: 2,
+        cf,
+        order: allocation.attacks.length + 1,
+        targetId: target.id,
+      });
+      remainingAttack -= cf;
+    });
+    const spentAttack = allocation.attacks.reduce((sum, attack) => sum + attack.cf, 0);
+    allocation.defense = distributeDefense(
+      Math.min(pool.defenseMax, Math.max(0, pool.available - spentAttack)),
+      gladiator,
+      {...profile, defenseFocus: profile.defenseFocus * 1.25},
+    );
+    const multiCheck = validateAllocation(redacted, gladiatorId, allocation);
+    if (multiCheck.ok) {
+      return {
+        allocation: multiCheck.allocation,
+        style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+        redacted: true,
+      };
+    }
   }
 
   let attackBudget = pool.zeroCfAttackOnly
@@ -630,7 +668,12 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
     const wantSplit = remainingAttack >= 3 && later > 0 && cap >= 2 && profile.attackShare >= 0.45;
     const cf = Math.min(cap, wantSplit ? Math.max(1, Math.ceil(remainingAttack / 2)) : remainingAttack);
     if (cf >= 1) {
-      allocation.attacks.push({area: entry.area, cf, order: allocation.attacks.length + 1});
+      allocation.attacks.push({
+        area: entry.area,
+        cf,
+        order: allocation.attacks.length + 1,
+        targetId: opponent?.id ?? null,
+      });
       remainingAttack -= cf;
     }
   });
@@ -911,6 +954,18 @@ export const advanceAiControllers = (state, options = {}) => {
   let guard = 0;
   while (guard < 24 && next.status !== 'ended') {
     guard += 1;
+    if (next.phaseStep === 'missus' && next.missus) {
+      const victor = next.gladiators.find((gladiator) => gladiator.id === next.missus.winnerId);
+      if (next.missus.stage === 'choice' && victor && isAiControlled(victor)) {
+        next = next.missus.mayDispatch ? chooseMissusDispatch(next) : chooseMissusAppeal(next);
+        continue;
+      }
+      if (next.missus.stage === 'appeal' && victor && isAiControlled(victor)) {
+        next = chooseMissusAppeal(next);
+        continue;
+      }
+      return next;
+    }
     if (next.phaseStep === 'netEscape' && next.netEscape) {
       const pendingId = next.netEscape.stage === 'drag'
         ? Object.keys(next.netEscape.drag ?? {}).find((id) => {

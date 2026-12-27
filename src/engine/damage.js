@@ -4,6 +4,7 @@ import {rollDice, rolld6} from './rng.js';
 import {lookupCriticalHit, lookupWoundStun, netFactor, parseArmorCode} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {resolveTridentBreakCheck} from './trident.js';
+import {isActiveFighter, isTeamMatch, livingFighters, remainingSides} from './teams.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
@@ -154,7 +155,7 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
   return entry;
 };
 
-const killGladiator = (state, gladiator, reason, rule) => {
+export const killGladiator = (state, gladiator, reason, rule) => {
   if (gladiator.alive === false) {
     return;
   }
@@ -763,7 +764,7 @@ export const stumbleCriticalForcesStumble = (gladiator, leavesHex, rng) => {
   return {forced: rolls.includes(1), rolls, rule: '9.5 STU / 9.51'};
 };
 
-export const finishMatch = (state, winnerId = null) => {
+export const finishMatch = (state, winnerId = null, extra = {}) => {
   if (state.victory) {
     return state.victory;
   }
@@ -773,16 +774,37 @@ export const finishMatch = (state, winnerId = null) => {
       killGladiator(state, gladiator, 'Mortal wound at end of match', '9.5 M');
     }
   });
+  const winnerTeamId = extra.winnerTeamId ?? winner?.teamId ?? null;
+  const winnerIds = extra.winnerIds
+    ?? (winnerTeamId
+      ? state.gladiators.filter((gladiator) => gladiator.teamId === winnerTeamId).map((gladiator) => gladiator.id)
+      : (winner ? [winner.id] : []));
   state.status = 'ended';
-  state.winnerId = winner?.id ?? null;
+  state.winnerId = winner?.id ?? winnerIds[0] ?? null;
+  state.winnerTeamId = winnerTeamId;
   state.victory = {
-    winnerId: winner?.id ?? null,
-    winnerName: winner?.name ?? null,
-    draw: !winner,
+    winnerId: state.winnerId,
+    winnerName: extra.winnerName
+      ?? (winnerTeamId ? `Team ${winnerTeamId}` : (winner?.name ?? null)),
+    winnerTeamId,
+    winnerIds,
+    draw: extra.draw ?? (!winner && winnerIds.length === 0),
+    combatMode: state.combatMode ?? 'ffa',
+    missus: (state.missusHistory ?? []).map((entry) => ({
+      loserId: entry.loserId,
+      winnerId: entry.winnerId,
+      result: entry.result,
+      spared: Boolean(entry.spared),
+      netCf: entry.netCf ?? null,
+      dieRoll: entry.dieRoll ?? null,
+    })),
     summary: state.gladiators.map((gladiator) => ({
       id: gladiator.id,
       name: gladiator.name,
+      teamId: gladiator.teamId ?? null,
       alive: gladiator.alive !== false,
+      leftArena: Boolean(gladiator.leftArena),
+      missus: gladiator.missus ?? null,
       conscious: gladiator.conscious !== false,
       mortal: Boolean(gladiator.mortal),
       cf: gladiator.cf?.current ?? 0,
@@ -798,10 +820,26 @@ export const evaluateMatchEnd = (state) => {
   if (state.status === 'ended') {
     return state.victory ?? null;
   }
-  const living = state.gladiators.filter((gladiator) => gladiator.alive !== false);
-  if (living.length > 1) {
+  if (state.phaseStep === 'missus' && state.missus && !state.missus.resolved && state.missus.stage !== 'verdict') {
     return null;
   }
+  const sides = remainingSides(state);
+  if (sides.length > 1) {
+    return null;
+  }
+  if (isTeamMatch(state)) {
+    const winnerTeamId = sides[0] ?? null;
+    const winner = livingFighters(state).find((gladiator) => gladiator.teamId === winnerTeamId) ?? null;
+    return finishMatch(state, winner?.id ?? null, {
+      winnerTeamId,
+      winnerIds: winnerTeamId
+        ? state.gladiators.filter((gladiator) => gladiator.teamId === winnerTeamId).map((gladiator) => gladiator.id)
+        : [],
+      winnerName: winnerTeamId ? `Team ${winnerTeamId}` : null,
+      draw: !winnerTeamId,
+    });
+  }
+  const living = state.gladiators.filter(isActiveFighter);
   const winner = living.length === 1 ? living[0] : null;
   return finishMatch(state, winner?.id ?? null);
 };

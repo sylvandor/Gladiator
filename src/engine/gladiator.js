@@ -129,6 +129,12 @@ export const createGladiator = ({
     facing: 0,
     controller: 'human',
     aiStyle: 'balanced',
+    teamId: null,
+    cfAllocatedAttack: 0,
+    cfAllocatedDefense: 0,
+    netCfSpentMatch: 0,
+    leftArena: false,
+    missus: null,
   };
 };
 

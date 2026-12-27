@@ -52,6 +52,7 @@ export {
   setSetupPlayerCount,
   setSetupPlayMode,
   setSetupAdvancedGame,
+  setSetupCombatMode,
   updateSetupGladiator,
   rollSetupGladiator,
   rollAllSetup,
@@ -233,6 +234,30 @@ export {
   applyEnduranceAtTurnStart,
 } from './endurance.js';
 export {voluntarySurrender} from './surrender.js';
+export {
+  COMBAT_MODES,
+  TEAM_IDS,
+  isTeamMatch,
+  isActiveFighter,
+  areEnemies,
+  livingEnemiesOf,
+  remainingSides,
+  teamLabel,
+} from './teams.js';
+export {
+  lookupMissus,
+  missusColumnIndex,
+  matchCfTotals,
+  beginMomentOfTruth,
+  maybeBeginMomentOfTruth,
+  chooseMissusAppeal,
+  chooseMissusDispatch,
+  acknowledgeMissusVerdict,
+  findMomentOfTruthCases,
+  recordLockedAllocation,
+} from './missus.js';
+export {opponentsOf} from './allocation.js';
+export {applyMultiOpponentPivots, chooseMultiOpponentFacing} from './frontage.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {

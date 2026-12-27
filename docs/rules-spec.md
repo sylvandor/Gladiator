@@ -517,8 +517,8 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 |---|---|---|---|---|---|
 | 1 | Down | Down | Down | Down | Down |
 | 2 | Down | Down | Down | Down | Up |
-| 3 | Down | Down | Up | Up | Up |
-| 4 | Down | Up | Up | Up | Up |
+| 3 | Down | Down | Down | Up | Up |
+| 4 | Down | Down | Up | Up | Up |
 | 5 | Down | Up | Up | Up | Up |
 | 6 | Up | Up | Up | Up | Up |
 

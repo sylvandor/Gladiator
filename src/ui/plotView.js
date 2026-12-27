@@ -404,8 +404,21 @@ const logLine = (entry, state) => {
       const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
       return `${loser} surrendered.`;
     }
+    case 'momentOfTruth': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
+      return `Moment of Truth: ${loser} appeals to the crowd before ${winner} (${entry.rule ?? '19.1'}).`;
+    }
+    case 'missusResolved': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} Missus chart: attack ${entry.attackCf} − defense ${entry.defenseCf} = ${entry.netCf}${entry.dieRoll != null ? `, die ${entry.dieRoll}` : ', automatic Down'} → ${entry.verdict} (19.2).`;
+    }
+    case 'missusDispatched': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} was dispatched without a crowd appeal (19.24).`;
+    }
     case 'matchEnded':
-      return entry.draw ? 'Match over: no living gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
+      return entry.draw ? 'Match over: no remaining side holds the arena.' : `Match over: ${entry.winnerName} wins.`;
     case 'stumbleCritical':
       return `${name ?? 'Gladiator'} stumbles from a critical hit (STU).`;
     case 'combatAttackCancelled':

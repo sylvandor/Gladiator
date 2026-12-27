@@ -13,6 +13,7 @@ import {createMatch} from './setup.js';
 import {voluntarySurrender} from './surrender.js';
 import {PHASES_PER_TURN} from './turn.js';
 import {reduce} from './reducer.js';
+import {acknowledgeMissusVerdict} from './missus.js';
 
 export const ROOM_CODE_PATTERN = /^GLAD-[A-HJ-NP-Z2-9]{4}$/;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -72,12 +73,14 @@ const defaultMatchOptions = (options = {}) => {
     {id: 'g1', playerId: 'p1', name: 'Spartacus', type: 'medium'},
     {id: 'g2', playerId: 'p2', name: 'Crixus', type: 'medium'},
   ];
-  if (gladiators.length !== 2) {
-    throw new OnlineError('Online invite matches are 2-player Basic Game only.', 400, 'player_count');
+  if (gladiators.length < 2 || gladiators.length > 4) {
+    throw new OnlineError('Online invite matches support 2-4 gladiators.', 400, 'player_count');
   }
   return {
     seed: options.seed ?? 1981,
     playMode: 'online',
+    advancedGame: Boolean(options.advancedGame),
+    combatMode: options.combatMode === 'team' && gladiators.length === 4 ? 'team' : 'ffa',
     gladiators: gladiators.map((entry, index) => ({
       ...entry,
       id: entry.id ?? `g${index + 1}`,
@@ -290,13 +293,19 @@ const applyAdvanceStep = (state) => {
     return state;
   }
   if (!state.plotting?.revealed) {
-    throw new OnlineError('Both players must lock secret plots before resolution.', 409, 'plots_unlocked');
+    throw new OnlineError('All players must lock secret plots before resolution.', 409, 'plots_unlocked');
   }
   if (state.phaseStep === 'netEscape') {
     throw new OnlineError('Net escape choices must be locked before combat (17.351).', 409, 'net_escape_unlocked');
   }
+  if (state.phaseStep === 'missus') {
+    if (state.missus?.stage === 'verdict') {
+      return resolveNextPhase(acknowledgeMissusVerdict(state));
+    }
+    throw new OnlineError('The Moment of Truth must be resolved first.', 409, 'missus_pending');
+  }
   if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
-    throw new OnlineError('Both players must lock combat allocations first.', 409, 'allocations_unlocked');
+    throw new OnlineError('All engaged players must lock combat allocations first.', 409, 'allocations_unlocked');
   }
   if (state.phaseStep === 'combat' && state.combat && state.combat.revealed && state.combat.stage !== 'resolved') {
     return resolveCombatPhase(state);
@@ -378,6 +387,18 @@ export const applyOnlineAction = (room, {
       case 'surrender':
       case 'SURRENDER':
         state = voluntarySurrender(state, gladiatorId);
+        break;
+      case 'missusAppeal':
+      case 'MISSUS_APPEAL':
+        state = reduce(state, {type: 'MISSUS_APPEAL'});
+        break;
+      case 'missusDispatch':
+      case 'MISSUS_DISPATCH':
+        state = reduce(state, {type: 'MISSUS_DISPATCH'});
+        break;
+      case 'acknowledgeMissus':
+      case 'ACKNOWLEDGE_MISSUS':
+        state = reduce(state, {type: 'ACKNOWLEDGE_MISSUS'});
         break;
       case 'lockNetFree':
       case 'LOCK_NET_FREE':

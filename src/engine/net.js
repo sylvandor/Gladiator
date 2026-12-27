@@ -14,6 +14,7 @@ import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
+import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -496,6 +497,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
       return;
     }
     attacker.netCfSpent = (attacker.netCfSpent ?? 0) + legality.cost;
+    attacker.netCfSpentMatch = (attacker.netCfSpentMatch ?? 0) + legality.cost;
     attacker.net = {held: false, dropped: false};
     lockNet(attacker, state, kind);
 
@@ -804,13 +806,20 @@ export const resolveNetDrags = (state) => {
         gladiatorId: target.id,
         attackerId: retiarius.id,
         rule: '17.353 / 19',
-        note: 'Moment of Truth is resolved in the following Advanced Game issue.',
+      });
+      beginMomentOfTruth(next, {
+        loserId: target.id,
+        winnerId: retiarius.id,
+        rule: '17.353 / 19.1',
+        reason: 'ensnared',
       });
     }
   });
   next.rngState = rng.getState();
   next.netEscape = null;
-  next.phaseStep = 'combat';
+  if (next.phaseStep !== 'missus') {
+    next.phaseStep = 'combat';
+  }
   return next;
 };
 

@@ -1,6 +1,7 @@
 import {BODY_AREAS} from './setupDraft.js';
 import {positionalAdvantageForAttack} from './positional.js';
-import {canAttackTarget, isCombatCapable} from './frontage.js';
+import {canAttackTarget, isCombatCapable, isInCombatFront} from './frontage.js';
+import {areEnemies} from './teams.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -15,39 +16,86 @@ export const emptyAllocation = () => ({
 export const baseCombatFactors = (gladiator) =>
   (gladiator?.cf?.current ?? 0) - (gladiator?.stun ?? 0);
 
-export const opponentOf = (state, gladiatorId) => {
-  const engagement = (state.combat?.engagements ?? []).find((entry) =>
-    entry.gladiatorIds.includes(gladiatorId),
-  );
-  if (!engagement) {
-    return null;
-  }
-  const opponentId = engagement.gladiatorIds.find((id) => id !== gladiatorId);
-  return state.gladiators.find((gladiator) => gladiator.id === opponentId) ?? null;
+export const opponentsOf = (state, gladiatorId) => {
+  const self = state.gladiators.find((entry) => entry.id === gladiatorId);
+  const ids = [];
+  (state.combat?.engagements ?? []).forEach((entry) => {
+    if (!entry.gladiatorIds.includes(gladiatorId)) {
+      return;
+    }
+    entry.gladiatorIds.forEach((id) => {
+      if (id !== gladiatorId && !ids.includes(id)) {
+        ids.push(id);
+      }
+    });
+  });
+  return ids
+    .map((id) => state.gladiators.find((gladiator) => gladiator.id === id))
+    .filter((gladiator) => gladiator && areEnemies(state, self, gladiator));
 };
 
-export const positionalAdvantageForGladiator = (state, gladiatorId) => {
-  const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
-  const opponent = opponentOf(state, gladiatorId);
-  if (!gladiator || !opponent) {
-    return {total: 0, diagram: 0, cumulative: 0, eligible: false, parts: []};
-  }
+export const opponentOf = (state, gladiatorId) => opponentsOf(state, gladiatorId)[0] ?? null;
 
+const positionalAdvantageAgainst = (state, gladiator, opponent) => {
   const engagement = (state.combat?.engagements ?? []).find((entry) =>
-    entry.gladiatorIds.includes(gladiatorId),
+    entry.gladiatorIds.includes(gladiator.id) && entry.gladiatorIds.includes(opponent.id),
   );
-  const rotated = Boolean(engagement?.rotated?.[gladiatorId] ?? state.combat?.rotated?.[gladiatorId]);
+  const rotated = Boolean(engagement?.rotated?.[gladiator.id] ?? state.combat?.rotated?.[gladiator.id]);
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
   const stumbling = executed?.notation === 'S' || Boolean(opponent.mustStumble);
+  const outsideFront = !isInCombatFront(opponent, gladiator, 1)
+    && !isInCombatFront(opponent, gladiator, 2)
+    && !isInCombatFront(opponent, gladiator, 3);
 
-  return positionalAdvantageForAttack(gladiator, opponent, {
-    attackerRotated: rotated,
-    defenderFacing,
-    stumbling,
-    rolling: executed?.notation?.startsWith('RO'),
-  });
+  if (outsideFront) {
+    return {
+      total: 0,
+      diagram: 0,
+      cumulative: 0,
+      eligible: false,
+      parts: [],
+      reason: '20.5 attacker outside the defender combat front receives no positional advantage',
+      targetId: opponent.id,
+    };
+  }
+
+  return {
+    ...positionalAdvantageForAttack(gladiator, opponent, {
+      attackerRotated: rotated,
+      defenderFacing,
+      stumbling,
+      rolling: executed?.notation?.startsWith('RO'),
+    }),
+    targetId: opponent.id,
+  };
+};
+
+export const positionalAdvantageForGladiator = (state, gladiatorId, targetId = null) => {
+  const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
+  const opponents = opponentsOf(state, gladiatorId);
+  const opponent = targetId
+    ? opponents.find((entry) => entry.id === targetId) ?? state.gladiators.find((entry) => entry.id === targetId)
+    : (opponents[0] ?? null);
+  if (!gladiator || !opponent) {
+    return {total: 0, diagram: 0, cumulative: 0, eligible: false, parts: [], byTarget: {}};
+  }
+
+  if (!targetId && opponents.length > 1) {
+    const byTarget = {};
+    let best = {total: 0, diagram: 0, cumulative: 0, eligible: false, parts: []};
+    opponents.forEach((entry) => {
+      const pa = positionalAdvantageAgainst(state, gladiator, entry);
+      byTarget[entry.id] = pa;
+      if ((pa.eligible ? pa.total : 0) > (best.eligible ? best.total : 0)) {
+        best = pa;
+      }
+    });
+    return {...best, byTarget};
+  }
+
+  return positionalAdvantageAgainst(state, gladiator, opponent);
 };
 
 const stumblingThisPhase = (state, gladiator) => {
@@ -91,6 +139,7 @@ export const normalizeAllocation = (allocation = {}) => {
       area: areaId(attack.area ?? attack.bodyArea),
       cf: Number(attack.cf ?? 0),
       order: Number(attack.order ?? index + 1),
+      targetId: attack.targetId ?? attack.defenderId ?? null,
     }))
     .filter((attack) => attack.cf > 0)
     .sort((a, b) => a.order - b.order)
@@ -115,11 +164,13 @@ export const allocationTotals = (allocation) => {
 export const validateAllocation = (state, gladiatorId, allocation) => {
   const errors = [];
   const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
-  const opponent = opponentOf(state, gladiatorId);
+  const opponents = opponentsOf(state, gladiatorId);
+  const opponent = opponents[0] ?? opponentOf(state, gladiatorId);
   const normalized = normalizeAllocation(allocation);
   const pool = availableCombatFactors(state, gladiatorId);
   const totals = allocationTotals(normalized);
-  const canAttack = canAttackTarget(gladiator, opponent);
+  const canAttack = opponents.some((entry) => canAttackTarget(gladiator, entry))
+    || canAttackTarget(gladiator, opponent);
 
   if (!isCombatCapable(gladiator)) {
     errors.push('Only a conscious living gladiator may allocate combat factors.');
@@ -131,15 +182,25 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
 
   const seenAreas = new Set();
   normalized.attacks.forEach((attack) => {
+    const targetId = attack.targetId ?? (opponents.length === 1 ? opponents[0].id : opponent?.id ?? null);
+    const target = state.gladiators.find((entry) => entry.id === targetId) ?? opponent;
+    attack.targetId = target?.id ?? targetId;
     if (![1, 2, 3, 4, 5].includes(attack.area)) {
       errors.push('Each attack must name body area 1 Head, 2 Chest, 3 Groin, 4 Arms, or 5 Legs.');
     }
-    if (seenAreas.has(attack.area)) {
+    const areaKey = `${attack.targetId ?? 'none'}:${attack.area}`;
+    if (seenAreas.has(areaKey)) {
       errors.push('All CFs allocated to the same body area constitute a single attack (8.41).');
     }
-    seenAreas.add(attack.area);
+    seenAreas.add(areaKey);
     if (!Number.isInteger(attack.cf) || attack.cf < 1) {
       errors.push('An attack must use at least 1 CF (8.5).');
+    }
+    if (target && !areEnemies(state, gladiator, target)) {
+      errors.push('A gladiator may not attack a teammate.');
+    }
+    if (target && !canAttackTarget(gladiator, target)) {
+      errors.push('This gladiator cannot attack that target in the current combat front (8.1, 8.11, 15.3, 20.4).');
     }
   });
 
@@ -149,7 +210,9 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
 
   const half = pool.available === 1 ? 1 : Math.floor(pool.available / 2);
   normalized.attacks.forEach((attack) => {
-    if (attack.cf > half) {
+    const target = state.gladiators.find((entry) => entry.id === attack.targetId) ?? opponent;
+    const outsideFront = target && gladiator && !isInCombatFront(target, gladiator, 1);
+    if (attack.cf > half && !outsideFront) {
       errors.push(
         `No more than half the available CFs, rounded down, may attack one body area (8.31). Limit ${half}.`,
       );

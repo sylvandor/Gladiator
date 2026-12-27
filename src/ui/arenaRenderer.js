@@ -495,6 +495,13 @@ const drawGladiatorToken = (ctx, gladiator, index, selected) => {
   ctx.lineWidth = selected ? 2.2 : 1.2;
   ctx.strokeStyle = selected ? token.palette.accent : '#2a2118';
   ctx.stroke();
+  if (token.teamId) {
+    ctx.beginPath();
+    ctx.ellipse(0, 1.5 * scale, 10.2 * scale, (bodyLength * 0.62 + 3) * scale, 0, 0, Math.PI * 2);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = token.teamId === 'A' ? '#c4a35a' : '#7ec8e3';
+    ctx.stroke();
+  }
 
   ctx.beginPath();
   ctx.ellipse(-6.2 * scale, 1.2 * scale, 2.5 * scale, 3.4 * scale, 0.2, 0, Math.PI * 2);

@@ -31,6 +31,24 @@ export const guidedStepModel = (state, view = 'match') => {
       primary: '[data-action="start-match"]',
     };
   }
+  if (state.phaseStep === 'missus' && state.missus) {
+    const loser = state.gladiators.find((gladiator) => gladiator.id === state.missus.loserId);
+    if (state.missus.stage === 'choice') {
+      return {
+        step: 'Moment of Truth',
+        prompt: `${loser?.name ?? 'The downed gladiator'} is helpless. Another enemy remains, so the victor may dispatch or allow a Missus appeal (19.24).`,
+        primary: '#missus-appeal',
+      };
+    }
+    return {
+      step: 'Moment of Truth',
+      prompt: state.missus.spared
+        ? `${loser?.name ?? 'The downed gladiator'} received Missus and may leave the arena alive (19.23).`
+        : `${loser?.name ?? 'The downed gladiator'} received Pollice Verso and is dispatched (19.22).`,
+      primary: '#missus-continue',
+    };
+  }
+
   if (state.status === 'ended') {
     const winner = state.victory?.winnerName ?? 'No winner';
     return {

@@ -4,6 +4,7 @@ import {createSeededRng} from './rng.js';
 import {STATE_VERSION} from './serialize.js';
 import {beginSecretTurn, isSecretPlayMode} from './plotting.js';
 import {initializeMatchProgress} from './turn.js';
+import {COMBAT_MODES, defaultTeamId} from './teams.js';
 
 const assertPlayerCount = (count) => {
   if (count < 2 || count > 4) {
@@ -16,6 +17,8 @@ export const createMatch = ({
   players,
   gladiators,
   playMode = 'sandbox',
+  advancedGame = false,
+  combatMode = COMBAT_MODES.FFA,
 } = {}) => {
   const setups = gladiators ?? players;
   if (!Array.isArray(setups)) {
@@ -28,6 +31,9 @@ export const createMatch = ({
   const usedCounterIds = new Set();
   const opponentIsRetiarius = setups.some((entry) => entry.type === 'retiarius');
   const placement = startingPlacement(setups.length);
+  const resolvedCombatMode = combatMode === COMBAT_MODES.TEAM && setups.length === 4
+    ? COMBAT_MODES.TEAM
+    : COMBAT_MODES.FFA;
 
   const created = setups.map((entry, index) => {
     const gladiator = createGladiator({
@@ -45,6 +51,12 @@ export const createMatch = ({
       ...gladiator,
       controller: entry.controller === 'ai' ? 'ai' : 'human',
       aiStyle: entry.aiStyle ?? 'balanced',
+      teamId: entry.teamId ?? defaultTeamId(index, setups.length, resolvedCombatMode),
+      cfAllocatedAttack: 0,
+      cfAllocatedDefense: 0,
+      netCfSpentMatch: 0,
+      leftArena: false,
+      missus: null,
       position: placement[index].position,
       facing: placement[index].facing,
     };
@@ -70,11 +82,17 @@ export const createMatch = ({
     combat: null,
     phaseStep: 'plot',
     playMode,
+    advancedGame: Boolean(advancedGame),
+    combatMode: resolvedCombatMode,
+    missus: null,
+    missusHistory: [],
     log: [
       {
         type: 'matchCreated',
         seed,
         playerCount: created.length,
+        advancedGame: Boolean(advancedGame),
+        combatMode: resolvedCombatMode,
       },
     ],
   };

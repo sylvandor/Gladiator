@@ -139,6 +139,8 @@ export const logSheetModel = (gladiator, index = 0) => {
     name: gladiator.name,
     type: gladiator.type,
     typeLabel: typeLabel(gladiator.type),
+    teamId: gladiator.teamId ?? null,
+    teamLabel: gladiator.teamId ? `Team ${gladiator.teamId}` : null,
     counterId: gladiator.counterId,
     hex: formatHex(gladiator.position),
     facing: gladiator.facing,

@@ -1,4 +1,6 @@
-import {finishMatch} from './damage.js';
+import {evaluateMatchEnd, finishMatch} from './damage.js';
+import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
+import {livingEnemiesOf, livingFighters} from './teams.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -8,20 +10,39 @@ export const voluntarySurrender = (state, gladiatorId) => {
     throw new Error('The match is already over.');
   }
   const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
-  if (!gladiator || gladiator.alive === false) {
+  if (!gladiator || gladiator.alive === false || gladiator.leftArena) {
     throw new Error('Only a living gladiator may surrender.');
   }
-  const remaining = next.gladiators.filter((entry) => entry.id !== gladiator.id && entry.alive !== false);
-  const winner = remaining.length === 1 ? remaining[0] : null;
+  const enemies = livingEnemiesOf(next, gladiator.id);
+  const armed = enemies.find((entry) => entry.weapon?.held && !entry.weapon?.dropped) ?? enemies[0] ?? null;
   next.log = [
     ...(next.log ?? []),
     {
       type: 'voluntarySurrender',
       loserId: gladiator.id,
-      winnerId: winner?.id ?? null,
+      winnerId: armed?.id ?? null,
       rule: '15.6 voluntary',
     },
   ];
-  finishMatch(next, winner?.id ?? null);
+
+  if (isAdvancedGame(next) && armed) {
+    gladiator.posture = 'prone';
+    beginMomentOfTruth(next, {
+      loserId: gladiator.id,
+      winnerId: armed.id,
+      rule: '19 / voluntary',
+      reason: 'voluntary',
+    });
+    return next;
+  }
+
+  gladiator.alive = false;
+  gladiator.conscious = false;
+  const remaining = livingFighters(next);
+  if (remaining.length <= 1) {
+    finishMatch(next, remaining[0]?.id ?? null);
+  } else {
+    evaluateMatchEnd(next);
+  }
   return next;
 };

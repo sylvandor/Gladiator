@@ -50,7 +50,7 @@ export const renderOnlineLobby = (root, lobby) => {
       <ul class="online-lobby__seats">${seats}</ul>
       <p>${lobby.waitingForOpponent || lobby.status === 'waiting'
         ? 'Waiting for your friend to join…'
-        : 'Both players are seated. Entering the arena.'}</p>
+        : 'All seats are filled. Entering the arena.'}</p>
       <p class="order-hint" ${lobby.error ? '' : 'hidden'}>${escapeHtml(lobby.error ?? '')}</p>
       <div class="phase-actions">
         <button type="button" class="primary-btn" data-action="copy-invite" data-testid="copy-invite">Copy Invite Link</button>

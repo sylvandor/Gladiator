@@ -26,6 +26,11 @@ import {
 import {throwHeldItem} from './equipment.js';
 import {voluntarySurrender} from './surrender.js';
 import {
+  acknowledgeMissusVerdict,
+  chooseMissusAppeal,
+  chooseMissusDispatch,
+} from './missus.js';
+import {
   abandonNet,
   allocateDragCf,
   allocateNetFree,
@@ -104,6 +109,12 @@ export const reduce = (state, action) => {
       return throwHeldItem(state, action.payload ?? {});
     case 'SURRENDER':
       return voluntarySurrender(state, action.payload?.gladiatorId);
+    case 'MISSUS_APPEAL':
+      return chooseMissusAppeal(state);
+    case 'MISSUS_DISPATCH':
+      return chooseMissusDispatch(state);
+    case 'ACKNOWLEDGE_MISSUS':
+      return acknowledgeMissusVerdict(state);
     case 'ALLOCATE_NET_FREE':
       return allocateNetFree(state, action.payload?.gladiatorId, action.payload?.netFree);
     case 'LOCK_NET_FREE': {

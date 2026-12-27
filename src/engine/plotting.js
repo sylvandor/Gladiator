@@ -40,7 +40,7 @@ export const PLOTTING_STAGES = {
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
 export const isLivingPlotter = (gladiator) =>
-  gladiator?.alive !== false && gladiator?.conscious !== false;
+  gladiator?.alive !== false && gladiator?.conscious !== false && !gladiator?.leftArena;
 
 export const livingPlotters = (state) =>
   (state.gladiators ?? []).filter(isLivingPlotter);
@@ -554,6 +554,14 @@ export const resolveNextPhase = (state) => {
 
   if (current.phaseStep === 'netEscape') {
     return current;
+  }
+
+  if (current.phaseStep === 'missus') {
+    const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
+    if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
+      return beginSecretTurn(advanced, advanced.playMode);
+    }
+    return advanced;
   }
 
   if (current.phaseStep === 'combat') {

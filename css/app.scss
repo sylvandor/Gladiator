@@ -292,6 +292,34 @@ select {
   gap: 1rem;
 }
 
+.log-sheets[data-count="3"],
+.log-sheets[data-count="4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.log-sheet-tabs {
+  display: none;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+}
+
+.log-sheet-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 40px;
+}
+
+.log-sheet-tab.is-selected {
+  outline: 2px solid var(--gold);
+}
+
+.team-badge {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .setup-grid {
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
@@ -1143,6 +1171,20 @@ select {
 
   .log-sheet__wounds {
     grid-template-columns: 1fr;
+  }
+
+  .log-sheets[data-count="3"],
+  .log-sheets[data-count="4"] {
+    grid-template-columns: 1fr;
+  }
+
+  .log-sheet-tabs {
+    display: flex;
+  }
+
+  .log-sheets[data-count="3"] .log-sheet:not(.is-active),
+  .log-sheets[data-count="4"] .log-sheet:not(.is-active) {
+    display: none;
   }
 
   .body-silhouette svg {

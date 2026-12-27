@@ -29,6 +29,11 @@ import {
   stumbleCriticalForcesStumble,
 } from './damage.js';
 import {cubeEquals} from './hex.js';
+import {
+  acknowledgeMissusVerdict,
+  isAdvancedGame,
+  maybeBeginMomentOfTruth,
+} from './missus.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {
   beginNetEscapeWindow,
@@ -309,6 +314,20 @@ export const executeMovementStep = (state, options = {}) => {
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
   markStunAtMovementStart(next);
+  next.gladiators.forEach((gladiator) => {
+    gladiator.startedPhasePosture = gladiator.posture ?? 'standing';
+    gladiator.allowedToWriteOrdersThisPhase = gladiator.alive !== false
+      && gladiator.conscious !== false
+      && !gladiator.leftArena
+      && (
+        Boolean(gladiator.mustStumble)
+        || (gladiator.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
+      );
+  });
+  if (isAdvancedGame(next) && maybeBeginMomentOfTruth(next)) {
+    next.rngState = rng.getState();
+    return next;
+  }
 
   const starts = {};
   next.gladiators.forEach((gladiator) => {
@@ -318,14 +337,8 @@ export const executeMovementStep = (state, options = {}) => {
       posture: gladiator.posture,
       mustStumble: Boolean(gladiator.mustStumble),
     };
-    gladiator.startedPhasePosture = gladiator.posture ?? 'standing';
+    gladiator.startedPhasePosture = gladiator.startedPhasePosture ?? gladiator.posture ?? 'standing';
     gladiator.collidedThisPhase = false;
-    gladiator.allowedToWriteOrdersThisPhase = gladiator.alive !== false
-      && gladiator.conscious !== false
-      && (
-        Boolean(gladiator.mustStumble)
-        || (gladiator.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
-      );
   });
 
   const planned = next.gladiators.map((gladiator) => {
@@ -434,6 +447,10 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
+  if (collisionResult.missus || next.phaseStep === 'missus') {
+    next.rngState = rng.getState();
+    return next;
+  }
   const collidedIds = new Set(
     (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
   );
@@ -514,6 +531,9 @@ export const continueAfterNetEscape = (state) => {
 
 export const resolveCombatHook = (state) => {
   const begun = beginCombatPhase(state);
+  if (begun.missus || begun.state.phaseStep === 'missus') {
+    return begun.state;
+  }
   if (begun.skipped) {
     return advanceAfterCombat(begun.state);
   }
@@ -571,6 +591,21 @@ export const advancePhaseStep = (state) => {
         return current;
       }
       return finishCombatAndAdvance(current, advanceAfterCombat);
+    case 'missus': {
+      let next = current;
+      if (next.missus?.stage === 'choice' || next.missus?.stage === 'appeal') {
+        return next;
+      }
+      if (next.missus?.stage === 'verdict' && !next.missus.resolved) {
+        next = acknowledgeMissusVerdict(next);
+      }
+      if (next.status === 'ended') {
+        next.missus = next.missus ? {...next.missus, resolved: true} : null;
+        return next;
+      }
+      next.missus = null;
+      return advanceAfterCombat(next);
+    }
     default:
       return executeMovementStep(current);
   }
@@ -581,13 +616,16 @@ export const advancePhase = (state, options = {}) => {
   if (next.status === 'ended') {
     return next;
   }
+  if (next.phaseStep === 'missus') {
+    return advancePhaseStep(next);
+  }
   if ((next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online') && !next.plotting?.revealed) {
     throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
   }
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next, options);
   }
-  if (next.status === 'ended') {
+  if (next.status === 'ended' || next.phaseStep === 'missus') {
     return next;
   }
   if (next.phaseStep === 'stunRecovery') {

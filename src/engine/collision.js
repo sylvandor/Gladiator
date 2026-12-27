@@ -12,6 +12,8 @@ import {previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
 import {finishMatch} from './damage.js';
+import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
+import {areEnemies} from './teams.js';
 import {lookupWoundStun} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 
@@ -623,9 +625,23 @@ const proneSurrender = (state, traces, collision) => {
     loserId: prone.gladiator.id,
     hex: collision.hex,
     rule: '7.4 / 19.1',
-    note: 'Basic Game: the prone gladiator surrenders and the match ends. Advanced Game proceeds to Moment of Truth.',
+    note: isAdvancedGame(state)
+      ? 'Advanced Game: Moment of Truth follows the prone collision (7.4 / 19.1).'
+      : 'Basic Game: the prone gladiator surrenders and the match ends.',
   });
-  finishMatch(state, other.gladiator.id);
+  if (isAdvancedGame(state)) {
+    beginMomentOfTruth(state, {
+      loserId: prone.gladiator.id,
+      winnerId: other.gladiator.id,
+      rule: '7.4 / 19.1',
+      reason: 'proneCollision',
+    });
+    return true;
+  }
+  const remaining = state.gladiators.filter((gladiator) =>
+    gladiator.id !== prone.gladiator.id && gladiator.alive !== false && !gladiator.leftArena,
+  );
+  finishMatch(state, remaining.length === 1 ? other.gladiator.id : null);
   return true;
 };
 
@@ -788,7 +804,7 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
     }
   });
 
-  const queue = detectCollisions(working);
+  const queue = detectCollisions(working).slice().sort((left, right) => left.id.localeCompare(right.id));
   if (queue.length === 0) {
     state.log.push({
       type: 'noCollision',
@@ -814,7 +830,7 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
   while (queue.length && guard < 24) {
     guard += 1;
     const collision = queue.shift();
-    const ids = livingIds(state, collision.gladiatorIds);
+    const ids = livingIds(state, collision.gladiatorIds).slice().sort();
     if (ids.length < 2) {
       continue;
     }
@@ -834,7 +850,12 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
       }
       const result = resolvePair(state, working, collision, pair, rng, choices);
       if (result?.ended) {
-        return {traces: working, collisions: resolved, ended: true};
+        return {
+          traces: working,
+          collisions: resolved,
+          ended: true,
+          missus: Boolean(state.missus),
+        };
       }
       if (result?.event) {
         resolved.push(result.event);
