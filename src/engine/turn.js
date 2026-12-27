@@ -345,15 +345,8 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
-  const displacedDefenders = new Set(
-    (collisionResult.collisions ?? [])
-      .filter((entry) => entry.defenderDisplaced)
-      .map((entry) => entry.defenderId),
-  );
   collisionResult.traces.forEach((trace) => {
-    if (!displacedDefenders.has(trace.gladiatorId)) {
-      checkVoluntaryBackwardStumble(next, trace, rng);
-    }
+    checkVoluntaryBackwardStumble(next, trace, rng);
     const executed = next.executed[trace.gladiatorId][next.phase];
     const gladiator = findGladiator(next, trace.gladiatorId);
     if (gladiator.posture === 'prone' || gladiator.conscious === false) {

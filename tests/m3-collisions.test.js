@@ -626,6 +626,47 @@ describe('Codex collision follow-up', () => {
     expect(resolved.impactFactors.g1.positionalAdvantage.suppressedByErrata75).toBe(false);
   });
 
+  it('counts earlier backward Quick Move hexes in a forced-object stumble check (14.2)', () => {
+    const twoSouth = neighborInDirection(south, 3);
+    const threeSouth = neighborInDirection(twoSouth, 3);
+    let state = startedMatch(['heavy', 'light']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {
+            ...gladiator,
+            characteristics: {tr: 16, st: 5, ag: 4, con: 4, w: 18},
+            stun: 0,
+          }
+          : {
+            ...gladiator,
+            characteristics: {tr: 4, st: -2, ag: -2, con: 4, w: 10},
+            stun: 2,
+          }
+      )),
+      droppedItems: [{id: 'item-1', kind: 'weapon', position: threeSouth}],
+    };
+    state = placeFacing(state, 'g1', south, 3);
+    state = placeFacing(state, 'g2', origin, 0);
+    state = plotAndMove(state, {g1: 'F', g2: '(Q)B'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.defenderId).toBe('g2');
+    expect(resolved.defenderDisplaced).toBe(true);
+    const defender = state.gladiators.find((gladiator) => gladiator.id === 'g2');
+    expect(cubeEquals(defender.position, threeSouth)).toBe(true);
+    const check = state.log.find((entry) =>
+      entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === 'g2',
+    );
+    expect(check).toBeTruthy();
+    expect(check.backwardHexes).toBe(3);
+    expect(check.sidestepHexes).toBe(0);
+    const expectedTotal = check.rolls[0] + check.rolls[1] - check.stun - 6;
+    expect(check.total).toBe(expectedTotal);
+    expect(check.stumbled).toBe(expectedTotal <= 1);
+  });
+
   it('suppresses positional advantage when the stationary opponent changes facing (errata 7.5)', () => {
     let state = startedMatch(['medium', 'heavy']);
     state = placeFacing(state, 'g1', origin, 3);
