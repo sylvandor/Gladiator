@@ -254,7 +254,8 @@ export const executeMovementStep = (state) => {
   });
 
   planned.forEach(({gladiator, validation}) => {
-    if (gladiator.mustStumble || validation.order?.family === 'S') {
+    const voluntaryStumble = validation.ok && validation.order?.family === 'S';
+    if (gladiator.mustStumble || voluntaryStumble) {
       const fell = applyStumbleFallCheck(next, gladiator, rng);
       gladiator.fellDuringStumble = fell;
     } else {

@@ -152,7 +152,7 @@ export const turnPlotFor = (state, gladiatorId) =>
     return {
       phase,
       hidden,
-      notation: hidden ? '' : (executed?.notation || plotted?.notation || ''),
+      notation: hidden || !executed ? '' : (executed.notation || ''),
       current: state.phase === phase,
     };
   });
