@@ -418,9 +418,10 @@ export const startApp = () => {
     const hotseat = isSecretPlay(game);
     const onlinePlay = game.playMode === 'online';
     const plotting = hotseat && game.plotting?.stage === 'plotting'
+      && game.phaseStep !== 'missus'
       && !(onlinePlay && game.plotting?.locked?.[online?.gladiatorId]);
     const gladiator = plotting ? (currentPlotter(game) ?? selectedGladiator()) : selectedGladiator();
-    const resolving = hotseat && game.plotting?.stage === 'resolution';
+    const resolving = hotseat && game.plotting?.stage === 'resolution' && game.phaseStep !== 'missus';
     const handoff = hotseat && !onlinePlay && (
       game.plotting?.stage === 'handoff'
       || game.plotting?.stage === 'combatHandoff'
@@ -517,7 +518,7 @@ export const startApp = () => {
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {
-      extraActions.hidden = handoff || onlineWaiting || game.status === 'ended';
+      extraActions.hidden = handoff || onlineWaiting || game.status === 'ended' || game.phaseStep === 'missus';
     }
     const abandonNet = document.getElementById('abandon-net');
     if (abandonNet) {

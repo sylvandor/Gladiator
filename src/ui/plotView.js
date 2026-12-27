@@ -162,7 +162,7 @@ export const renderPrivacyCurtain = (root, state) => {
 };
 
 export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false) => {
-  const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting';
+  const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting' && state.phaseStep !== 'missus';
   const gladiator = currentPlotter(state);
   const onlineLocked = state.playMode === 'online' && Boolean(state.plotting?.locked?.[gladiator?.id]);
   root.hidden = !plotting || !gladiator || onlineLocked;
@@ -217,7 +217,8 @@ export const renderResolutionBar = (root, state) => {
     && state.status !== 'ended'
     && state.plotting?.stage === 'resolution'
     && state.phaseStep !== 'combat'
-    && state.phaseStep !== 'netEscape';
+    && state.phaseStep !== 'netEscape'
+    && state.phaseStep !== 'missus';
   root.hidden = !resolving;
   if (!resolving) {
     root.innerHTML = '';
