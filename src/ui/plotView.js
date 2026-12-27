@@ -4,6 +4,7 @@ import {
   turnPlotAllowanceLabel,
   validateTurnPlot,
 } from '../engine/index.js';
+import {combatResolutionActorId} from './format.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -38,6 +39,13 @@ export const soloViewerId = (state) => {
 };
 
 export const soloActorId = (state) => soloViewerId(state);
+
+export const matchActionActorId = (state, selectedId) => {
+  if (state?.playMode === 'solo') {
+    return soloActorId(state);
+  }
+  return combatResolutionActorId(state, selectedId);
+};
 
 const hideFutureOpponentOrders = (state, viewerId) => {
   const next = JSON.parse(JSON.stringify(state));

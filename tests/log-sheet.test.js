@@ -7,7 +7,14 @@ import {
   matchLogSheets,
   reduce,
 } from '../src/engine/index.js';
-import {setupPreviewModel, startMatchHint} from '../src/ui/format.js';
+import {
+  gladiatorSelectOptions,
+  reactionTimerAction,
+  setupChangeRequiresRender,
+  setupPreviewModel,
+  startMatchHint,
+  victoryBannerHtml,
+} from '../src/ui/format.js';
 import {createSetupDraft, updateSetupGladiator} from '../src/engine/index.js';
 
 describe('log sheet selectors', () => {
@@ -98,5 +105,71 @@ describe('setup preview formatting', () => {
     });
 
     expect(startMatchHint(draft)).toContain('Verify each shield');
+  });
+
+  it('explains the three-counter class limit before Start Match', () => {
+    let draft = createSetupDraft({seed: 1981, playerCount: 4});
+    for (let index = 0; index < 4; index += 1) {
+      draft = updateSetupGladiator(draft, index, {type: 'light'});
+    }
+
+    expect(startMatchHint(draft)).toMatch(/three light/i);
+  });
+
+  it('keeps markup in a gladiator name as literal dropdown text', () => {
+    const options = gladiatorSelectOptions([
+      {name: '<option>Ghost'},
+      {name: 'Crixus'},
+    ]);
+
+    expect(options).toEqual([
+      {value: '0', label: '1 · <option>Ghost'},
+      {value: '1', label: '2 · Crixus'},
+    ]);
+  });
+
+  it('does not rebuild setup controls when a name field loses focus', () => {
+    expect(setupChangeRequiresRender('name')).toBe(false);
+    expect(setupChangeRequiresRender('type')).toBe(true);
+  });
+
+  it('keeps the same plotter reaction deadline across plotting renders', () => {
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g1',
+      stage: 'plotting',
+      playMode: 'hotseat',
+      seconds: 10,
+    })).toBe('keep');
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g2',
+      stage: 'plotting',
+      playMode: 'hotseat',
+      seconds: 10,
+    })).toBe('start');
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g1',
+      stage: 'plotting',
+      playMode: 'solo',
+      seconds: 10,
+    })).toBe('keep');
+  });
+
+  it('escapes gladiator names in the victory banner', () => {
+    const html = victoryBannerHtml({
+      victory: {
+        winnerName: '<svg onload=alert(1)>',
+        summary: [{name: '<b>Crixus</b>', alive: true, conscious: true, cf: 4, stun: 0}],
+      },
+    });
+    expect(html).toContain('&lt;svg onload=alert(1)&gt; wins the match.');
+    expect(html).toContain('&lt;b&gt;Crixus&lt;/b&gt;');
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('<b>Crixus</b>');
   });
 });

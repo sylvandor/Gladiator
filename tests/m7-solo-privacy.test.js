@@ -8,7 +8,8 @@ import {
   plotTurnPhaseOrder,
   resolveNextPhase,
 } from '../src/engine/index.js';
-import {soloActorId, soloViewerId, viewerState} from '../src/ui/plotView.js';
+import {matchActionActorId, soloActorId, soloViewerId, viewerState} from '../src/ui/plotView.js';
+import {reduce} from '../src/engine/index.js';
 
 const mixedSoloMatch = () => createMatch({
   seed: 1981,
@@ -129,5 +130,11 @@ describe('solo secret viewer', () => {
     expect(state.combat.currentGladiatorId).toBe('g2');
     expect(soloActorId(state)).toBe('g1');
     expect(soloViewerId(state)).toBe('g1');
+    expect(matchActionActorId(state, 'g2')).toBe('g1');
+  });
+
+  it('blocks solo movement until secret plots are locked and revealed', () => {
+    const state = humanVsAiMatch();
+    expect(() => reduce(state, {type: 'ADVANCE_PHASE_STEP'})).toThrow(/lock in secret plots/);
   });
 });

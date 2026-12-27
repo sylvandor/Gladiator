@@ -57,6 +57,7 @@ export {
   applyAssignedSetupShield,
   previewSetupGladiator,
   canStartMatch,
+  classCountExceedsCounters,
   matchOptionsFromDraft,
 } from './setupDraft.js';
 export {
@@ -65,6 +66,7 @@ export {
   applyTurn,
   findGladiator,
   previewOrderGeometry,
+  poseAtKick,
   executeOrderOnGladiator,
   movementDistance,
 } from './movement.js';
