@@ -392,6 +392,16 @@ export const startApp = () => {
     ) ?? null;
   };
 
+  const grabbedNetHolder = () => {
+    if (game.playMode === 'online') {
+      const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
+      return self?.net?.held && self.net?.grabbed ? self : null;
+    }
+    return (game.gladiators ?? []).find((gladiator) =>
+      gladiator.alive !== false && gladiator.net?.held && gladiator.net?.grabbed,
+    ) ?? null;
+  };
+
   const renderMatch = () => {
     if (view !== 'match') {
       return;
@@ -411,7 +421,13 @@ export const startApp = () => {
       && !(onlinePlay && game.plotting?.locked?.[online?.gladiatorId]);
     const gladiator = plotting ? (currentPlotter(game) ?? selectedGladiator()) : selectedGladiator();
     const resolving = hotseat && game.plotting?.stage === 'resolution';
-    const handoff = hotseat && !onlinePlay && (game.plotting?.stage === 'handoff' || game.plotting?.stage === 'combatHandoff' || game.combat?.stage === 'handoff');
+    const handoff = hotseat && !onlinePlay && (
+      game.plotting?.stage === 'handoff'
+      || game.plotting?.stage === 'combatHandoff'
+      || game.plotting?.stage === 'netEscapeHandoff'
+      || game.combat?.stage === 'handoff'
+      || Boolean(game.netEscape?.handoff)
+    );
     const onlineWaiting = onlinePlay && (
       (game.plotting?.locked?.[online?.gladiatorId] && !game.plotting?.revealed)
       || (game.combat && !game.combat.revealed && game.combat.locked?.[online?.gladiatorId])
@@ -505,9 +521,14 @@ export const startApp = () => {
     }
     const abandonNet = document.getElementById('abandon-net');
     if (abandonNet) {
-      abandonNet.hidden = !netHolder();
+      abandonNet.hidden = !(netHolder() && game.combat?.stage === 'resolved');
     }
-    ['throw-weapon', 'throw-shield', 'throw-direction', 'throw-area', 'throw-at-head'].forEach((id) => {
+    const grabbedHolder = grabbedNetHolder();
+    const dropGrabbed = document.getElementById('drop-grabbed-net');
+    if (dropGrabbed) {
+      dropGrabbed.hidden = !grabbedHolder;
+    }
+    ['throw-weapon', 'throw-shield', 'throw-area', 'throw-at-head'].forEach((id) => {
       const node = document.getElementById(id);
       if (node) {
         node.hidden = !inCombatResolution;
@@ -519,6 +540,15 @@ export const startApp = () => {
         }
       }
     });
+    const throwDirection = document.getElementById('throw-direction');
+    if (throwDirection) {
+      const showDirection = inCombatResolution || Boolean(grabbedHolder);
+      throwDirection.hidden = !showDirection;
+      const label = throwDirection.closest('label');
+      if (label) {
+        label.hidden = !showDirection;
+      }
+    }
     sandboxActions.hidden = hotseat;
     gladiatorPicker.hidden = hotseat || combatAllocating;
     matchRoot.classList.toggle('is-handoff', handoff);
@@ -885,6 +915,14 @@ export const startApp = () => {
     if (event.target.closest('#combat-handoff-ready')) {
       try {
         applyGame(reduce(game, {type: 'ACKNOWLEDGE_COMBAT_HANDOFF'}));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
+    if (event.target.closest('#net-escape-handoff-ready')) {
+      try {
+        applyGame(reduce(game, {type: 'ACKNOWLEDGE_NET_ESCAPE_HANDOFF'}));
       } catch (error) {
         showHint(error.message);
       }
@@ -1384,6 +1422,22 @@ export const startApp = () => {
     }
     try {
       applyGame(reduce(game, {type: 'ABANDON_NET', payload: {gladiatorId}}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  });
+  document.getElementById('drop-grabbed-net')?.addEventListener('click', () => {
+    const gladiatorId = grabbedNetHolder()?.id;
+    if (!gladiatorId) {
+      return;
+    }
+    const direction = Number(document.getElementById('throw-direction')?.value ?? 1);
+    if (game.playMode === 'online') {
+      submitOnline({type: 'dropGrabbedNet', gladiatorId, direction}).catch((error) => showHint(error.message));
+      return;
+    }
+    try {
+      applyGame(reduce(game, {type: 'DROP_GRABBED_NET', payload: {gladiatorId, direction}}));
     } catch (error) {
       showHint(error.message);
     }

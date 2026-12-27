@@ -33,6 +33,7 @@ import {
 import {continueAfterMissus} from './plotting.js';
 import {
   abandonNet,
+  acknowledgeNetEscapeHandoff,
   allocateDragCf,
   allocateNetFree,
   dropGrabbedNet,
@@ -94,6 +95,8 @@ export const reduce = (state, action) => {
       return resolveNextPhase(state);
     case 'ACKNOWLEDGE_COMBAT_HANDOFF':
       return acknowledgeCombatHandoff(state);
+    case 'ACKNOWLEDGE_NET_ESCAPE_HANDOFF':
+      return acknowledgeNetEscapeHandoff(state);
     case 'ALLOCATE_COMBAT_FACTORS':
       return allocateCombatFactors(state, action.payload?.gladiatorId, action.payload?.allocation ?? action.payload);
     case 'LOCK_COMBAT_ALLOCATION':

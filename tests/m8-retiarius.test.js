@@ -1,11 +1,13 @@
 import {describe, expect, it} from 'vitest';
 import {
   abandonNet,
+  acknowledgeNetEscapeHandoff,
   advanceAiControllers,
   advancePhase,
   applyCrtDamage,
   availableCombatFactors,
   beginCombatPhase,
+  beginNetEscapeWindow,
   canAttackTarget,
   canPlotNetAttack,
   canStartMatch,
@@ -17,6 +19,7 @@ import {
   createMatch,
   createSetupDraft,
   deserializeGameState,
+  dropGrabbedNet,
   getRedactedStateForPlayer,
   lockCombatAllocation,
   lockNetFree,
@@ -28,6 +31,7 @@ import {
   plotPhaseOrder,
   resolveCrtAttack,
   resolveNextCombatAttack,
+  resolveKicks,
   resolvePendingNetAttacks,
   resolveTridentBreakCheck,
   serializeGameState,
@@ -246,7 +250,18 @@ describe('17 net attacks', () => {
     state = withGladiator(adjacentRetiarius(), 'g1', {net: {held: false, dropped: true}});
     state.droppedItems = [{id: 'd1', kind: 'net', position: origin, ownerId: 'g1'}];
     expect(validateOrder(state, state.gladiators[0], 'R').ok).toBe(true);
-    const abandoned = abandonNet(adjacentRetiarius(), 'g1');
+    expect(() => abandonNet(adjacentRetiarius(), 'g1')).toThrow(/end of combat/);
+    let ending = beginCombatPhase(adjacentRetiarius()).state;
+    ending = lockCombatAllocation(ending, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    ending = lockCombatAllocation(ending, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    ending.combat.stage = 'resolved';
+    const abandoned = abandonNet(ending, 'g1');
     expect(abandoned.gladiators[0].net.held).toBe(false);
     expect(abandoned.droppedItems.some((item) => item.kind === 'net')).toBe(true);
     expect(abandoned.gladiators[1].ensnared).toBe(false);
@@ -334,7 +349,7 @@ describe('18 trident and errata 18.3', () => {
       defense: {1: 0, 2: 4, 3: 0, 4: 0, 5: 0},
     });
     state = lockCombatAllocation(state, 'g2', {
-      attacks: [],
+      attacks: [{area: 2, cf: 4, order: 1}],
       defense: {1: 0, 2: 4, 3: 0, 4: 0, 5: 0},
     });
     state = resolveNextCombatAttack(state);
@@ -342,6 +357,9 @@ describe('18 trident and errata 18.3', () => {
     expect(attack.allocatedCf).toBe(4);
     expect(attack.attackCf).toBe(2);
     expect(attack.defenseCf).toBe(4);
+    state = resolveNextCombatAttack(state);
+    const riposte = state.combat.results.find((entry) => entry.defenderId === 'g1');
+    expect(riposte?.defenseCf).toBe(4);
   });
 
   it('still halves prone defense under 15.4', () => {
@@ -514,5 +532,175 @@ describe('AI and redacted online state', () => {
     expect(tokenState(state.gladiators[0], 0).netHeld).toBe(true);
     expect(tokenState({...state.gladiators[1], ensnared: true}, 1).ensnared).toBe(true);
     expect(droppedItemVisual({kind: 'net'}).label).toBe('Dropped net');
+  });
+});
+
+describe('1981 review regressions', () => {
+  it('treats P* against a shieldless Retiarius holding a trident as a parry (18.1)', () => {
+    const state = adjacentRetiarius();
+    expect(state.gladiators[0].shield.present).toBe(false);
+    applyCrtDamage(state, {
+      attackerId: 'g2',
+      defenderId: 'g1',
+      area: 2,
+      result: 'P*',
+      attackCf: 4,
+      defenseCf: 2,
+    }, diceRng([6, 6, 6]));
+    expect(state.log.some((entry) => entry.type === 'weaponDropChecked')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'woundCheckResolved')).toBe(false);
+
+    const sword = adjacentRetiarius();
+    sword.gladiators[1].shield = {present: false, dropped: true, size: 'small'};
+    applyCrtDamage(sword, {
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 2,
+      result: 'P*',
+      attackCf: 4,
+      defenseCf: 2,
+    }, diceRng([1, 1, 1, 1, 1, 1]));
+    expect(sword.log.some((entry) => entry.type === 'woundCheckResolved')).toBe(true);
+  });
+
+  it('lays the net in the pre-movement combat-front hex (6.4, 17.5)', () => {
+    const back = neighborInDirection(origin, 3);
+    let lay = startedMatch();
+    lay = placeFacing(lay, 'g1', back, 0);
+    lay = placeFacing(lay, 'g2', north, 3);
+    lay = pendingNet(lay, '(LN2)', {
+      layHex: 2,
+      executed: {
+        g1: {
+          1: {
+            notation: 'B(LN2)',
+            startPosition: origin,
+            position: back,
+            startFacing: 0,
+            facing: 0,
+            path: [origin, back],
+          },
+        },
+        g2: {
+          1: {
+            notation: 'F',
+            startPosition: twoNorth,
+            position: north,
+            startFacing: 3,
+            facing: 3,
+            path: [twoNorth, north],
+          },
+        },
+      },
+    });
+    resolvePendingNetAttacks(lay, diceRng([6, 6, 6]));
+    expect(lay.log.some((entry) => entry.type === 'netAttackMissed')).toBe(false);
+    expect(lay.log.some((entry) => entry.type === 'netAttackResolved' && entry.kind === 'LN')).toBe(true);
+  });
+
+  it('does not apply a net 14.1 stumble to the current combat phase', () => {
+    let state = pendingNet(adjacentRetiarius(), '(TN)', {kneeling: true});
+    state.gladiators[1].stun = 6;
+    resolvePendingNetAttacks(state, diceRng([2, 2, 2, 1]));
+    const attack = state.log.find((entry) => entry.type === 'netAttackResolved');
+    expect(attack?.result === 'P' || attack?.result === 'P*').toBe(true);
+    expect(state.log.find((entry) => entry.type === 'netStumbleCheck')?.stumbled).toBe(true);
+    expect(state.gladiators[1].mustStumble).toBe(true);
+    expect(state.gladiators[1].posture).not.toBe('prone');
+    state = beginCombatPhase(state).state;
+    expect(availableCombatFactors(state, 'g2').stumbleLoss).toBe(0);
+    expect(availableCombatFactors(state, 'g1').positional).toBe(0);
+  });
+
+  it('schedules swing or lay H as a next-phase stumble without an immediate 14.3 fall', () => {
+    let swing = pendingNet(adjacentRetiarius(), '(SN)');
+    resolvePendingNetAttacks(swing, diceRng([6, 6, 6]));
+    const attack = swing.log.find((entry) => entry.type === 'netAttackResolved');
+    expect(String(attack?.result).startsWith('H')).toBe(true);
+    expect(swing.gladiators[1].mustStumble).toBe(true);
+    expect(swing.gladiators[1].posture).not.toBe('prone');
+    expect(swing.log.some((entry) => entry.type === 'netStumble' && entry.fell === false)).toBe(true);
+    swing = beginCombatPhase(swing).state;
+    expect(availableCombatFactors(swing, 'g2').stumbleLoss).toBe(0);
+  });
+
+  it('keeps drag CFs secret after a failed escape is revealed', () => {
+    let state = adjacentRetiarius();
+    state.playMode = 'online';
+    state.gladiators[1].ensnared = true;
+    state.gladiators[1].ensnaredBy = 'g1';
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'drag',
+      allocations: {g2: {netFree: 0, locked: true}},
+      locked: {g2: true},
+      drag: {g1: {cf: 7, targetId: 'g2', locked: false}},
+      revealed: true,
+      dragRevealed: false,
+    };
+    state.log = [
+      {type: 'dragCfAllocated', gladiatorId: 'g1', cf: 7, rule: '17.352'},
+    ];
+    const redacted = getRedactedStateForPlayer(state, 'g2');
+    expect(redacted.netEscape.drag.g1.hidden).toBe(true);
+    expect(redacted.netEscape.drag.g1.cf).toBeUndefined();
+    expect(redacted.log.find((entry) => entry.type === 'dragCfAllocated')?.cf).toBeNull();
+    expect(getRedactedStateForPlayer(state, 'g1').netEscape.drag.g1.cf).toBe(7);
+  });
+
+  it('refuses a mid-combat net abandon and keeps trident attacks halved until a later combat', () => {
+    let state = beginCombatPhase(adjacentRetiarius()).state;
+    expect(() => abandonNet(state, 'g1')).toThrow(/end of combat/);
+    expect(state.gladiators[0].net.held).toBe(true);
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 4, order: 1}],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = resolveNextCombatAttack(state);
+    expect(state.combat.results[0].attackCf).toBe(2);
+  });
+
+  it('uses a pass-the-device handoff for hotseat net escape', () => {
+    let state = startedMatch(['retiarius', 'medium'], 'hotseat');
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = beginNetEscapeWindow(state);
+    expect(state.plotting.stage).toBe('netEscapeHandoff');
+    expect(state.netEscape.handoff).toBe(true);
+    expect(() => lockNetFree(state, 'g2', 4)).toThrow(/handoff/);
+    state = acknowledgeNetEscapeHandoff(state);
+    expect(state.netEscape.handoff).toBe(false);
+    const locked = lockNetFree(state, 'g2', 12);
+    expect(locked.log.some((entry) => entry.type === 'netEscapeResolved')).toBe(true);
+  });
+
+  it('keeps a free-hand grabbed net unkickable after it is dropped (17.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[1].net = {held: true, dropped: false, grabbed: true};
+    state.gladiators[1].shield = {present: false, dropped: true, size: 'small'};
+    const dropped = dropGrabbedNet(state, {gladiatorId: 'g2', direction: 1});
+    const item = dropped.droppedItems.find((entry) => entry.kind === 'net');
+    expect(item?.grabbed).toBe(true);
+    expect(item?.noKick).toBe(true);
+    expect(dropped.gladiators[1].net.held).toBe(false);
+
+    const kickHex = item.position;
+    dropped.gladiators[1].position = kickHex;
+    dropped.pending = {
+      recoveries: [],
+      kicks: [{gladiatorId: 'g2', direction: 1, hex: kickHex, writtenActions: 1}],
+      netActions: [],
+      collisions: [],
+    };
+    resolveKicks(dropped, diceRng([6]));
+    const kick = dropped.log.find((entry) => entry.type === 'itemKickResolved');
+    expect(kick?.missed).toBe(true);
+    expect(kick?.reason).toMatch(/grabbed nets may not be kicked/);
+    expect(dropped.droppedItems.find((entry) => entry.id === item.id)?.position).toEqual(kickHex);
   });
 });

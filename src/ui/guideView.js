@@ -66,12 +66,17 @@ export const guidedStepModel = (state, view = 'match') => {
   const combatHandoff = hotseat && !online && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
-  if (plotHandoff || combatHandoff) {
+  const netEscapeHandoff = hotseat && !online && (
+    state.plotting?.stage === 'netEscapeHandoff' || Boolean(state.netEscape?.handoff)
+  );
+  if (plotHandoff || combatHandoff || netEscapeHandoff) {
     const gladiator = currentPlotter(state);
     return {
       step: 'Pass Device',
       prompt: `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
-      primary: combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
+      primary: netEscapeHandoff
+        ? '#net-escape-handoff-ready'
+        : combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
     };
   }
 
@@ -113,7 +118,7 @@ export const guidedStepModel = (state, view = 'match') => {
     if (state.combat.stage === 'resolved') {
       return {
         step: `Resolve Phase ${state.phase}/8`,
-        prompt: 'Combat is resolved. You may still throw a held weapon or shield, then tap Continue to next phase.',
+        prompt: 'Combat is resolved. You may still throw a held weapon or shield, abandon a held net for two-handed trident use next combat (18.7), then tap Continue to next phase.',
         primary: '#combat-continue',
       };
     }

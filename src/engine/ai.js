@@ -35,6 +35,7 @@ import {voluntarySurrender} from './surrender.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {PHASES_PER_TURN} from './turn.js';
 import {reduce} from './reducer.js';
+import {acknowledgeNetEscapeHandoff} from './net.js';
 
 export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
 
@@ -798,7 +799,10 @@ export const chooseAiCombatAction = (state, gladiatorId, options = {}) => {
 };
 
 const currentSecretActorId = (state) =>
-  state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? null;
+  state.netEscape?.currentGladiatorId
+  ?? state.combat?.currentGladiatorId
+  ?? state.plotting?.currentGladiatorId
+  ?? null;
 
 const livingHumanCount = (state) =>
   (state.gladiators ?? []).filter((gladiator) =>
@@ -919,10 +923,15 @@ const chooseAiDragCf = (gladiator) => {
 };
 
 export const commitAiNetEscape = (state, gladiatorId) => {
-  const gladiator = findGladiator(state, gladiatorId);
-  if (!gladiator) {
-    return state;
+  let current = state;
+  if (current.netEscape?.handoff || current.plotting?.stage === 'netEscapeHandoff') {
+    current = acknowledgeNetEscapeHandoff(current);
   }
+  const gladiator = findGladiator(current, gladiatorId);
+  if (!gladiator) {
+    return current;
+  }
+  state = current;
   if (state.netEscape?.stage === 'drag' && state.netEscape.drag?.[gladiatorId] && !state.netEscape.drag[gladiatorId].locked) {
     const next = reduce(state, {
       type: 'LOCK_DRAG_CF',
@@ -971,6 +980,13 @@ export const advanceAiControllers = (state, options = {}) => {
       return next;
     }
     if (next.phaseStep === 'netEscape' && next.netEscape) {
+      if (next.netEscape.handoff || next.plotting?.stage === 'netEscapeHandoff') {
+        if (!shouldSkipHandoff(next)) {
+          return next;
+        }
+        next = acknowledgeNetEscapeHandoff(next);
+        continue;
+      }
       const pendingId = next.netEscape.stage === 'drag'
         ? Object.keys(next.netEscape.drag ?? {}).find((id) => {
           const actor = next.gladiators.find((gladiator) => gladiator.id === id);
@@ -985,13 +1001,15 @@ export const advanceAiControllers = (state, options = {}) => {
       next = commitAiNetEscape(next, pendingId);
       continue;
     }
-    if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff' || next.combat?.stage === 'handoff')) {
+    if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff' || next.plotting?.stage === 'netEscapeHandoff' || next.combat?.stage === 'handoff' || next.netEscape?.handoff)) {
       if (!shouldSkipHandoff(next)) {
         return next;
       }
-      next = next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff'
-        ? acknowledgeCombatHandoff(next)
-        : acknowledgeHandoff(next);
+      next = next.netEscape?.handoff || next.plotting?.stage === 'netEscapeHandoff'
+        ? acknowledgeNetEscapeHandoff(next)
+        : next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff'
+          ? acknowledgeCombatHandoff(next)
+          : acknowledgeHandoff(next);
       continue;
     }
 

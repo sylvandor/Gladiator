@@ -44,7 +44,7 @@ const positionalAdvantageAgainst = (state, gladiator, opponent) => {
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
-  const stumbling = executed?.notation === 'S' || Boolean(opponent.mustStumble);
+  const stumbling = executed?.notation === 'S';
   const outsideFront = !isInCombatFront(opponent, gladiator, 1)
     && !isInCombatFront(opponent, gladiator, 2)
     && !isInCombatFront(opponent, gladiator, 3);
@@ -104,7 +104,7 @@ const stumblingThisPhase = (state, gladiator) => {
   }
   const executed = state.executed?.[gladiator.id]?.[state.phase]
     ?? state.executed?.[gladiator.id]?.[String(state.phase)];
-  return executed?.notation === 'S' || Boolean(gladiator.mustStumble);
+  return executed?.notation === 'S';
 };
 
 export const availableCombatFactors = (state, gladiatorId) => {
