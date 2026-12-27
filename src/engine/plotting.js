@@ -5,7 +5,7 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth} from './missus.js';
+import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth, takeNextProneCollision} from './missus.js';
 import {
   advancePhase,
   advancePhaseStep,
@@ -609,14 +609,14 @@ export const continueAfterMissus = (state) => {
   next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
   if (dispatched) {
     next.missus = null;
-    if (maybeBeginMomentOfTruth(next, resume)) {
-      return next;
+    const queued = takeNextProneCollision(next);
+    if (queued) {
+      beginMomentOfTruth(next, {...queued, resume});
+      if (next.phaseStep === 'missus' && next.missus) {
+        return next;
+      }
     }
-    const pendingProne = next.pending?.proneCollisions ?? [];
-    if (pendingProne.length) {
-      const [first, ...rest] = pendingProne;
-      next.pending.proneCollisions = rest;
-      beginMomentOfTruth(next, {...first, resume});
+    if (maybeBeginMomentOfTruth(next, resume)) {
       return next;
     }
     if (resume === 'combat') {

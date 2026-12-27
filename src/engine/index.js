@@ -253,6 +253,7 @@ export {
   matchCfTotals,
   beginMomentOfTruth,
   maybeBeginMomentOfTruth,
+  takeNextProneCollision,
   chooseMissusAppeal,
   chooseMissusDispatch,
   acknowledgeMissusVerdict,

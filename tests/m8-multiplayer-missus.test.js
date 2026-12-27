@@ -697,6 +697,40 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(['g2', 'g4']).toContain(state.missus.loserId);
   });
 
+  it('dispatches a queued second 7.4 Moment of Truth and resumes the same phase', () => {
+    const twoSouth = neighborInDirection(south, 3);
+    const threeSouth = neighborInDirection(twoSouth, 3);
+    const pairHex = cube(4, -2, -2);
+    const chargerStart = neighborInDirection(pairHex, 3);
+    const chargerFar = neighborInDirection(chargerStart, 3);
+    let state = startedMatch({count: 4, advancedGame: true});
+    state = placeFacing(state, 'g1', threeSouth, 0);
+    state = placeFacing(state, 'g2', origin, 3, {posture: 'prone', phasesMovedThisTurn: 6});
+    state = placeFacing(state, 'g3', chargerFar, 0);
+    state = placeFacing(state, 'g4', pairHex, 3, {posture: 'prone', phasesMovedThisTurn: 6});
+    state = plotAndMove(state, {g1: 'C', g2: '', g3: 'C', g4: ''});
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus).toBeTruthy();
+    const firstLoser = state.missus.loserId;
+    expect(state.pending?.proneCollisions?.length).toBe(1);
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === firstLoser).alive).toBe(false);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus).toBeTruthy();
+    expect(state.missus.loserId).not.toBe(firstLoser);
+    expect(state.missus.rule).toMatch(/7\.4/);
+    expect(state.pending?.proneCollisions ?? []).toEqual([]);
+    const secondLoser = state.missus.loserId;
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === secondLoser).alive).toBe(false);
+    expect(state.missus).toBeFalsy();
+    expect(state.phaseStep).not.toBe('missus');
+    expect(state.status).not.toBe('ended');
+    expect(state.log.some((entry) => entry.type === 'stunRecoveryHook')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'netAttacksHook')).toBe(true);
+    expect(() => continueAfterMissus(state)).toThrow(/Moment of Truth/);
+  });
+
   it('runs stun recovery and net attacks after a 7.4 dispatch (4.34 / 4.35)', () => {
     const twoSouth = neighborInDirection(south, 3);
     const threeSouth = neighborInDirection(twoSouth, 3);

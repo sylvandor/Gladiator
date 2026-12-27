@@ -333,6 +333,23 @@ export const beginMomentOfTruth = (state, {
   return state;
 };
 
+export const takeNextProneCollision = (state) => {
+  const queue = [...(state.pending?.proneCollisions ?? [])];
+  while (queue.length) {
+    const first = queue.shift();
+    const loser = findGladiator(state, first?.loserId);
+    if (loser && isActiveFighter(loser)) {
+      state.pending = state.pending ?? {};
+      state.pending.proneCollisions = queue;
+      return first;
+    }
+  }
+  if (state.pending) {
+    state.pending.proneCollisions = [];
+  }
+  return null;
+};
+
 export const maybeBeginMomentOfTruth = (state, resume = null) => {
   const cases = findMomentOfTruthCases(state);
   if (!cases.length) {

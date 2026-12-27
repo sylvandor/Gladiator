@@ -35,6 +35,7 @@ import {
   beginMomentOfTruth,
   isAdvancedGame,
   maybeBeginMomentOfTruth,
+  takeNextProneCollision,
 } from './missus.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {
@@ -334,10 +335,11 @@ export const executeMovementStep = (state, options = {}) => {
       );
   });
   if (isAdvancedGame(next) && leftoverProne.length) {
-    const queue = [...leftoverProne];
-    while (queue.length && next.status !== 'ended' && next.phaseStep !== 'missus') {
-      const first = queue.shift();
-      next.pending.proneCollisions = queue;
+    while (next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = takeNextProneCollision(next);
+      if (!first) {
+        break;
+      }
       beginMomentOfTruth(next, {...first, resume: 'movement'});
     }
     next.rngState = rng.getState();
@@ -507,10 +509,11 @@ export const executeMovementStep = (state, options = {}) => {
   evaluateMatchEnd(next);
   const pendingProne = next.pending?.proneCollisions ?? collisionResult.proneCollisions ?? [];
   if (next.status !== 'ended' && isAdvancedGame(next) && pendingProne.length) {
-    const queue = [...pendingProne];
-    while (queue.length && next.status !== 'ended' && next.phaseStep !== 'missus') {
-      const first = queue.shift();
-      next.pending.proneCollisions = queue;
+    while (next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = takeNextProneCollision(next);
+      if (!first) {
+        break;
+      }
       beginMomentOfTruth(next, first);
     }
     next.rngState = rng.getState();
