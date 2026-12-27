@@ -313,7 +313,14 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
 export const executeMovementStep = (state, options = {}) => {
   const next = initializeMatchProgress(clone(state));
   const rng = rngFromState(next);
-  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  const leftoverProne = [...(next.pending?.proneCollisions ?? [])];
+  next.pending = {
+    recoveries: [],
+    kicks: [],
+    netActions: [],
+    collisions: [],
+    proneCollisions: leftoverProne,
+  };
   next.phaseStep = 'movement';
   markStunAtMovementStart(next);
   next.gladiators.forEach((gladiator) => {
@@ -326,6 +333,18 @@ export const executeMovementStep = (state, options = {}) => {
         || (gladiator.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
       );
   });
+  if (isAdvancedGame(next) && leftoverProne.length) {
+    const queue = [...leftoverProne];
+    while (queue.length && next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = queue.shift();
+      next.pending.proneCollisions = queue;
+      beginMomentOfTruth(next, {...first, resume: 'movement'});
+    }
+    next.rngState = rng.getState();
+    if (next.phaseStep === 'missus' || next.status === 'ended') {
+      return next;
+    }
+  }
   if (isAdvancedGame(next) && maybeBeginMomentOfTruth(next)) {
     next.rngState = rng.getState();
     return next;
@@ -585,7 +604,13 @@ const advanceAfterCombat = (state) => {
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});
   }
   next.phaseStep = 'plot';
-  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  next.pending = {
+    recoveries: [],
+    kicks: [],
+    netActions: [],
+    collisions: [],
+    proneCollisions: next.pending?.proneCollisions ?? [],
+  };
   next.combat = null;
   next.netEscape = null;
   clearPhaseNetFlags(next);

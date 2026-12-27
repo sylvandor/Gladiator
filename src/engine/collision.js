@@ -605,6 +605,42 @@ const rollImpactPair = (state, traces, collision, ids, rng) => {
   return {impactA, impactB, rerolls};
 };
 
+const separateProneCollisionPair = (state, traces, collision, proneEntry, otherEntry) => {
+  const prone = proneEntry.gladiator;
+  const other = otherEntry.gladiator;
+  if (!prone?.position || !other?.position || !cubeEquals(prone.position, other.position)) {
+    return;
+  }
+  const contested = cloneHex(prone.position);
+  const otherMoved = Boolean(otherEntry.trace?.leftHex) && !cubeEquals(otherEntry.trace.start, contested);
+  const proneMoved = Boolean(proneEntry.trace?.leftHex) && !cubeEquals(proneEntry.trace.start, contested);
+  if (otherMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(otherEntry.trace, contested),
+      [otherEntry.trace.start],
+      other.id,
+    );
+    occupyHex(state, traces, prone.id, contested);
+    occupyHex(state, traces, other.id, dest);
+    return;
+  }
+  if (proneMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(proneEntry.trace, contested),
+      [proneEntry.trace.start],
+      prone.id,
+    );
+    occupyHex(state, traces, other.id, contested);
+    occupyHex(state, traces, prone.id, dest);
+    return;
+  }
+  const dest = firstEmptyHex(state, otherEntry.trace?.start, [], other.id);
+  occupyHex(state, traces, prone.id, contested);
+  occupyHex(state, traces, other.id, dest);
+};
+
 const proneSurrender = (state, traces, collision) => {
   const participants = collision.gladiatorIds.map((id) => ({
     gladiator: findGladiator(state, id),
@@ -646,6 +682,7 @@ const proneSurrender = (state, traces, collision) => {
         resume: 'stunRecovery',
       },
     ];
+    separateProneCollisionPair(state, traces, collision, prone, other);
     return true;
   }
   killGladiator(state, prone.gladiator, 'Prone gladiator surrendered after a collision', '7.4');

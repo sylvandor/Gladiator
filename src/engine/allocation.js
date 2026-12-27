@@ -319,7 +319,7 @@ const attackersAgainstFromAllocations = (state, defenderId) => {
   return ids;
 };
 
-const stripAllocatedCf = (allocation, amount) => {
+const stripAllocatedCf = (allocation, amount, preserveOrder = null) => {
   let remaining = Math.max(0, amount);
   [5, 4, 3, 2, 1].forEach((area) => {
     if (remaining <= 0) {
@@ -331,12 +331,20 @@ const stripAllocatedCf = (allocation, amount) => {
   });
   allocation.attacks
     .slice()
-    .sort((left, right) => right.order - left.order)
+    .sort((left, right) => {
+      const leftKeep = left.order === preserveOrder ? 1 : 0;
+      const rightKeep = right.order === preserveOrder ? 1 : 0;
+      if (leftKeep !== rightKeep) {
+        return leftKeep - rightKeep;
+      }
+      return right.order - left.order;
+    })
     .forEach((attack) => {
       if (remaining <= 0) {
         return;
       }
-      const take = Math.min(attack.cf, remaining);
+      const minKeep = attack.order === preserveOrder ? 1 : 0;
+      const take = Math.min(Math.max(0, attack.cf - minKeep), remaining);
       attack.cf -= take;
       remaining -= take;
     });
@@ -357,9 +365,6 @@ export const convertTwentyFiveAllocations = (state) => {
     }
     const pool = availableCombatFactors(state, gladiator.id);
     const base = Math.max(0, pool.base);
-    if (base <= 0) {
-      return;
-    }
     const before = allocationTotals(allocation);
     const half = halfCap(base);
     allocation.attacks.forEach((attack) => {
@@ -367,9 +372,10 @@ export const convertTwentyFiveAllocations = (state) => {
         attack.cf = half;
       }
     });
+    allocation.attacks = allocation.attacks.filter((attack) => attack.cf > 0);
     const afterClamp = allocationTotals(allocation);
     if (afterClamp.total > base) {
-      stripAllocatedCf(allocation, afterClamp.total - base);
+      stripAllocatedCf(allocation, afterClamp.total - base, allocation.twentyFiveDrmOrder);
     }
     const after = allocationTotals(allocation);
     gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - (before.attack - after.attack));
@@ -378,7 +384,7 @@ export const convertTwentyFiveAllocations = (state) => {
       allocation.twentyFiveDrmOrder
       && !allocation.attacks.some((attack) => attack.order === allocation.twentyFiveDrmOrder)
     ) {
-      allocation.twentyFiveDrmOrder = allocation.attacks[0]?.order ?? null;
+      allocation.twentyFiveDrmOrder = null;
     }
     state.combat.allocations[gladiator.id] = {
       ...allocation,
