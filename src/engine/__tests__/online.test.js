@@ -4,9 +4,12 @@ import {
   chooseAiCombatAllocation,
   chooseAiTurnPlot,
   createOnlineRoom,
+  cube,
+  cubeEquals,
   getRedactedStateForPlayer,
   joinOnlineRoom,
   lockCombatAllocation,
+  neighborInDirection,
   plotTurnPhaseOrder,
   redactRoomForSeat,
   resolveNextPhase,
@@ -126,7 +129,11 @@ describe('online room protocol', () => {
   it('hides secret combat allocations from the opposing seat until both lock', () => {
     let {room, host, guest} = startedRoom();
     let guard = 0;
-    while ((room.state.phaseStep !== 'combat' || !room.state.combat) && room.state.status !== 'ended' && guard < 80) {
+    while (
+      !(room.state.phaseStep === 'combat' && room.state.combat && !room.state.combat.revealed)
+      && room.state.status !== 'ended'
+      && guard < 80
+    ) {
       if (!room.state.plotting?.revealed) {
         room = plotAndSubmit(room, host, {1: 'F', 2: 'F', 3: 'F', 4: 'F'});
         room = plotAndSubmit(room, guest, {1: 'F', 2: 'F', 3: 'F', 4: 'F'});
@@ -254,5 +261,45 @@ describe('online engine simultaneity', () => {
     const {room} = startedRoom();
     expect(() => resolveNextPhase(room.state)).toThrow(/lock in secret plots/);
     expect(() => lockCombatAllocation(room.state, 'g1', {attacks: [], defense: {}})).toThrow(/combat/i);
+  });
+
+  it('applies a vacate collision choice sent with the online advanceStep action (7.51)', () => {
+    let {room, host, guest} = startedRoom();
+    const origin = cube(0, 0, 0);
+    const south = neighborInDirection(origin, 3);
+    room = {
+      ...room,
+      state: {
+        ...room.state,
+        gladiators: room.state.gladiators.map((gladiator) => {
+          if (gladiator.id === 'g1') {
+            return {...gladiator, type: 'heavy', position: origin, facing: 3};
+          }
+          if (gladiator.id === 'g2') {
+            return {...gladiator, type: 'light', position: south, facing: 0};
+          }
+          return gladiator;
+        }),
+      },
+    };
+    room = plotAndSubmit(room, host, {1: 'F'});
+    room = plotAndSubmit(room, guest, {1: 'X'});
+
+    const occupied = applyOnlineAction(room, {
+      seatToken: host.seatToken,
+      expectedVersion: room.version,
+      action: {type: 'advanceStep'},
+    }).room;
+    expect(occupied.state.log.find((entry) => entry.type === 'collisionResolved')?.choice).toBe('occupy');
+
+    const vacated = applyOnlineAction(room, {
+      seatToken: host.seatToken,
+      expectedVersion: room.version,
+      action: {type: 'advanceStep', collisionChoices: {default: 'vacate'}},
+    }).room;
+    const resolved = vacated.state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved?.choice).toBe('vacate');
+    const defender = vacated.state.gladiators.find((gladiator) => gladiator.id === resolved.defenderId);
+    expect(cubeEquals(defender.position, resolved.hex)).toBe(true);
   });
 });

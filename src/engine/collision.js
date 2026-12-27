@@ -605,6 +605,42 @@ const rollImpactPair = (state, traces, collision, ids, rng) => {
   return {impactA, impactB, rerolls};
 };
 
+const separateProneCollisionPair = (state, traces, collision, proneEntry, otherEntry) => {
+  const prone = proneEntry.gladiator;
+  const other = otherEntry.gladiator;
+  if (!prone?.position || !other?.position || !cubeEquals(prone.position, other.position)) {
+    return;
+  }
+  const contested = cloneHex(prone.position);
+  const otherMoved = Boolean(otherEntry.trace?.leftHex) && !cubeEquals(otherEntry.trace.start, contested);
+  const proneMoved = Boolean(proneEntry.trace?.leftHex) && !cubeEquals(proneEntry.trace.start, contested);
+  if (otherMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(otherEntry.trace, contested),
+      [otherEntry.trace.start],
+      other.id,
+    );
+    occupyHex(state, traces, prone.id, contested);
+    occupyHex(state, traces, other.id, dest);
+    return;
+  }
+  if (proneMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(proneEntry.trace, contested),
+      [proneEntry.trace.start],
+      prone.id,
+    );
+    occupyHex(state, traces, other.id, contested);
+    occupyHex(state, traces, prone.id, dest);
+    return;
+  }
+  const dest = firstEmptyHex(state, otherEntry.trace?.start, [], other.id);
+  occupyHex(state, traces, prone.id, contested);
+  occupyHex(state, traces, other.id, dest);
+};
+
 const proneSurrender = (state, traces, collision) => {
   const participants = collision.gladiatorIds.map((id) => ({
     gladiator: findGladiator(state, id),
@@ -615,6 +651,11 @@ const proneSurrender = (state, traces, collision) => {
   );
   const other = participants.find((entry) => entry.gladiator.id !== prone?.gladiator.id);
   if (!prone || !other) {
+    return false;
+  }
+  // 19.1: Advanced Moment of Truth requires a standing collider. 7.4 Basic
+  // surrender still applies to any gladiator who collides with a prone opponent.
+  if (isAdvancedGame(state) && (other.gladiator.posture ?? 'standing') !== 'standing') {
     return false;
   }
 
@@ -641,6 +682,7 @@ const proneSurrender = (state, traces, collision) => {
         resume: 'stunRecovery',
       },
     ];
+    separateProneCollisionPair(state, traces, collision, prone, other);
     return true;
   }
   killGladiator(state, prone.gladiator, 'Prone gladiator surrendered after a collision', '7.4');
@@ -696,7 +738,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
     occupyHex(state, traces, defender.id, contested);
     pushbackHex = cloneHex(vacateHex);
   } else if (!attackerMoved) {
-    pushbackHex = divertIfRepeat(defenderTrace.start, defender.id);
+    pushbackHex = divertIfRepeat(defenderEntry, defender.id);
     occupyHex(state, traces, defender.id, pushbackHex);
     occupyHex(state, traces, attacker.id, contested);
   } else {
@@ -734,9 +776,12 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   state.log.push(event);
 
   const stumble = checkCollisionStumble(state, defender, rng);
-  const objectStumble = checkBackwardObjectStumble(state, defender, defender.position, rng, {
-    backwardHexes: 1,
-  });
+  const defenderDisplaced = !cubeEquals(defender.position, contested);
+  const objectStumble = defenderDisplaced
+    ? checkBackwardObjectStumble(state, defender, defender.position, rng, {
+      backwardHexes: 1,
+    })
+    : null;
   event.stumble = stumble;
   event.objectStumble = objectStumble;
   if (stumble.stumbled || objectStumble?.stumbled) {

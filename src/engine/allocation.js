@@ -2,6 +2,7 @@ import {BODY_AREAS} from './setupDraft.js';
 import {positionalAdvantageForAttack} from './positional.js';
 import {attackRangeFor, canAttackTarget, isCombatCapable, isInCombatFront} from './frontage.js';
 import {areEnemies} from './teams.js';
+import {parseOrder} from './orders.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -11,6 +12,7 @@ export const emptyAllocation = () => ({
   attacks: [],
   defense: emptyDefense(),
   locked: false,
+  twentyFiveDrmOrder: null,
 });
 
 export const baseCombatFactors = (gladiator) =>
@@ -44,7 +46,7 @@ const positionalAdvantageAgainst = (state, gladiator, opponent) => {
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
-  const stumbling = executed?.notation === 'S';
+  const stumbling = executedOrderIsStumble(executed);
 
   return {
     ...positionalAdvantageForAttack(gladiator, opponent, {
@@ -89,7 +91,18 @@ const stumblingThisPhase = (state, gladiator) => {
   }
   const executed = state.executed?.[gladiator.id]?.[state.phase]
     ?? state.executed?.[gladiator.id]?.[String(state.phase)];
-  return executed?.notation === 'S';
+  return executedOrderIsStumble(executed);
+};
+
+const executedOrderIsStumble = (executed) => {
+  if (!executed?.notation) {
+    return false;
+  }
+  try {
+    return parseOrder(executed.notation).family === 'S';
+  } catch {
+    return executed.notation === 'S';
+  }
 };
 
 export const isTwentyFiveOutsider = (state, attacker, defender) => {
@@ -101,10 +114,11 @@ export const isTwentyFiveOutsider = (state, attacker, defender) => {
 };
 
 const allocatablePositionalAgainst = (state, gladiator, opponent) => {
-  if (!gladiator || !opponent || isTwentyFiveOutsider(state, gladiator, opponent)) {
-    // 20.5: PA is a DRM on one attack, not extra CF in the pool.
+  if (!gladiator || !opponent) {
     return 0;
   }
+  // 8.2/8.3: PA is allocatable CF until 20.0 actually applies. Secret
+  // allocations cannot yet know whether two opponents will attack.
   const pa = positionalAdvantageAgainst(state, gladiator, opponent);
   return pa.eligible ? Math.max(0, pa.total) : 0;
 };
@@ -118,8 +132,15 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const opponents = opponentsOf(state, gladiatorId);
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positionalByTarget = {};
+  const twentyFiveDrmByTarget = {};
   opponents.forEach((opponent) => {
     positionalByTarget[opponent.id] = allocatablePositionalAgainst(state, gladiator, opponent);
+    if (isTwentyFiveOutsider(state, gladiator, opponent)) {
+      const pa = positionalAdvantageAgainst(state, gladiator, opponent);
+      twentyFiveDrmByTarget[opponent.id] = pa.eligible ? Math.max(0, pa.total) : 0;
+    } else {
+      twentyFiveDrmByTarget[opponent.id] = 0;
+    }
   });
   // 8.2/8.3: PA is available CF. With several opponents the pool uses the
   // highest bonus; validation keeps each target's PA on that opponent.
@@ -133,6 +154,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
     base,
     positional,
     positionalByTarget,
+    twentyFiveDrmByTarget,
     available,
     attackOnly,
     stumbleLoss,
@@ -147,7 +169,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
 const areaId = (value) => Number(value);
 
 export const normalizeAllocation = (allocation = {}) => {
-  const attacks = (allocation.attacks ?? [])
+  const surviving = (allocation.attacks ?? [])
     .map((attack, index) => ({
       area: areaId(attack.area ?? attack.bodyArea),
       cf: Number(attack.cf ?? 0),
@@ -155,8 +177,9 @@ export const normalizeAllocation = (allocation = {}) => {
       targetId: attack.targetId ?? attack.defenderId ?? null,
     }))
     .filter((attack) => attack.cf > 0)
-    .sort((a, b) => a.order - b.order)
-    .map((attack, index) => ({...attack, order: index + 1}));
+    .sort((a, b) => a.order - b.order);
+  const markedIndex = surviving.findIndex((attack) => attack.order === Number(allocation.twentyFiveDrmOrder));
+  const attacks = surviving.map((attack, index) => ({...attack, order: index + 1}));
 
   const defense = emptyDefense();
   BODY_AREAS.forEach((area) => {
@@ -164,7 +187,12 @@ export const normalizeAllocation = (allocation = {}) => {
     defense[area.id] = Math.max(0, Number(value) || 0);
   });
 
-  return {attacks, defense, locked: Boolean(allocation.locked)};
+  return {
+    attacks,
+    defense,
+    locked: Boolean(allocation.locked),
+    twentyFiveDrmOrder: markedIndex >= 0 ? markedIndex + 1 : null,
+  };
 };
 
 export const allocationTotals = (allocation) => {
@@ -230,15 +258,11 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
   const baseAvailable = Math.max(0, pool.base);
 
   normalized.attacks.forEach((attack) => {
-    const target = state.gladiators.find((entry) => entry.id === attack.targetId) ?? opponent;
-    const defenderAttackers = target ? opponentsOf(state, target.id) : [];
-    const twentyFive = defenderAttackers.length >= 2
-      && target
-      && gladiator
-      && !isInCombatFront(target, gladiator, attackRangeFor(target));
+    // 8.31 still caps each non-net attack at half CF. 20.5's "more than half"
+    // is the printed 5 CF + 3 DRM example, which uses the 5 column.
     const targetAvailable = baseAvailable + paForTarget(attack.targetId);
     const half = targetAvailable === 1 ? 1 : Math.floor(targetAvailable / 2);
-    if (attack.cf > half && !twentyFive) {
+    if (attack.cf > half) {
       errors.push(
         `No more than half the available CFs, rounded down, may attack one body area (8.31). Limit ${half}.`,
       );
@@ -285,6 +309,95 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
     pool,
     totals,
   };
+};
+
+const halfCap = (available) => (available === 1 ? 1 : Math.floor(Math.max(0, available) / 2));
+
+const attackersAgainstFromAllocations = (state, defenderId) => {
+  const ids = new Set();
+  Object.entries(state.combat?.allocations ?? {}).forEach(([attackerId, allocation]) => {
+    if (!allocation || allocation.hidden) {
+      return;
+    }
+    const fallback = opponentOf(state, attackerId);
+    normalizeAllocation(allocation).attacks.forEach((attack) => {
+      if ((attack.targetId ?? fallback?.id) === defenderId) {
+        ids.add(attackerId);
+      }
+    });
+  });
+  return ids;
+};
+
+const stripAllocatedCf = (allocation, amount, preserveOrder = null) => {
+  let remaining = Math.max(0, amount);
+  [5, 4, 3, 2, 1].forEach((area) => {
+    if (remaining <= 0) {
+      return;
+    }
+    const take = Math.min(allocation.defense[area] ?? 0, remaining);
+    allocation.defense[area] = (allocation.defense[area] ?? 0) - take;
+    remaining -= take;
+  });
+  allocation.attacks
+    .slice()
+    .sort((left, right) => {
+      const leftKeep = left.order === preserveOrder ? 1 : 0;
+      const rightKeep = right.order === preserveOrder ? 1 : 0;
+      if (leftKeep !== rightKeep) {
+        return leftKeep - rightKeep;
+      }
+      return right.order - left.order;
+    })
+    .forEach((attack) => {
+      if (remaining <= 0) {
+        return;
+      }
+      const minKeep = attack.order === preserveOrder ? 1 : 0;
+      const take = Math.min(Math.max(0, attack.cf - minKeep), remaining);
+      attack.cf -= take;
+      remaining -= take;
+    });
+  allocation.attacks = allocation.attacks.filter((attack) => attack.cf > 0);
+};
+
+export const convertTwentyFiveAllocations = (state) => {
+  (state.gladiators ?? []).forEach((gladiator) => {
+    const current = state.combat?.allocations?.[gladiator.id];
+    if (!current || current.hidden || current.twentyFiveApplied) {
+      return;
+    }
+    const allocation = normalizeAllocation(current);
+    const opponents = opponentsOf(state, gladiator.id);
+    const defender = opponents.find((opponent) => isTwentyFiveOutsider(state, gladiator, opponent));
+    if (!defender || attackersAgainstFromAllocations(state, defender.id).size < 2) {
+      return;
+    }
+    const pool = availableCombatFactors(state, gladiator.id);
+    const base = Math.max(0, pool.base);
+    const before = allocationTotals(allocation);
+    const half = halfCap(base);
+    allocation.attacks.forEach((attack) => {
+      if ((attack.targetId ?? defender.id) === defender.id && attack.cf > half) {
+        attack.cf = half;
+      }
+    });
+    allocation.attacks = allocation.attacks.filter((attack) => attack.cf > 0);
+    const afterClamp = allocationTotals(allocation);
+    if (afterClamp.total > base) {
+      stripAllocatedCf(allocation, afterClamp.total - base, allocation.twentyFiveDrmOrder);
+    }
+    const after = allocationTotals(allocation);
+    gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - (before.attack - after.attack));
+    gladiator.cfAllocatedDefense = Math.max(0, (gladiator.cfAllocatedDefense ?? 0) - (before.defense - after.defense));
+    const remapped = normalizeAllocation(allocation);
+    state.combat.allocations[gladiator.id] = {
+      ...remapped,
+      locked: true,
+      twentyFiveApplied: true,
+    };
+  });
+  return state;
 };
 
 export const writeAllocation = (state, gladiatorId, allocation) => {

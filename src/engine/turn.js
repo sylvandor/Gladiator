@@ -2,24 +2,25 @@ import {movement} from '../data/index.js';
 import {
   MAP_RADIUS,
   ORIGIN,
+  cube,
   cubeAdd,
   cubeDistance,
   cubeRound,
-  cubeSubtract,
   isOnPrintedMap,
 } from './hex.js';
 import {validateOrder, remainingAllowance} from './legality.js';
 import {resolveKicks, resolveRecoveries, clearRecoveredWeaponFlags} from './equipment.js';
 import {applyEnduranceAtTurnStart, markAllowanceExceeded, maxPhasesThisTurn} from './endurance.js';
-import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
+import {executeOrderOnGladiator, findGladiator, poseAtKick, previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {
+  applyStationaryStops,
   buildMovementTrace,
   checkVoluntaryBackwardStumble,
   resolveCollisions,
 } from './collision.js';
-import {beginCombatPhase, finishCombatAndAdvance} from './combat.js';
+import {beginCombatPhase, finishCombatAndAdvance, resumeExistingCombat} from './combat.js';
 import {
   applyLimpAtTurnStart,
   applySeveredArteries,
@@ -35,6 +36,7 @@ import {
   beginMomentOfTruth,
   isAdvancedGame,
   maybeBeginMomentOfTruth,
+  takeNextProneCollision,
 } from './missus.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {
@@ -219,6 +221,35 @@ const translateGladiators = (gladiators, delta) => {
   });
 };
 
+const translationFitsMap = (positions, delta, radius) =>
+  positions.every((hex) => isOnPrintedMap(cubeAdd(hex, delta), radius));
+
+const findFittingTranslation = (positions, radius) => {
+  let best = null;
+  const search = Math.max(24, radius * 4);
+
+  for (let q = -search; q <= search; q += 1) {
+    for (let r = -search; r <= search; r += 1) {
+      const delta = {q, r, s: -q - r};
+      if (!translationFitsMap(positions, delta, radius)) {
+        continue;
+      }
+      const shift = cubeDistance(delta, ORIGIN);
+      const shiftedCentroid = centroidOf(positions.map((hex) => cubeAdd(hex, delta)));
+      const centerDistance = cubeDistance(shiftedCentroid, ORIGIN);
+      if (
+        !best
+        || shift < best.shift
+        || (shift === best.shift && centerDistance < best.centerDistance)
+      ) {
+        best = {delta: cube(delta.q, delta.r, delta.s), shift, centerDistance};
+      }
+    }
+  }
+
+  return best?.delta ?? null;
+};
+
 export const recenterIfNeeded = (state) => {
   const radius = state.map?.radius ?? MAP_RADIUS;
   const positions = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
@@ -226,36 +257,13 @@ export const recenterIfNeeded = (state) => {
     return {shifted: false, delta: ORIGIN};
   }
 
-  let guard = 0;
-  let totalDelta = ORIGIN;
-  while (state.gladiators.some((gladiator) => gladiator.position && !isOnPrintedMap(gladiator.position, radius)) && guard < 24) {
-    guard += 1;
-    const current = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
-    const centroid = centroidOf(current);
-    let delta = cubeSubtract(ORIGIN, centroid);
-
-    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
-      const farthest = current
-        .slice()
-        .sort((a, b) => cubeDistance(b, ORIGIN) - cubeDistance(a, ORIGIN))[0];
-      const distance = cubeDistance(farthest, ORIGIN);
-      const target = cubeRound(
-        (farthest.q * radius) / distance,
-        (farthest.r * radius) / distance,
-        (farthest.s * radius) / distance,
-      );
-      delta = cubeSubtract(target, farthest);
-    }
-
-    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
-      break;
-    }
-
-    translateGladiators(state.gladiators, delta);
-    totalDelta = cubeAdd(totalDelta, delta);
+  const delta = findFittingTranslation(positions, radius);
+  if (!delta || (delta.q === 0 && delta.r === 0 && delta.s === 0)) {
+    return {shifted: false, delta: ORIGIN};
   }
 
-  return {shifted: true, delta: totalDelta};
+  translateGladiators(state.gladiators, delta);
+  return {shifted: true, delta};
 };
 
 const applyStumbleFallCheck = (state, gladiator, rng) => {
@@ -286,16 +294,17 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
     });
   }
   if (order.kick) {
-    const kickIndex = order.tokens.findIndex((token) => /^\(K[1-6]\)$/.test(token));
-    const standardIndex = order.tokens.findIndex((token) => token === order.standard);
-    const kickBeforeMove = kickIndex >= 0 && standardIndex >= 0 && kickIndex < standardIndex;
+    const kickPose = poseAtKick(
+      {position: start?.position ?? gladiator.position, facing: start?.facing ?? gladiator.facing},
+      order,
+    );
     state.pending.kicks.push({
       gladiatorId: gladiator.id,
       direction: order.kick,
       rule: '4.322 / 12.7',
       writtenActions: order.tokens.length,
-      hex: kickBeforeMove ? (start?.position ?? preview?.path?.[0] ?? gladiator.position) : (preview?.position ?? gladiator.position),
-      facing: kickBeforeMove ? (start?.facing ?? gladiator.facing) : gladiator.facing,
+      hex: kickPose.position,
+      facing: kickPose.facing,
     });
   }
   if (order.net) {
@@ -310,10 +319,24 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
   void preview;
 };
 
+const assertHotseatPlotsRevealed = (state) => {
+  if ((state.playMode === 'hotseat' || state.playMode === 'solo' || state.playMode === 'online') && !state.plotting?.revealed) {
+    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+  }
+};
+
 export const executeMovementStep = (state, options = {}) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(next);
   const rng = rngFromState(next);
-  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  const leftoverProne = [...(next.pending?.proneCollisions ?? [])];
+  next.pending = {
+    recoveries: [],
+    kicks: [],
+    netActions: [],
+    collisions: [],
+    proneCollisions: leftoverProne,
+  };
   next.phaseStep = 'movement';
   markStunAtMovementStart(next);
   next.gladiators.forEach((gladiator) => {
@@ -326,6 +349,19 @@ export const executeMovementStep = (state, options = {}) => {
         || (gladiator.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
       );
   });
+  if (isAdvancedGame(next) && leftoverProne.length) {
+    while (next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = takeNextProneCollision(next);
+      if (!first) {
+        break;
+      }
+      beginMomentOfTruth(next, {...first, resume: 'movement'});
+    }
+    next.rngState = rng.getState();
+    if (next.phaseStep === 'missus' || next.status === 'ended') {
+      return next;
+    }
+  }
   if (isAdvancedGame(next) && maybeBeginMomentOfTruth(next)) {
     next.rngState = rng.getState();
     return next;
@@ -378,7 +414,7 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, notation, validation}) => {
-    const inactive = gladiator.alive === false || Boolean(gladiator.leftArena);
+    const inactive = gladiator.alive === false || Boolean(gladiator.leftArena) || Boolean(gladiator.appealSitOut);
     const illegal = !inactive && !validation.ok;
     const skipped = inactive || gladiator.fellDuringStumble || illegal || !notation;
     let preview = null;
@@ -446,7 +482,7 @@ export const executeMovementStep = (state, options = {}) => {
     attackerId: gladiatorId,
     defenderId: gladiatorId,
   }));
-  resolveRecoveries(next, rng, traces);
+  resolveRecoveries(next, rng, applyStationaryStops(traces));
   resolveKicks(next, rng);
   next.pending.collisions = [];
 
@@ -488,10 +524,11 @@ export const executeMovementStep = (state, options = {}) => {
   evaluateMatchEnd(next);
   const pendingProne = next.pending?.proneCollisions ?? collisionResult.proneCollisions ?? [];
   if (next.status !== 'ended' && isAdvancedGame(next) && pendingProne.length) {
-    const queue = [...pendingProne];
-    while (queue.length && next.status !== 'ended' && next.phaseStep !== 'missus') {
-      const first = queue.shift();
-      next.pending.proneCollisions = queue;
+    while (next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = takeNextProneCollision(next);
+      if (!first) {
+        break;
+      }
       beginMomentOfTruth(next, first);
     }
     next.rngState = rng.getState();
@@ -549,7 +586,9 @@ export const continueAfterNetEscape = (state) => {
 };
 
 export const resolveCombatHook = (state) => {
-  const begun = beginCombatPhase(state);
+  const begun = state.combat && (state.combat.allocations || state.combat.attacks)
+    ? resumeExistingCombat(state)
+    : beginCombatPhase(state);
   if (begun.missus || begun.state.phaseStep === 'missus') {
     return begun.state;
   }
@@ -585,28 +624,40 @@ const advanceAfterCombat = (state) => {
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});
   }
   next.phaseStep = 'plot';
-  next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
+  next.pending = {
+    recoveries: [],
+    kicks: [],
+    netActions: [],
+    collisions: [],
+    proneCollisions: next.pending?.proneCollisions ?? [],
+  };
   next.combat = null;
   next.netEscape = null;
+  next.gladiators.forEach((gladiator) => {
+    gladiator.appealSitOut = false;
+  });
   clearPhaseNetFlags(next);
   return next;
 };
 
 export const advancePhaseStep = (state) => {
   const current = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(current);
   switch (current.phaseStep) {
     case 'plot':
       return executeMovementStep(current);
     case 'movement':
-      return resolveStunRecoveryHook(current);
     case 'stunRecovery':
-      return resolveNetAttacksHook(current);
+      return resolveStunRecoveryHook(current);
     case 'netAttacks':
       return resolveNetAttacksHook(current);
     case 'netEscape':
       return continueAfterNetEscape(current);
     case 'combat':
-      if (current.combat && current.combat.stage !== 'resolved') {
+      if (!current.combat) {
+        return resolveCombatHook(current);
+      }
+      if (current.combat.stage !== 'resolved') {
         return current;
       }
       return finishCombatAndAdvance(current, advanceAfterCombat);
@@ -642,9 +693,7 @@ export const advancePhase = (state, options = {}) => {
   if (next.phaseStep === 'missus') {
     return advancePhaseStep(next);
   }
-  if ((next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online') && !next.plotting?.revealed) {
-    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
-  }
+  assertHotseatPlotsRevealed(next);
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next, options);
   }
@@ -685,6 +734,13 @@ export const dropItem = (state, item) => {
     kind: item.kind,
     position,
     ownerId: item.ownerId ?? null,
+    weaponKind: item.kind === 'weapon' ? (item.weaponKind ?? owner?.weapon?.kind ?? 'sword') : undefined,
+    damaged: item.kind === 'weapon' ? Boolean(item.damaged ?? owner?.weapon?.damaged) : undefined,
+    broken: item.kind === 'weapon' ? Boolean(item.broken ?? owner?.weapon?.broken) : undefined,
+    ruined: item.kind === 'shield' ? Boolean(item.ruined ?? owner?.shield?.ruined) : false,
+    shieldSize: item.kind === 'shield' ? (item.shieldSize ?? owner?.shield?.size ?? null) : undefined,
+    shieldIntegrity: item.kind === 'shield' ? (item.shieldIntegrity ?? owner?.shield?.integrity ?? 0) : undefined,
+    shieldChecked: item.kind === 'shield' ? (item.shieldChecked ?? owner?.shield?.checked ?? 0) : undefined,
   });
 
   if (owner && item.kind === 'weapon') {

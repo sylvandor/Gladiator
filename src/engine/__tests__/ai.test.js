@@ -352,6 +352,33 @@ describe('solo AI heuristics', () => {
     expect(recoveredPhase).toBe(true);
   });
 
+  it('rewrites only the current phase as KN or RO during a 15.7 prone replot', () => {
+    let state = startedMatch({controllers: ['ai', 'ai']});
+    state = {
+      ...state,
+      phase: 2,
+      gladiators: state.gladiators.map((gladiator, index) => (
+        index === 0 ? {...gladiator, posture: 'prone'} : gladiator
+      )),
+      plotting: {
+        ...state.plotting,
+        stage: 'handoff',
+        revealed: false,
+        currentGladiatorId: 'g1',
+        locked: {g1: false, g2: true},
+        replot: {phase: 2, gladiatorIds: ['g1']},
+      },
+      plots: {
+        ...state.plots,
+        g1: {...(state.plots?.g1 ?? {}), 2: {notation: 'F'}},
+        g2: {...(state.plots?.g2 ?? {}), 2: {notation: 'X'}},
+      },
+    };
+    const next = commitAiTurnPlot(state, 'g1', {rng: createSeededRng(8), style: 'balanced'});
+    expect(['KN', 'RO']).toContain(parseOrder(next.plots.g1[2].notation).family);
+    expect(next.plots.g2[2].notation).toBe('X');
+  });
+
   it('surrenders only when hopelessly outmatched and otherwise returns a legal combat action', () => {
     const state = startedMatch({controllers: ['ai', 'ai']});
     const healthy = chooseAiCombatAction(state, 'g1', {rng: () => 0.99, style: 'balanced'});

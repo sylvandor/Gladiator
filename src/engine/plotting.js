@@ -5,7 +5,7 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth} from './missus.js';
+import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth, takeNextProneCollision} from './missus.js';
 import {
   advancePhase,
   advancePhaseStep,
@@ -14,6 +14,88 @@ import {
   PHASES_PER_TURN,
   resolveCombatHook,
 } from './turn.js';
+
+const isProneReplotOrder = (notation) => {
+  try {
+    const order = parseOrder(notation);
+    return order.family === 'KN' || order.family === 'RO';
+  } catch {
+    return false;
+  }
+};
+
+export const allowedToWriteOrdersNow = (gladiator) =>
+  gladiator?.alive !== false
+  && gladiator?.conscious !== false
+  && (
+    Boolean(gladiator?.mustStumble)
+    || (gladiator?.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
+  );
+
+export const gladiatorsNeedingProneReplot = (state) => {
+  if (!isSecretPlayMode(state) || state.status === 'ended') {
+    return [];
+  }
+  if (state.phaseStep === 'combat') {
+    return [];
+  }
+  return livingPlotters(state).filter((gladiator) =>
+    (gladiator.posture ?? 'standing') === 'prone'
+    && !gladiator.ensnared
+    && allowedToWriteOrdersNow(gladiator)
+    && !isProneReplotOrder(plottedNotation(state, gladiator.id, state.phase)),
+  );
+};
+
+const isProneReplot = (state) => Boolean(state.plotting?.replot);
+
+const finishProneReplot = (state) => {
+  const next = state;
+  next.plotting.replot = null;
+  next.plotting.revealed = true;
+  next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
+  next.plotting.currentGladiatorId = null;
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'proneReplotCompleted',
+      turn: next.turn,
+      phase: next.phase,
+      rule: '15.7 / 13.1',
+    },
+  ];
+  return next;
+};
+
+const beginProneReplotIfNeeded = (state) => {
+  const needed = gladiatorsNeedingProneReplot(state);
+  if (needed.length === 0) {
+    return state;
+  }
+  const next = state;
+  const gladiatorIds = needed.map((gladiator) => gladiator.id);
+  next.plotting.replot = {
+    phase: next.phase,
+    gladiatorIds,
+  };
+  next.plotting.revealed = false;
+  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  next.gladiators.forEach((gladiator) => {
+    next.plotting.locked[gladiator.id] = !gladiatorIds.includes(gladiator.id);
+  });
+  next.plotting.currentGladiatorId = gladiatorIds[0];
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'proneReplotStarted',
+      turn: next.turn,
+      phase: next.phase,
+      gladiatorIds,
+      rule: '15.7 / 13.1',
+    },
+  ];
+  return next;
+};
 
 export const PLAY_MODES = {
   SANDBOX: 'sandbox',
@@ -206,7 +288,7 @@ const assertHotseatPlotWindow = (state, gladiatorId) => {
   if (!isSecretPlayMode(state)) {
     throw new Error('Turn plotting is only available in hotseat, solo, or online mode.');
   }
-  if (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION) {
+  if (!isProneReplot(state) && (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION)) {
     throw new Error('Turn plots are locked for this turn.');
   }
   if (state.plotting.locked[gladiatorId]) {
@@ -307,7 +389,9 @@ export const validateTurnPlot = (state, gladiatorId) => {
     };
   }
 
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstPhase = prepared.phase ?? 1;
+  const lastPhase = isProneReplot(prepared) ? firstPhase : PHASES_PER_TURN;
+  for (let phase = firstPhase; phase <= lastPhase; phase += 1) {
     const notation = plottedNotation(prepared, gladiatorId, phase);
     let order;
     try {
@@ -373,7 +457,8 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
   const allowance = turnMoveAllowance(gladiator);
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = state.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     try {
       const order = parseOrder(plottedNotation(state, gladiatorId, phase));
       if (orderConsumesAllowance(order, gladiator)) {
@@ -399,6 +484,10 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   }
 
   assertHotseatPlotWindow(next, gladiatorId);
+
+  if (isProneReplot(next) && phaseNumber !== next.phase) {
+    throw new Error(`Rewrite only Phase ${next.phase} as KN or RO after falling prone (15.7, 13.1).`);
+  }
 
   const gladiator = findGladiator(next, gladiatorId);
   const recoverRequested = Boolean(orderInput && typeof orderInput === 'object' && orderInput.recover);
@@ -429,6 +518,9 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
         const error = new Error(validation.errors.join(' '));
         error.validation = validation;
         throw error;
+      }
+      if (isProneReplot(next) && !isProneReplotOrder(notation)) {
+        throw new Error('A prone gladiator must rewrite this phase as KN or RO (15.7, 13.1).');
       }
     }
   } else if (phaseNumber === next.phase) {
@@ -468,6 +560,9 @@ export const clearTurnPhaseOrder = (state, gladiatorId, phase) =>
 export const clearTurnPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
   assertHotseatPlotWindow(next, gladiatorId);
+  if (isProneReplot(next)) {
+    return plotTurnPhaseOrder(next, gladiatorId, next.phase, '');
+  }
   next.plots[gladiatorId] = emptyTurnPlots();
   next.log = [
     ...(next.log ?? []),
@@ -508,12 +603,24 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   next.log = [
     ...(next.log ?? []),
     {
-      type: 'turnPlotLocked',
+      type: isProneReplot(next) ? 'proneReplotLocked' : 'turnPlotLocked',
       gladiatorId,
       turn: next.turn,
-      rule: '4.2',
+      phase: next.phase,
+      notation: plottedNotation(next, gladiatorId, next.phase),
+      rule: isProneReplot(next) ? '15.7 / 13.1' : '4.2',
     },
   ];
+
+  if (isProneReplot(next)) {
+    const remainingId = (next.plotting.replot.gladiatorIds ?? []).find((id) => !next.plotting.locked[id]);
+    if (remainingId) {
+      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+      next.plotting.currentGladiatorId = remainingId;
+      return next;
+    }
+    return finishProneReplot(next);
+  }
 
   if (allPlotsLocked(next)) {
     return revealTurnPlots(next);
@@ -609,14 +716,14 @@ export const continueAfterMissus = (state) => {
   next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
   if (dispatched) {
     next.missus = null;
-    if (maybeBeginMomentOfTruth(next, resume)) {
-      return next;
+    const queued = takeNextProneCollision(next);
+    if (queued) {
+      beginMomentOfTruth(next, {...queued, resume});
+      if (next.phaseStep === 'missus' && next.missus) {
+        return next;
+      }
     }
-    const pendingProne = next.pending?.proneCollisions ?? [];
-    if (pendingProne.length) {
-      const [first, ...rest] = pendingProne;
-      next.pending.proneCollisions = rest;
-      beginMomentOfTruth(next, {...first, resume});
+    if (maybeBeginMomentOfTruth(next, resume)) {
       return next;
     }
     if (resume === 'combat') {
@@ -632,7 +739,35 @@ export const continueAfterMissus = (state) => {
       return advancePhase(next);
     }
   }
-  return advancePhaseStep(next);
+  const winner = findGladiator(next, next.missus?.winnerId);
+  const loser = findGladiator(next, next.missus?.loserId);
+  if (winner) {
+    winner.appealSitOut = true;
+  }
+  if (loser) {
+    loser.appealSitOut = true;
+  }
+  next.missus = null;
+  const queued = takeNextProneCollision(next);
+  if (queued) {
+    beginMomentOfTruth(next, {...queued, resume});
+    if (next.phaseStep === 'missus' && next.missus) {
+      return next;
+    }
+  }
+  if (maybeBeginMomentOfTruth(next, resume)) {
+    return next;
+  }
+  if (resume === 'combat' || next.combat) {
+    next.phaseStep = 'combat';
+    return resolveCombatHook(next);
+  }
+  if (resume === 'stunRecovery') {
+    next.phaseStep = 'stunRecovery';
+    return advancePhase(next);
+  }
+  next.phaseStep = 'plot';
+  return advancePhase(next);
 };
 
 export const resolveNextPhase = (state) => {
@@ -641,7 +776,7 @@ export const resolveNextPhase = (state) => {
     return current;
   }
   if (isSecretPlayMode(current)) {
-    if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
+    if (current.plotting.replot || !current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
     }
   }
@@ -666,6 +801,9 @@ export const resolveNextPhase = (state) => {
     if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
       return beginSecretTurn(advanced, advanced.playMode);
     }
+    if (isSecretPlayMode(advanced) && advanced.status !== 'ended') {
+      return beginProneReplotIfNeeded(advanced);
+    }
     return advanced;
   }
 
@@ -674,6 +812,13 @@ export const resolveNextPhase = (state) => {
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
+  if (next.status === 'ended') {
+    if (isSecretPlayMode(next)) {
+      next.plotting.stage = 'ended';
+      next.plotting.revealed = true;
+    }
+    return next;
+  }
   if (isSecretPlayMode(next) && next.turn !== turnBefore) {
     return beginSecretTurn(next, next.playMode);
   }
@@ -683,6 +828,9 @@ export const resolveNextPhase = (state) => {
   }
   if (isSecretPlayMode(next) && next.phaseStep === 'combat') {
     next.plotting.revealed = true;
+  }
+  if (isSecretPlayMode(next) && next.status !== 'ended' && next.phaseStep !== 'combat') {
+    return beginProneReplotIfNeeded(next);
   }
   return next;
 };
@@ -784,6 +932,21 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   }
 
   next.log = redactSecretLog(next, gladiatorId, {plotsRevealed});
+  if (combatAllocationsHidden(next)) {
+    next.gladiators.forEach((gladiator) => {
+      if (gladiator.id === gladiatorId || !next.combat?.locked?.[gladiator.id]) {
+        return;
+      }
+      const locked = state.combat?.allocations?.[gladiator.id];
+      if (!locked || locked.hidden) {
+        return;
+      }
+      const attack = (locked.attacks ?? []).reduce((sum, entry) => sum + (Number(entry.cf) || 0), 0);
+      const defense = Object.values(locked.defense ?? {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+      gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - attack);
+      gladiator.cfAllocatedDefense = Math.max(0, (gladiator.cfAllocatedDefense ?? 0) - defense);
+    });
+  }
   const redactedCombat = redactCombatAllocations(next, gladiatorId);
   return redactNetEscape(redactedCombat, gladiatorId);
 };

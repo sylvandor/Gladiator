@@ -1,6 +1,7 @@
 import {matchLogSheets} from '../engine/index.js';
 import {renderBodySilhouette} from './silhouetteView.js';
 import {display8Categories} from './visualMap.js';
+import {logSheetsForDisplay} from './format.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -107,8 +108,8 @@ const logSheetCard = (sheet, selected, focusedArea) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex, focusedArea = null) => {
-  const sheets = matchLogSheets(state);
+export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false} = {}) => {
+  const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
   const tabs = sheets.length > 2
     ? `<div class="log-sheet-tabs" data-testid="log-sheet-tabs">${sheets.map((sheet) => `
         <button type="button" class="log-sheet-tab${sheet.index === selectedIndex ? ' is-selected' : ''}" data-action="select-gladiator" data-index="${sheet.index}">
@@ -119,4 +120,7 @@ export const renderLogSheets = (root, state, selectedIndex, focusedArea = null) 
     : '';
   root.dataset.count = String(sheets.length);
   root.innerHTML = `${tabs}${sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('')}`;
+  if (pinSelected) {
+    root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
+  }
 };

@@ -84,7 +84,10 @@ export const renderNetEscapePanel = (root, state, draft = {}) => {
   }
 
   const netFree = Number(draft.netFree ?? state.netEscape.allocations?.[actor.id]?.netFree ?? 0);
-  const available = Math.max(0, (actor.cf?.current ?? 0) - (actor.stun ?? 0));
+  const available = Math.max(
+    0,
+    (actor.cf?.current ?? 0) - (actor.stun ?? 0) - (actor.netCfSpent ?? 0),
+  );
   root.hidden = false;
   root.innerHTML = `
     <section class="combat-panel" data-testid="net-escape-panel" aria-label="Escape the net">
