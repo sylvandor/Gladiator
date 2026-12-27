@@ -88,7 +88,9 @@ export const guidedStepModel = (state, view = 'match') => {
     const pool = actor ? availableCombatFactors(state, actor.id) : {available: 0, positional: 0, zeroCfAttackOnly: false};
     const opponent = actor ? opponentOf(state, actor.id) : null;
     const canAttack = actor ? canAttackTarget(actor, opponent) : false;
-    const bonus = pool.positional > 0 ? ` Your +${pool.positional} positional bonus must go to Attack.` : '';
+    const bonus = pool.zeroCfAttackOnly && pool.positional > 0
+      ? ` Your +${pool.positional} positional bonus must go to Attack.`
+      : '';
     const unarmed = actor && !holdsWeapon(actor)
       ? ' You have no weapon, so you cannot attack (12.2).'
       : '';

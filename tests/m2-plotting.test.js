@@ -11,6 +11,7 @@ import {
   plotPhaseOrder,
   resolveCombatPhase,
   plotTurnPhaseOrder,
+  positionalAdvantageForGladiator,
   reduce,
   remainingTurnPlotAllowance,
   resolveNextPhase,
@@ -393,5 +394,35 @@ describe('plot serialization', () => {
       payload: {gladiatorId: 'g1', notation: 'X'},
     })).toThrow(/locked|hotseat/i);
     expect(state.plots.g1[1].notation).toBe('F');
+  });
+
+  it('canonicalizes structured hotseat orders to notation before storing', () => {
+    let state = hotseatMatch(['medium', 'medium']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 3,
+      })),
+    };
+    state = acknowledgeHandoff(state);
+    state = reduce(state, {
+      type: 'PLOT_TURN_PHASE_ORDER',
+      payload: {gladiatorId: 'g1', phase: 1, order: {standard: 'X'}},
+    });
+    expect(state.plots.g1[1].notation).toBe('X');
+    state = lockGladiatorPlot(state, 'g1');
+    state = acknowledgeHandoff(state);
+    state = reduce(state, {
+      type: 'PLOT_TURN_PHASE_ORDER',
+      payload: {gladiatorId: 'g2', phase: 1, order: {standard: 'X'}},
+    });
+    expect(state.plots.g2[1].notation).toBe('X');
+    state = lockGladiatorPlot(state, 'g2');
+    state = resolveNextPhase(state);
+    expect(state.executed.g1[1].notation).toBe('X');
+    expect(state.executed.g2[1].notation).toBe('X');
+    expect(() => positionalAdvantageForGladiator(state, 'g1')).not.toThrow();
   });
 });

@@ -686,8 +686,9 @@ export const applyCrtDamage = (state, event, rng, combatState, applyCombatCfLoss
     if (!holdsShield(defender)) {
       damage = resolveStatusResult(state, context, 'P');
     } else {
+      const struckShield = heldShieldItem(defender);
       damage = resolveShieldDamage(state, {...context, star: event.result === 'S*', area: event.area});
-      if (event.result === 'S*' && holdsShield(defender)) {
+      if (event.result === 'S*' && struckShield && heldShieldItem(defender) === struckShield) {
         damage = {...damage, shieldDrop: resolveShieldDropCheck(state, context)};
       }
     }

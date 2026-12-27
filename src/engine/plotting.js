@@ -500,9 +500,10 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   }
 
   const parsed = notation ? parseOrder(notation) : null;
-  next.plots[gladiatorId][phaseNumber] = notation
+  const storedNotation = parsed?.notation ?? '';
+  next.plots[gladiatorId][phaseNumber] = storedNotation
     ? {
-      notation,
+      notation: storedNotation,
       recover: recoverRequested || parsed?.family === 'R',
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
@@ -514,7 +515,7 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
       gladiatorId,
       turn: next.turn,
       phase: phaseNumber,
-      notation,
+      notation: storedNotation,
     },
   ];
   return next;

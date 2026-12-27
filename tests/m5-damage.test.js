@@ -10,6 +10,7 @@ import {
   currentShieldThreshold,
   deserializeGameState,
   evaluateMatchEnd,
+  holdsShield,
   acknowledgeHandoff,
   lockCombatAllocation,
   lockGladiatorPlot,
@@ -371,6 +372,30 @@ describe('shield damage, stun, and victory', () => {
     expect(result.dropped).toBe(false);
   });
 
+  it('keeps an S* drop check on the struck shield when a spare is promoted (10.3 / 12.1)', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: 17, ruined: false},
+      spareShield: {size: 'small', present: true, dropped: false, checked: 0, ruined: false},
+    }));
+    const defender = state.gladiators[1];
+    expect(currentShieldThreshold(defender)).toBe(9);
+    const damage = applyCrtDamage(state, {
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 2,
+      attackCf: 1,
+      defenseCf: 1,
+      result: 'S*',
+    }, sequenceRng([2, 1, 1, 1, 1, 1, 1, 1]));
+    expect(damage.damaged).toBe(true);
+    expect(defender.shield.ruined).not.toBe(true);
+    expect(defender.shield.size).toBe('small');
+    expect(defender.shield.checked).toBe(0);
+    expect(defender.shield.present).toBe(true);
+    expect(holdsShield(defender)).toBe(true);
+    expect(damage.shieldDrop?.dropped).not.toBe(true);
+  });
+
   it('resolves Shield Display status boxes in printed check order when a hit ruins the shield', () => {
     const state = arena(fighter({
       shield: {size: 'large', present: true, dropped: false, checked: 17, ruined: false},
@@ -521,8 +546,25 @@ describe('shield damage, stun, and victory', () => {
     state = lockGladiatorPlot(state, 'g1');
     state = acknowledgeHandoff(state);
     state = lockGladiatorPlot(state, 'g2');
+    const resolveFullPhase = (current) => {
+      let next = resolveNextPhase(current);
+      if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+        if (!next.combat.revealed) {
+          next.gladiators.forEach((gladiator) => {
+            if (!next.combat.locked?.[gladiator.id]) {
+              next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+            }
+          });
+        }
+        next = resolveCombatPhase(next);
+      }
+      if (next.phaseStep === 'combat') {
+        next = resolveNextPhase(next);
+      }
+      return next;
+    };
     for (let phase = 1; phase <= 7; phase += 1) {
-      state = resolveNextPhase(state);
+      state = resolveFullPhase(state);
     }
     expect(state.phase).toBe(8);
     state = {
@@ -535,7 +577,7 @@ describe('shield damage, stun, and victory', () => {
         cf: {current: 0, max: gladiator.cf.max},
       })),
     };
-    state = resolveNextPhase(state);
+    state = resolveFullPhase(state);
     expect(state.status).not.toBe('ended');
     expect(state.turn).toBe(2);
     expect(state.phase).toBe(1);
@@ -543,7 +585,7 @@ describe('shield damage, stun, and victory', () => {
     expect(state.plotting.stage).toBe('resolution');
     expect(state.plotting.currentGladiatorId).toBeNull();
     expect(() => acknowledgeHandoff(state)).toThrow(/no pending|resolution|handoff/i);
-    state = resolveNextPhase(state);
+    state = resolveFullPhase(state);
     expect(state.log.some((entry) => entry.type === 'stunRecoveryHook' || entry.type === 'stunRecovered')).toBe(true);
   });
 
