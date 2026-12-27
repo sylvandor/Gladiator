@@ -797,6 +797,8 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     dice: crt.dice,
     column: crt.column,
     diceModifier: crt.diceModifier,
+    negativeCfBonus: crt.negativeCfBonus,
+    netLossBonus: crt.netLossBonus,
     positionalDrm: crt.positionalDrm,
     modifiedRoll: crt.modifiedRoll,
     comparison: crt.comparison,

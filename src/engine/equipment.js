@@ -613,6 +613,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
     modifiedRoll,
     result,
     positional: pa.total,
+    attackerRotated: Boolean(engagement?.rotated?.[thrower.id] ?? state.combat?.rotated?.[thrower.id]),
     rule: '12.52 / 12.53',
   };
   state.log.push(event);

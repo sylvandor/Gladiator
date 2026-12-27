@@ -447,6 +447,9 @@ const resolveNetCrt = (state, attacker, target, kind, rng) => {
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const modifiedRoll = dice + drmTotal + negativeCfBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), 0);
+  const engagement = (state.combat?.engagements ?? []).find((entry) =>
+    entry.gladiatorIds?.includes(attacker.id) && entry.gladiatorIds?.includes(target?.id),
+  );
   const event = {
     type: 'netAttackResolved',
     attackerId: attacker.id,
@@ -457,6 +460,7 @@ const resolveNetCrt = (state, attacker, target, kind, rng) => {
     modifiers,
     drmTotal,
     negativeCfBonus,
+    attackerRotated: Boolean(engagement?.rotated?.[attacker.id] ?? state.combat?.rotated?.[attacker.id]),
     modifiedRoll,
     column: 0,
     result,

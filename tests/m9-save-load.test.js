@@ -101,6 +101,33 @@ describe('versioned save envelope', () => {
     expect(deserializeGameState(restored.match)).toEqual(deserializeGameState(state));
   });
 
+  it('round-trips a held spare weapon and spare shield', () => {
+    const state = sandboxMatch();
+    state.gladiators[0].spareWeapon = {
+      kind: 'trident',
+      held: true,
+      dropped: false,
+      recoveredThisPhase: false,
+    };
+    state.gladiators[0].spareShield = {
+      size: 'small',
+      present: true,
+      dropped: false,
+      checked: 0,
+      ruined: false,
+    };
+
+    const restored = deserializeSaveEnvelope(serializeSaveEnvelope({
+      kind: 'match',
+      match: state,
+      view: 'match',
+      now: PINNED_NOW,
+    }));
+
+    expect(restored.match.gladiators[0].spareWeapon).toEqual(state.gladiators[0].spareWeapon);
+    expect(restored.match.gladiators[0].spareShield).toEqual(state.gladiators[0].spareShield);
+  });
+
   it('preserves secret hotseat plots, play mode, and AI controller settings', () => {
     let state = hotseatMatch();
     state = plotAndLock(state, {1: 'F', 2: '(Q)F', 4: 'X'});
