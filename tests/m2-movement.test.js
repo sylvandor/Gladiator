@@ -46,7 +46,11 @@ const executeNotation = (state, plots) => {
   Object.entries(plots).forEach(([gladiatorId, notation]) => {
     next = plotPhaseOrder(next, gladiatorId, notation);
   });
-  return advancePhase(next);
+  next = advancePhase(next);
+  if (next.phaseStep === 'combat' && next.combat?.skipped && next.combat?.stage === 'resolved') {
+    next = advancePhase(next);
+  }
+  return next;
 };
 
 describe('1981 order notation', () => {

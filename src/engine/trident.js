@@ -7,11 +7,16 @@ export const holdsNet = (gladiator) =>
 
 export const isTrident = (gladiator) => gladiator?.weapon?.kind === 'trident';
 
+const holdsShield = (gladiator) =>
+  Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
+
 export const tridentAttackCf = (attacker, cf) => {
   if (!isTrident(attacker)) {
     return cf;
   }
-  if (!holdsNet(attacker)) {
+  // 18.3 halves while the net is held. 18.7 grants full two-handed CF only
+  // when the Retiarius possesses neither net nor shield.
+  if (!holdsNet(attacker) && !holdsShield(attacker)) {
     return cf;
   }
   const half = cf / 2;

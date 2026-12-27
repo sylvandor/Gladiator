@@ -5,6 +5,7 @@ import {
   advanceAiControllers,
   advancePhase,
   applyCrtDamage,
+  attemptRecovery,
   availableCombatFactors,
   beginCombatPhase,
   beginNetEscapeWindow,
@@ -339,6 +340,11 @@ describe('18 trident and errata 18.3', () => {
     expect(tridentAttackCf(attacker, 5)).toBe(2);
     expect(tridentAttackCf(attacker, 1)).toBe(0.5);
     expect(tridentAttackCf({...attacker, net: {held: false, dropped: true}}, 5)).toBe(5);
+    expect(tridentAttackCf({
+      ...attacker,
+      net: {held: false, dropped: true},
+      shield: {present: true, dropped: false, size: 'small'},
+    }, 5)).toBe(2);
 
     let state = adjacentRetiarius();
     state = beginCombatPhase(state).state;
@@ -702,5 +708,74 @@ describe('1981 review regressions', () => {
     expect(kick?.missed).toBe(true);
     expect(kick?.reason).toMatch(/grabbed nets may not be kicked/);
     expect(dropped.droppedItems.find((entry) => entry.id === item.id)?.position).toEqual(kickHex);
+  });
+
+  it('halves trident attacks when the net is gone and a shield is held (18.7)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[0].shield = {present: true, dropped: false, size: 'small'};
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 4, order: 1}],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = resolveNextCombatAttack(state);
+    expect(state.combat.results[0].allocatedCf).toBe(4);
+    expect(state.combat.results[0].attackCf).toBe(2);
+  });
+
+  it('lets the original owner recover a dropped grabbed net as his own net (17.6, 12.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[1].net = {
+      held: true,
+      dropped: false,
+      grabbed: true,
+      ownerId: 'g1',
+    };
+    state.gladiators[1].shield = {present: false, dropped: true, size: 'small'};
+    const dropped = dropGrabbedNet(state, {gladiatorId: 'g2', direction: 1});
+    const item = dropped.droppedItems.find((entry) => entry.kind === 'net');
+    expect(item?.ownerId).toBe('g1');
+    expect(item?.grabbed).toBe(true);
+    dropped.gladiators[0].position = item.position;
+    const recovered = attemptRecovery(
+      dropped,
+      dropped.gladiators[0],
+      item,
+      diceRng([1]),
+      {recoverHex: item.position, recoverMove: true},
+    );
+    expect(recovered.recovered).toBe(true);
+    expect(dropped.gladiators[0].net).toEqual({held: true, dropped: false, grabbed: false});
+    expect(() => dropGrabbedNet(dropped, {gladiatorId: 'g1', direction: 1})).toThrow(/grabbed net/);
+  });
+
+  it('allows abandoning the net at the end of a skipped combat phase (18.7)', () => {
+    let state = startedMatch();
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', threeNorth, 3);
+    const begun = beginCombatPhase(state);
+    expect(begun.state.log.some((entry) => entry.type === 'combatSkipped')).toBe(true);
+    expect(begun.state.combat?.stage).toBe('resolved');
+    expect(begun.state.combat?.skipped).toBe(true);
+    expect(() => abandonNet(state, 'g1')).toThrow(/end of combat/);
+    const abandoned = abandonNet(begun.state, 'g1');
+    expect(abandoned.gladiators[0].net.held).toBe(false);
+    expect(abandoned.droppedItems.some((entry) => entry.kind === 'net')).toBe(true);
+  });
+
+  it('refuses to drop a grabbed net without an adjacent direction (17.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[1].net = {held: true, dropped: false, grabbed: true, ownerId: 'g1'};
+    expect(() => dropGrabbedNet(state, {gladiatorId: 'g2'})).toThrow(/adjacent hex/);
+    expect(() => dropGrabbedNet(state, {gladiatorId: 'g2', direction: 0})).toThrow(/adjacent hex/);
+    expect(state.gladiators[1].net.held).toBe(true);
+    expect(state.droppedItems ?? []).toHaveLength(0);
   });
 });

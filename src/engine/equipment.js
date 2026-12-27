@@ -191,7 +191,15 @@ const grantRecoveredItem = (gladiator, item) => {
     };
   }
   if (item.kind === 'net') {
-    gladiator.net = {held: true, dropped: false, grabbed: Boolean(item.grabbed)};
+    const recoveredOwnNet = Boolean(item.ownerId) && item.ownerId === gladiator.id;
+    gladiator.net = {
+      held: true,
+      dropped: false,
+      grabbed: recoveredOwnNet ? false : Boolean(item.grabbed),
+    };
+    if (!recoveredOwnNet && item.ownerId) {
+      gladiator.net.ownerId = item.ownerId;
+    }
   }
 };
 

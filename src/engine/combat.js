@@ -13,6 +13,7 @@ import {
   applyCombatRotations,
   canAttackTarget,
   detectEngagements,
+  holdsNet,
   isCombatCapable,
   isInCombatFront,
   swordCombatFront,
@@ -260,6 +261,27 @@ export const beginCombatPhase = (state) => {
       ...(next.log ?? []),
       {type: 'combatSkipped', rule: '8.11 / 8.1', reason: 'No engaged adjacent gladiators.'},
     ];
+    const netHeld = (next.gladiators ?? []).some((gladiator) =>
+      gladiator.alive !== false && holdsNet(gladiator),
+    );
+    if (netHeld) {
+      // 18.7 abandon is at the end of the combat phase, including a skipped combat.
+      next.combat = {
+        stage: 'resolved',
+        skipped: true,
+        engagements: [],
+        rotations: [],
+        allocations: {},
+        locked: {},
+        revealed: true,
+        currentGladiatorId: null,
+        results: [],
+        cfLosses: [],
+        cancelledAttacks: {},
+        offBalance: {},
+      };
+      return {state: next, skipped: false};
+    }
     next.combat = null;
     return {state: next, skipped: true};
   }
