@@ -874,7 +874,8 @@ export const offerCampaignOdds = (state, ownerId, odds) => {
       return;
     }
     const opponent = findPlayer(next, pairedId);
-    if (opponent && !opponent.eliminated && opponent.sesterces < forcedBetForOwner(next, pairedId)) {
+    const required = forcedBetForOwner(next, pairedId) + sideBetLiability(next, pairedId);
+    if (opponent && !opponent.eliminated && opponent.sesterces < required) {
       opponent.eliminated = true;
       pushLog(next, {
         type: 'ownerEliminated',
@@ -899,6 +900,17 @@ const forcedBetForOwner = (state, ownerId) => {
   return minimumBetForOdds(odds);
 };
 
+const sideBetLiability = (state, playerId) =>
+  (state.bets?.side ?? []).reduce((sum, bet) => {
+    if (bet.backerId === playerId) {
+      return sum + bet.amount;
+    }
+    if (bet.layerId === playerId) {
+      return sum + bet.amount * (bet.odds ?? 1);
+    }
+    return sum;
+  }, 0);
+
 const stakeForOwner = (state, ownerId) => {
   const odds = state.bets?.odds ?? 1;
   const offeredBy = state.bets?.oddsOfferedBy;
@@ -919,7 +931,7 @@ export const placeMandatoryBet = (state, ownerId, amount = null) => {
   if (wager < required) {
     throw new Error(`Mandatory wager is at least ${required} sesterces (22.5).`);
   }
-  if (player.sesterces < wager) {
+  if (player.sesterces < wager + sideBetLiability(next, ownerId)) {
     throw new Error('Not enough sesterces to back the mandatory wager.');
   }
   next.bets.mandatory = [
@@ -949,16 +961,7 @@ export const placeSideBet = (state, {
     const mandatory = (next.bets?.mandatory ?? []).find((bet) => bet.ownerId === playerId);
     const paired = [next.selection?.firstOwnerId, next.selection?.secondOwnerId].includes(playerId);
     const stake = mandatory?.amount ?? (paired ? stakeForOwner(next, playerId) : 0);
-    const side = (next.bets?.side ?? []).reduce((sum, bet) => {
-      if (bet.backerId === playerId) {
-        return sum + bet.amount;
-      }
-      if (bet.layerId === playerId) {
-        return sum + bet.amount * (bet.odds ?? 1);
-      }
-      return sum;
-    }, 0);
-    return stake + side;
+    return stake + sideBetLiability(next, playerId);
   };
   if (
     backer.sesterces < reservedFor(backerId) + amount
