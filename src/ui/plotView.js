@@ -387,7 +387,8 @@ const logLine = (entry, state) => {
         bits.push(`shield checked ${damage.boxesChecked}`);
       }
       const extra = bits.length ? ` ${bits.join('; ')}.` : '';
-      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}, modified ${entry.modifiedRoll} → ${result}.${extra}`;
+      const positional = entry.positionalDrm ? `, positional DRM +${entry.positionalDrm}` : '';
+      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}${positional}, modified ${entry.modifiedRoll} → ${result}.${extra}`;
     }
     case 'woundCheckResolved':
       return `Wound check on area ${entry.area}: dice ${entry.rolls?.join('+')}=${entry.dice}, armor DRM ${entry.armor?.drm ?? 0}, total ${entry.total} → ${entry.wounds} wound(s).`;

@@ -1,8 +1,9 @@
 import {missus} from '../data/index.js';
-import {availableCombatFactors} from './allocation.js';
+import {baseCombatFactors} from './allocation.js';
 import {evaluateMatchEnd, killGladiator} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {isInCombatFront} from './frontage.js';
+import {positionalAdvantageForAttack} from './positional.js';
 import {createSeededRng, rolld6} from './rng.js';
 import {
   areEnemies,
@@ -119,7 +120,24 @@ export const hasPositiveProneAttackAdvantage = (state, attacker, defender) => {
   if (!attacker || !defender) {
     return false;
   }
-  let attackCf = legalAttackCf(availableCombatFactors(state, attacker.id).available);
+  // 15.6 / 8.22 / 15.5: phase-start advantage includes the +4 prone PA even
+  // before combat engagements exist.
+  const executed = state.executed?.[defender.id]?.[state.phase]
+    ?? state.executed?.[defender.id]?.[String(state.phase)];
+  const pa = positionalAdvantageForAttack(attacker, defender, {
+    stumbling: executed?.notation === 'S',
+    rolling: Boolean(executed?.notation?.startsWith('RO')),
+  });
+  const stumbleLoss = attacker.posture !== 'prone' && (
+    state.executed?.[attacker.id]?.[state.phase]?.notation === 'S'
+    || state.executed?.[attacker.id]?.[String(state.phase)]?.notation === 'S'
+  ) ? 2 : 0;
+  const base = baseCombatFactors(attacker)
+    - stumbleLoss
+    - (attacker.netCfSpent ?? 0)
+    - (attacker.netFree ?? 0);
+  const available = Math.max(0, base) + Math.max(0, pa.eligible ? pa.total : 0);
+  let attackCf = legalAttackCf(available);
   if (attacker.posture === 'kneeling') {
     attackCf = halfInFavorOfDefender(attackCf);
   }

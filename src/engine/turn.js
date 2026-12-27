@@ -31,6 +31,7 @@ import {
 import {cubeEquals} from './hex.js';
 import {
   acknowledgeMissusVerdict,
+  beginMomentOfTruth,
   isAdvancedGame,
   maybeBeginMomentOfTruth,
 } from './missus.js';
@@ -450,10 +451,6 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
-  if (collisionResult.missus || next.phaseStep === 'missus') {
-    next.rngState = rng.getState();
-    return next;
-  }
   const collidedIds = new Set(
     (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
   );
@@ -483,6 +480,14 @@ export const executeMovementStep = (state, options = {}) => {
 
   next.rngState = rng.getState();
   evaluateMatchEnd(next);
+  const pendingProne = next.pending?.proneCollisions ?? collisionResult.proneCollisions ?? [];
+  if (next.status !== 'ended' && isAdvancedGame(next) && pendingProne.length) {
+    const [first, ...rest] = pendingProne;
+    next.pending.proneCollisions = rest;
+    beginMomentOfTruth(next, first);
+    next.rngState = rng.getState();
+    return next;
+  }
   next.phaseStep = next.status === 'ended' ? 'plot' : 'stunRecovery';
   return next;
 };

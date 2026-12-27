@@ -3,6 +3,7 @@ import {
   allocationTotals,
   availableCombatFactors,
   emptyAllocation,
+  isTwentyFiveOutsider,
   normalizeAllocation,
   opponentOf,
   opponentsOf,
@@ -577,6 +578,7 @@ const combatStateFrom = (state) => ({
   results: state.combat.results ?? [],
   cfLosses: state.combat.cfLosses ?? [],
   offBalance: state.combat.offBalance ?? {},
+  twentyFiveDrmUsed: state.combat.twentyFiveDrmUsed ?? {},
 });
 
 const writeCombatState = (state, combatState) => {
@@ -585,6 +587,7 @@ const writeCombatState = (state, combatState) => {
   state.combat.results = combatState.results;
   state.combat.cfLosses = combatState.cfLosses;
   state.combat.offBalance = combatState.offBalance;
+  state.combat.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
 };
 
 export const applyCombatCfLossDuringPhase = (state, gladiatorId, amount, reason = '8.46') => {
@@ -630,15 +633,20 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   const singleDefender = attackersAgainst(combatState, defender.id).size >= 2;
   const outsideSingleFront = singleDefender
     && !isInCombatFront(defender, attacker, attackRangeFor(defender));
-  let allocatedCf = rawCf;
+  const twentyFiveSituation = isTwentyFiveOutsider(state, attacker, defender);
   let positionalDrm = 0;
+  let attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
   if (outsideSingleFront && pa.eligible && pa.total > 0) {
-    const half = legalAttackCf(availableCombatFactors(state, attacker.id).available);
-    allocatedCf = Math.min(allocatedCf, half);
-    positionalDrm = Math.max(0, pa.total);
-  }
-  let attackCf = attackCfAgainst(attacker, defender, attack.area, allocatedCf);
-  if (!outsideSingleFront && multiTarget && pa.eligible) {
+    const drmKey = `${attacker.id}->${defender.id}`;
+    combatState.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
+    if (!combatState.twentyFiveDrmUsed[drmKey]) {
+      positionalDrm = Math.max(0, pa.total);
+      combatState.twentyFiveDrmUsed[drmKey] = true;
+    }
+  } else if (twentyFiveSituation && !singleDefender && pa.eligible) {
+    // Only this outsider attacked, so 20.5 does not apply; restore PA as CF.
+    attackCf += Math.max(0, pa.total);
+  } else if (!outsideSingleFront && multiTarget && pa.eligible) {
     attackCf += Math.max(0, pa.total);
   }
   const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area, attacker.id);
@@ -669,11 +677,12 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
     dice: crt.dice,
     column: crt.column,
     diceModifier: crt.diceModifier,
+    positionalDrm: crt.positionalDrm,
     modifiedRoll: crt.modifiedRoll,
     comparison: crt.comparison,
     result: crt.result,
     simultaneous: Boolean(attack.simultaneous),
-    rule: '8.5',
+    rule: positionalDrm > 0 ? '8.5 / 20.5' : '8.5',
     hook: 'M5',
   };
 
@@ -737,6 +746,7 @@ export const prepareCombatSequence = (state) => {
   next.combat.results = [];
   next.combat.cfLosses = next.combat.cfLosses ?? [];
   next.combat.offBalance = next.combat.offBalance ?? {};
+  next.combat.twentyFiveDrmUsed = next.combat.twentyFiveDrmUsed ?? {};
   next.combat.stage = 'revealed';
   next.log.push({
     type: 'attackSequenceDetermined',
@@ -765,24 +775,40 @@ const isSingleGladiator = (combatState, gladiatorId) =>
 const wasUnattackedThisPhase = (combatState, gladiatorId) =>
   !(combatState.attacks ?? []).some((attack) => attack.defenderId === gladiatorId && !attack.cancelled);
 
-const twentyTwoPriority = (combatState, attack, pending) => {
-  const singlePending = pending.some((entry) => isSingleGladiator(combatState, entry.attackerId));
-  const unattackedPending = pending.some((entry) => wasUnattackedThisPhase(combatState, entry.attackerId));
-  if (singlePending && unattackedPending && isSingleGladiator(combatState, attack.attackerId)) {
-    return 2;
+const twentyTwoSeparates = (combatState, left, right) => {
+  const leftUnattacked = wasUnattackedThisPhase(combatState, left.attackerId);
+  const rightUnattacked = wasUnattackedThisPhase(combatState, right.attackerId);
+  const leftSingle = isSingleGladiator(combatState, left.attackerId);
+  const rightSingle = isSingleGladiator(combatState, right.attackerId);
+  return (leftUnattacked && rightSingle) || (rightUnattacked && leftSingle);
+};
+
+const orderPendingAttacks = (combatState, pending) => {
+  const ordered = pending.slice().sort((a, b) =>
+    currentAttackCf(b) - currentAttackCf(a)
+    || a.order - b.order,
+  );
+  const firstSingle = ordered.findIndex((attack) => isSingleGladiator(combatState, attack.attackerId));
+  if (firstSingle < 0) {
+    return ordered;
   }
-  return 1;
+  const before = ordered.slice(0, firstSingle);
+  const rest = ordered.slice(firstSingle);
+  const delayedUnattacked = rest.filter((attack) =>
+    wasUnattackedThisPhase(combatState, attack.attackerId)
+    && !isSingleGladiator(combatState, attack.attackerId),
+  );
+  if (!delayedUnattacked.length) {
+    return ordered;
+  }
+  const remaining = rest.filter((attack) => !delayedUnattacked.includes(attack));
+  return [...before, ...delayedUnattacked, ...remaining];
 };
 
 const nextAttackGroup = (combatState) => {
   for (let subPhase = 1; subPhase <= 5; subPhase += 1) {
     const pending = combatState.attacks
       .filter((attack) => attack.subPhase === subPhase && !attack.resolved && !attack.cancelled);
-    pending.sort((a, b) =>
-      twentyTwoPriority(combatState, a, pending) - twentyTwoPriority(combatState, b, pending)
-      || currentAttackCf(b) - currentAttackCf(a)
-      || a.order - b.order,
-    );
     if (pending.length === 0) {
       combatState.attacks
         .filter((attack) => attack.subPhase === subPhase && attack.cancelled && !attack.resolved)
@@ -791,13 +817,18 @@ const nextAttackGroup = (combatState) => {
         });
       continue;
     }
-    const lead = pending[0];
-    const leadPriority = twentyTwoPriority(combatState, lead, pending);
+    const ordered = orderPendingAttacks(combatState, pending);
+    const lead = ordered[0];
     const leadCf = currentAttackCf(lead);
-    return pending.filter((attack) =>
-      twentyTwoPriority(combatState, attack, pending) === leadPriority
-      && currentAttackCf(attack) === leadCf,
-    );
+    const group = [lead];
+    for (let index = 1; index < ordered.length; index += 1) {
+      const attack = ordered[index];
+      if (currentAttackCf(attack) !== leadCf || twentyTwoSeparates(combatState, lead, attack)) {
+        break;
+      }
+      group.push(attack);
+    }
+    return group;
   }
   return [];
 };

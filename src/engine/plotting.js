@@ -5,7 +5,7 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict, maybeBeginMomentOfTruth} from './missus.js';
+import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth} from './missus.js';
 import {
   advancePhase,
   advancePhaseStep,
@@ -612,9 +612,20 @@ export const continueAfterMissus = (state) => {
     if (maybeBeginMomentOfTruth(next, resume)) {
       return next;
     }
+    const pendingProne = next.pending?.proneCollisions ?? [];
+    if (pendingProne.length) {
+      const [first, ...rest] = pendingProne;
+      next.pending.proneCollisions = rest;
+      beginMomentOfTruth(next, {...first, resume});
+      return next;
+    }
     if (resume === 'combat') {
       next.phaseStep = 'combat';
       return resolveCombatHook(next);
+    }
+    if (resume === 'stunRecovery') {
+      next.phaseStep = 'stunRecovery';
+      return advancePhase(next);
     }
     if (resume === 'movement') {
       next.phaseStep = 'plot';

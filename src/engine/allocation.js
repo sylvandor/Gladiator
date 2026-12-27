@@ -92,6 +92,14 @@ const stumblingThisPhase = (state, gladiator) => {
   return executed?.notation === 'S';
 };
 
+export const isTwentyFiveOutsider = (state, attacker, defender) => {
+  if (!attacker || !defender) {
+    return false;
+  }
+  return opponentsOf(state, defender.id).length >= 2
+    && !isInCombatFront(defender, attacker, attackRangeFor(defender));
+};
+
 export const availableCombatFactors = (state, gladiatorId) => {
   const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
   const stumbleLoss = stumblingThisPhase(state, gladiator) ? 2 : 0;
@@ -100,7 +108,9 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
   const opponents = opponentsOf(state, gladiatorId);
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
-  const positional = opponents.length > 1 ? 0 : (pa.eligible ? pa.total : 0);
+  const twentyFive = opponents.some((opponent) => isTwentyFiveOutsider(state, gladiator, opponent));
+  // 20.5: PA is a DRM on one attack, not extra CF in the pool.
+  const positional = (opponents.length > 1 || twentyFive) ? 0 : (pa.eligible ? pa.total : 0);
   const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
   const available = Math.max(0, base) + Math.max(0, positional);
   return {

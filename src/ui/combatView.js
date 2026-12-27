@@ -81,8 +81,9 @@ export const renderCombatPanel = (root, state, draft) => {
       const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
       const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
       const result = entry.result === '-' ? 'Miss' : entry.result;
+      const positional = entry.positionalDrm ? `, positional DRM +${entry.positionalDrm}` : '';
       return `<li>${escapeHtml(attacker)} → ${escapeHtml(defender)} ${escapeHtml(AREA_NAMES[entry.area])}:
-        dice ${entry.rolls.join('+')} = ${entry.dice}, column ${entry.column},
+        dice ${entry.rolls.join('+')} = ${entry.dice}, column ${entry.column}${positional},
         modified ${entry.modifiedRoll} → <strong>${escapeHtml(result)}</strong></li>`;
     }).join('');
     root.innerHTML = `

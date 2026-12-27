@@ -12,8 +12,7 @@ import {previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
 import {evaluateMatchEnd, killGladiator} from './damage.js';
-import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
-import {areEnemies} from './teams.js';
+import {isAdvancedGame} from './missus.js';
 import {lookupWoundStun} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 
@@ -630,13 +629,17 @@ const proneSurrender = (state, traces, collision) => {
       : 'Basic Game: the prone gladiator surrenders and the match ends.',
   });
   if (isAdvancedGame(state)) {
-    beginMomentOfTruth(state, {
-      loserId: prone.gladiator.id,
-      winnerId: other.gladiator.id,
-      rule: '7.4 / 19.1',
-      reason: 'proneCollision',
-      resume: 'combat',
-    });
+    state.pending = state.pending ?? {};
+    state.pending.proneCollisions = [
+      ...(state.pending.proneCollisions ?? []),
+      {
+        loserId: prone.gladiator.id,
+        winnerId: other.gladiator.id,
+        rule: '7.4 / 19.1',
+        reason: 'proneCollision',
+        resume: 'stunRecovery',
+      },
+    ];
     return true;
   }
   killGladiator(state, prone.gladiator, 'Prone gladiator surrendered after a collision', '7.4');
@@ -646,7 +649,7 @@ const proneSurrender = (state, traces, collision) => {
 
 const resolvePair = (state, traces, collision, ids, rng, choices) => {
   if (proneSurrender(state, traces, collision)) {
-    return {ended: true};
+    return {proneSurrender: true};
   }
 
   const {impactA, impactB, rerolls} = rollImpactPair(state, traces, collision, ids, rng);
@@ -848,14 +851,6 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
         continue;
       }
       const result = resolvePair(state, working, collision, pair, rng, choices);
-      if (result?.ended) {
-        return {
-          traces: working,
-          collisions: resolved,
-          ended: true,
-          missus: Boolean(state.missus),
-        };
-      }
       if (result?.event) {
         resolved.push(result.event);
       }
@@ -870,7 +865,11 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
     }
   }
 
-  return {traces: working, collisions: resolved};
+  return {
+    traces: working,
+    collisions: resolved,
+    proneCollisions: state.pending?.proneCollisions ?? [],
+  };
 };
 
 export const tracesFromState = (state, starts) =>
