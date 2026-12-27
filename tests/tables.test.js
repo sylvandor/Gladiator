@@ -81,6 +81,13 @@ describe('canonical JSON tables', () => {
     }
   });
 
+  it('extends CRT results past 18 per rule 8.52', () => {
+    expect(lookupCrt(19, 5)).toBe('H+8');
+    expect(lookupCrt(20, 5)).toBe('H+9');
+    expect(lookupCrt(19, 0)).toBe('H+3');
+    expect(lookupCrt(21, 2)).toBe('H+7');
+  });
+
   it('looks up Critical Hit Table cells with the verified row alignment', () => {
     expect(tables.criticalHits.table['1']).toEqual(['-', '1', 'V', 'S', 'H', '2x', '2xM', '3xM', 'K']);
     expect(lookupCriticalHit(1, 6)).toBe('-');

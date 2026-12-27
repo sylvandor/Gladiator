@@ -7,7 +7,12 @@ import {
   matchLogSheets,
   reduce,
 } from '../src/engine/index.js';
-import {setupPreviewModel, startMatchHint} from '../src/ui/format.js';
+import {
+  gladiatorSelectOptions,
+  setupChangeRequiresRender,
+  setupPreviewModel,
+  startMatchHint,
+} from '../src/ui/format.js';
 import {createSetupDraft, updateSetupGladiator} from '../src/engine/index.js';
 
 describe('log sheet selectors', () => {
@@ -95,5 +100,31 @@ describe('setup preview formatting', () => {
     });
 
     expect(startMatchHint(draft)).toContain('Verify each shield');
+  });
+
+  it('explains the three-counter class limit before Start Match', () => {
+    let draft = createSetupDraft({seed: 1981, playerCount: 4});
+    for (let index = 0; index < 4; index += 1) {
+      draft = updateSetupGladiator(draft, index, {type: 'light'});
+    }
+
+    expect(startMatchHint(draft)).toMatch(/three light/i);
+  });
+
+  it('keeps markup in a gladiator name as literal dropdown text', () => {
+    const options = gladiatorSelectOptions([
+      {name: '<option>Ghost'},
+      {name: 'Crixus'},
+    ]);
+
+    expect(options).toEqual([
+      {value: '0', label: '1 · <option>Ghost'},
+      {value: '1', label: '2 · Crixus'},
+    ]);
+  });
+
+  it('does not rebuild setup controls when a name field loses focus', () => {
+    expect(setupChangeRequiresRender('name')).toBe(false);
+    expect(setupChangeRequiresRender('type')).toBe(true);
   });
 });

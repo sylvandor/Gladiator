@@ -1,0 +1,9 @@
+{
+  "name": "Gladiator",
+  "user": "ubuntu",
+  "repositoryDependencies": [
+    "github.com/sylvandor/agent-foundation"
+  ],
+  "install": "bash .cursor/sync-foundation.sh install",
+  "start": "bash .cursor/sync-foundation.sh start"
+}
