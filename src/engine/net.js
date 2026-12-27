@@ -14,7 +14,7 @@ import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
-import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
+import {beginMomentOfTruth} from './missus.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 

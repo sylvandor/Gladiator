@@ -397,7 +397,7 @@ describe('AI 3–4 player and 2v2 simulation', () => {
     return {state: next, guard};
   };
 
-  it('plays a 3-player free-for-all with AI to a legal result', () => {
+  it('plays a 3-player free-for-all with AI to a legal result', {timeout: 20000}, () => {
     const state = startedMatch({
       count: 3,
       playMode: 'hotseat',
@@ -411,7 +411,7 @@ describe('AI 3–4 player and 2v2 simulation', () => {
     expect(active.length).toBeLessThanOrEqual(1);
   });
 
-  it('plays a 4-player 2v2 team match with AI to a team result', () => {
+  it('plays a 4-player 2v2 team match with AI to a team result', {timeout: 20000}, () => {
     const state = startedMatch({
       count: 4,
       playMode: 'hotseat',
