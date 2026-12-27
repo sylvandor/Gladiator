@@ -10,9 +10,12 @@ import {
   currentShieldThreshold,
   deserializeGameState,
   evaluateMatchEnd,
+  acknowledgeHandoff,
   lockCombatAllocation,
+  lockGladiatorPlot,
   lookupCriticalHit,
   recoverStun,
+  resolveNextPhase,
   resolveArmorProtection,
   resolveCombatPhase,
   resolveCriticalHit,
@@ -503,6 +506,45 @@ describe('shield damage, stun, and victory', () => {
     expect(state.log.some((entry) =>
       entry.type === 'combatAttackCancelled' && entry.attackerId === 'g1',
     )).toBe(true);
+  });
+
+  it('reveals an empty hotseat turn when no conscious plotter remains at rollover', () => {
+    let state = createMatch({
+      seed: 904,
+      playMode: 'hotseat',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = acknowledgeHandoff(state);
+    state = lockGladiatorPlot(state, 'g1');
+    state = acknowledgeHandoff(state);
+    state = lockGladiatorPlot(state, 'g2');
+    for (let phase = 1; phase <= 7; phase += 1) {
+      state = resolveNextPhase(state);
+    }
+    expect(state.phase).toBe(8);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => ({
+        ...gladiator,
+        conscious: false,
+        posture: 'prone',
+        stun: 4,
+        cf: {current: 0, max: gladiator.cf.max},
+      })),
+    };
+    state = resolveNextPhase(state);
+    expect(state.status).not.toBe('ended');
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.plotting.revealed).toBe(true);
+    expect(state.plotting.stage).toBe('resolution');
+    expect(state.plotting.currentGladiatorId).toBeNull();
+    expect(() => acknowledgeHandoff(state)).toThrow(/no pending|resolution|handoff/i);
+    state = resolveNextPhase(state);
+    expect(state.log.some((entry) => entry.type === 'stunRecoveryHook' || entry.type === 'stunRecovered')).toBe(true);
   });
 
   it('keeps an unconscious gladiator in the match and restores consciousness when stun clears at 0 CF', () => {

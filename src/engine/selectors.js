@@ -168,7 +168,10 @@ export const logSheetModel = (gladiator, index = 0) => {
     shieldSize: gladiator.shield?.size ?? null,
     woundCapacity: gladiator.woundCapacity,
     areas: BODY_AREAS.map((area) => {
-      const piece = gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
+      const helmetGone = area.id === 1 && (gladiator.helmetLost || gladiator.helmet === false);
+      const piece = helmetGone
+        ? null
+        : gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
       return {
         id: area.id,
         name: area.name,

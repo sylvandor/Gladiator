@@ -45,15 +45,20 @@ const lockedMap = (state) => {
   return locked;
 };
 
-export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => ({
-  stage: playMode === PLAY_MODES.HOTSEAT ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
-  currentGladiatorId: playMode === PLAY_MODES.HOTSEAT
-    ? (livingPlotters(state)[0]?.id ?? null)
-    : null,
-  locked: lockedMap(state),
-  revealed: playMode !== PLAY_MODES.HOTSEAT,
-  reactionTimeSeconds: null,
-});
+export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => {
+  const plotters = livingPlotters(state);
+  const hotseat = playMode === PLAY_MODES.HOTSEAT;
+  const emptyHotseatTurn = hotseat && plotters.length === 0;
+  return {
+    stage: emptyHotseatTurn
+      ? PLOTTING_STAGES.RESOLUTION
+      : hotseat ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX,
+    currentGladiatorId: hotseat ? (plotters[0]?.id ?? null) : null,
+    locked: lockedMap(state),
+    revealed: !hotseat || emptyHotseatTurn,
+    reactionTimeSeconds: null,
+  };
+};
 
 export const ensurePlottingState = (state) => {
   const next = state;
