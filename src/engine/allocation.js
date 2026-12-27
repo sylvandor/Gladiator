@@ -1,6 +1,7 @@
 import {BODY_AREAS} from './setupDraft.js';
 import {positionalAdvantageForAttack} from './positional.js';
 import {canAttackTarget, isCombatCapable} from './frontage.js';
+import {parseOrder} from './orders.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
@@ -40,7 +41,7 @@ export const positionalAdvantageForGladiator = (state, gladiatorId) => {
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
-  const stumbling = executed?.notation === 'S';
+  const stumbling = executedOrderIsStumble(executed);
 
   return positionalAdvantageForAttack(gladiator, opponent, {
     attackerRotated: rotated,
@@ -56,7 +57,18 @@ const stumblingThisPhase = (state, gladiator) => {
   }
   const executed = state.executed?.[gladiator.id]?.[state.phase]
     ?? state.executed?.[gladiator.id]?.[String(state.phase)];
-  return executed?.notation === 'S';
+  return executedOrderIsStumble(executed);
+};
+
+const executedOrderIsStumble = (executed) => {
+  if (!executed?.notation) {
+    return false;
+  }
+  try {
+    return parseOrder(executed.notation).family === 'S';
+  } catch {
+    return executed.notation === 'S';
+  }
 };
 
 export const availableCombatFactors = (state, gladiatorId) => {

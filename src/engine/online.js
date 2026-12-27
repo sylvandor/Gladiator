@@ -285,7 +285,26 @@ const writeTurnPlot = (state, gladiatorId, plots = {}) => {
   return next;
 };
 
-const applyAdvanceStep = (state) => {
+const COLLISION_CHOICES = new Set(['occupy', 'vacate']);
+
+const normalizeCollisionChoices = (choices) => {
+  if (choices == null) {
+    return null;
+  }
+  if (typeof choices !== 'object' || Array.isArray(choices)) {
+    throw new OnlineError('Collision choices must be an object.', 400, 'invalid_collision_choice');
+  }
+  const next = {};
+  Object.entries(choices).forEach(([key, value]) => {
+    if (!COLLISION_CHOICES.has(value)) {
+      throw new OnlineError('Collision choice must be occupy or vacate.', 400, 'invalid_collision_choice');
+    }
+    next[key] = value;
+  });
+  return next;
+};
+
+const applyAdvanceStep = (state, action = {}) => {
   if (state.status === 'ended') {
     return state;
   }
@@ -298,10 +317,17 @@ const applyAdvanceStep = (state) => {
   if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
     throw new OnlineError('Both players must lock combat allocations first.', 409, 'allocations_unlocked');
   }
-  if (state.phaseStep === 'combat' && state.combat && state.combat.revealed && state.combat.stage !== 'resolved') {
-    return resolveCombatPhase(state);
+  const next = clone(state);
+  const collisionChoices = normalizeCollisionChoices(
+    action.collisionChoices ?? action.payload?.collisionChoices,
+  );
+  if (collisionChoices) {
+    next.collisionChoices = collisionChoices;
   }
-  return resolveNextPhase(state);
+  if (next.phaseStep === 'combat' && next.combat && next.combat.revealed && next.combat.stage !== 'resolved') {
+    return resolveCombatPhase(next);
+  }
+  return resolveNextPhase(next);
 };
 
 export const applyOnlineAction = (room, {
@@ -407,7 +433,7 @@ export const applyOnlineAction = (room, {
       case 'advanceStep':
       case 'RESOLVE_NEXT_PHASE':
       case 'RESOLVE_COMBAT_PHASE':
-        state = applyAdvanceStep(state);
+        state = applyAdvanceStep(state, action);
         break;
       default:
         throw new OnlineError(`Unknown online action: ${action.type}`, 400, 'unknown_action');

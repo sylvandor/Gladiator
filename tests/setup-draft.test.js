@@ -132,6 +132,28 @@ describe('setup draft', () => {
     expect(matchOptionsFromDraft(draft).playMode).toBe('online');
   });
 
+  it('rejects a setup that assigns more gladiators of one class than printed counters', () => {
+    let draft = setSetupPlayerCount(createSetupDraft({seed: 3, playerCount: 2}), 4);
+    for (let index = 0; index < 4; index += 1) {
+      draft = updateSetupGladiator(draft, index, {type: 'medium'});
+      draft = verifySetupShield(draft, index);
+    }
+
+    expect(canStartMatch(draft)).toBe(false);
+    expect(() => matchOptionsFromDraft(draft)).toThrow(/incomplete/i);
+    expect(() => createMatch({
+      seed: 3,
+      gladiators: draft.gladiators.map((entry, index) => ({
+        id: `g${index + 1}`,
+        type: 'medium',
+        overrides: {
+          armorRoll: entry.armorRoll,
+          characteristicRolls: entry.characteristicRolls,
+        },
+      })),
+    })).toThrow(/No remaining counter IDs for type medium/);
+  });
+
   it('re-rolls from a newly applied seed', () => {
     const first = createSetupDraft({seed: 1});
     const second = setSetupSeed(first, 2);

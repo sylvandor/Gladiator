@@ -19,7 +19,7 @@ export const voluntarySurrender = (state, gladiatorId) => {
       type: 'voluntarySurrender',
       loserId: gladiator.id,
       winnerId: winner?.id ?? null,
-      rule: '15.6 voluntary',
+      rule: 'voluntary surrender',
     },
   ];
   finishMatch(next, winner?.id ?? null);

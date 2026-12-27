@@ -1,6 +1,7 @@
 import {matchLogSheets} from '../engine/index.js';
 import {renderBodySilhouette} from './silhouetteView.js';
 import {display8Categories} from './visualMap.js';
+import {logSheetsForDisplay} from './format.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -107,7 +108,10 @@ const logSheetCard = (sheet, selected, focusedArea) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex, focusedArea = null) => {
-  const sheets = matchLogSheets(state);
+export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false} = {}) => {
+  const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
   root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('');
+  if (pinSelected) {
+    root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
+  }
 };
