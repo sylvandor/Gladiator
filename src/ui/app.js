@@ -28,7 +28,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {combatResolutionActorId, reactionTimerAction, recoverImpliedByNotation, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, logAiProgressFailure, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -567,6 +567,7 @@ export const startApp = () => {
     try {
       game = advanceAiControllers(game);
     } catch (error) {
+      logAiProgressFailure(error);
       showHint(error.message);
     }
   };
@@ -587,7 +588,7 @@ export const startApp = () => {
     }
     plotHistory.push({
       phase: selectedPhase,
-      previous: game.plots?.[gladiator.id]?.[selectedPhase]?.notation ?? '',
+      previous: game.plots?.[gladiator.id]?.[selectedPhase] ?? null,
     });
     const recover = recoverDraft || recoverImpliedByNotation(notation);
     if (game.playMode === 'online') {
@@ -1042,10 +1043,17 @@ export const startApp = () => {
         return;
       }
       try {
+        const restored = restoredPlotAssignment(last.previous);
         game = reduce(game, {
           type: 'PLOT_TURN_PHASE_ORDER',
-          payload: {gladiatorId: gladiator.id, phase: last.phase, notation: last.previous},
+          payload: {
+            gladiatorId: gladiator.id,
+            phase: last.phase,
+            notation: restored.notation,
+            recover: restored.recover,
+          },
         });
+        recoverDraft = restored.recover;
         orderDraft = emptyDraftOrder();
         showHint('');
         renderMatch();
