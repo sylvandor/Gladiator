@@ -36,7 +36,7 @@ export const gladiatorsNeedingProneReplot = (state) => {
   if (!isSecretPlayMode(state) || state.status === 'ended') {
     return [];
   }
-  if (state.phaseStep === 'combat') {
+  if (state.phaseStep === 'combat' || state.phaseStep === 'missus' || state.phaseStep === 'netEscape') {
     return [];
   }
   return livingPlotters(state).filter((gladiator) =>
@@ -798,16 +798,12 @@ export const resolveNextPhase = (state) => {
       return current;
     }
     const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
-    if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
-      return beginSecretTurn(advanced, advanced.playMode);
-    }
     if (isSecretPlayMode(advanced) && advanced.status !== 'ended') {
       return beginProneReplotIfNeeded(advanced);
     }
     return advanced;
   }
 
-  const turnBefore = current.turn;
   let next = revealCurrentPhaseOrders(current);
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
@@ -819,17 +815,20 @@ export const resolveNextPhase = (state) => {
     }
     return next;
   }
-  if (isSecretPlayMode(next) && next.turn !== turnBefore) {
-    return beginSecretTurn(next, next.playMode);
-  }
-  if (isSecretPlayMode(next) && next.phaseStep !== 'combat') {
+  if (isSecretPlayMode(next) && next.plotting?.revealed && next.phaseStep !== 'combat') {
     next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
     next.plotting.revealed = true;
   }
   if (isSecretPlayMode(next) && next.phaseStep === 'combat') {
     next.plotting.revealed = true;
   }
-  if (isSecretPlayMode(next) && next.status !== 'ended' && next.phaseStep !== 'combat') {
+  if (
+    isSecretPlayMode(next)
+    && next.status !== 'ended'
+    && next.phaseStep !== 'combat'
+    && next.phaseStep !== 'missus'
+    && next.phaseStep !== 'netEscape'
+  ) {
     return beginProneReplotIfNeeded(next);
   }
   return next;
