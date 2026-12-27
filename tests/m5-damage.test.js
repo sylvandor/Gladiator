@@ -6,6 +6,7 @@ import {
   beginCombatPhase,
   cfCategoriesEntered,
   createMatch,
+  resolveNextCombatAttack,
   currentShieldThreshold,
   deserializeGameState,
   evaluateMatchEnd,
@@ -850,5 +851,47 @@ describe('seeded duel to a decision', () => {
     const restored = deserializeGameState(serializeGameState(state));
     expect(restored.victory.winnerId).toBe(state.victory.winnerId);
     expect(createSeededRng(42).getState()).toBeTypeOf('number');
+  });
+
+  it('resolves simultaneous equal-CF attacks before applying damage (8.45)', () => {
+    let found = null;
+    for (let seed = 1; seed <= 400; seed += 1) {
+      let state = createMatch({
+        seed,
+        playMode: 'sandbox',
+        gladiators: [
+          {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+          {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        ],
+      });
+      state = {
+        ...state,
+        gladiators: state.gladiators.map((gladiator, index) => ({
+          ...gladiator,
+          position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+          facing: index === 0 ? 0 : 3,
+        })),
+      };
+      state = beginCombatPhase(state).state;
+      state = lockCombatAllocation(state, 'g1', {
+        attacks: [{area: 2, cf: 4, order: 1}],
+        defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+      });
+      state = lockCombatAllocation(state, 'g2', {
+        attacks: [{area: 1, cf: 4, order: 1}],
+        defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+      });
+      state = resolveNextCombatAttack(state);
+      const [first, second] = state.combat.results;
+      if (first?.result?.startsWith('H') && second) {
+        found = {state, first, second};
+        break;
+      }
+    }
+    expect(found).toBeTruthy();
+    expect(found.second.simultaneous).toBe(true);
+    expect(found.second.allocatedCf).toBe(4);
+    expect(found.state.combat.attacks.find((attack) => attack.attackerId === found.second.attackerId).cancelled)
+      .not.toBe(true);
   });
 });

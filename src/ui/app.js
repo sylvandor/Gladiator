@@ -28,6 +28,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
+import {reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -36,6 +37,8 @@ import {
   renderPlotStrip,
   renderPrivacyCurtain,
   renderResolutionBar,
+  matchActionActorId,
+  soloActorId,
   viewerState,
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
@@ -270,36 +273,47 @@ export const startApp = () => {
     }
   };
 
+  const tickReactionClock = () => {
+    const clock = document.getElementById('reaction-clock');
+    if (!clock || reactionDeadline == null) {
+      return;
+    }
+    const left = Math.max(0, Math.ceil((reactionDeadline - Date.now()) / 1000));
+    clock.hidden = false;
+    clock.textContent = `${left}s`;
+    if (left <= 0) {
+      stopReactionTimer();
+      showHint('Reaction time elapsed (6.5). Finish the plot and lock in.');
+    }
+  };
+
   const startReactionTimer = () => {
-    stopReactionTimer();
     const seconds = game.plotting?.reactionTimeSeconds;
-    if (!seconds || !isSecretPlay(game) || game.plotting?.stage !== 'plotting') {
-      return;
-    }
     const plotter = currentPlotter(game);
+    const action = reactionTimerAction({
+      timerActive: Boolean(reactionTimer),
+      plotterId: reactionPlotterId,
+      currentGladiatorId: game.plotting?.currentGladiatorId,
+      stage: game.plotting?.stage,
+      playMode: game.playMode,
+      seconds,
+    });
     if (plotter && isAiControlled(plotter)) {
+      stopReactionTimer();
       return;
     }
-    if (reactionTimer && reactionPlotterId === game.plotting.currentGladiatorId) {
+    if (action === 'keep') {
+      tickReactionClock();
+      return;
+    }
+    stopReactionTimer();
+    if (action === 'stop') {
       return;
     }
     reactionPlotterId = game.plotting.currentGladiatorId;
     reactionDeadline = Date.now() + seconds * 1000;
-    const tick = () => {
-      const clock = document.getElementById('reaction-clock');
-      if (!clock) {
-        return;
-      }
-      const left = Math.max(0, Math.ceil((reactionDeadline - Date.now()) / 1000));
-      clock.hidden = false;
-      clock.textContent = `${left}s`;
-      if (left <= 0) {
-        stopReactionTimer();
-        showHint('Reaction time elapsed (6.5). Finish the plot and lock in.');
-      }
-    };
-    tick();
-    reactionTimer = setInterval(tick, 250);
+    tickReactionClock();
+    reactionTimer = setInterval(tickReactionClock, 250);
   };
 
   const syncOrderButtons = () => {
@@ -350,9 +364,17 @@ export const startApp = () => {
   };
 
   const syncSelectedToPlotter = () => {
-    const plotter = currentPlotter(game);
-    if (isSecretPlay(game) && plotter) {
-      selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    if (game.playMode === 'solo') {
+      const viewerId = soloActorId(game);
+      if (viewerId) {
+        selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === viewerId);
+      }
+    } else {
+      const plotter = currentPlotter(game);
+      if (game.playMode === 'hotseat' && plotter && !combatResolving) {
+        selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+      }
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
       selectedIndex = 0;
@@ -394,6 +416,9 @@ export const startApp = () => {
       combatDraftOwner = null;
     }
 
+    if (game.plotting?.replot) {
+      selectedPhase = game.phase;
+    }
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
     renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft);
@@ -410,9 +435,10 @@ export const startApp = () => {
       victoryRoot?.scrollIntoView({block: 'nearest'});
     }
 
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
-    renderLogSheets(logRoot, visible, selectedIndex);
+    renderLogSheets(logRoot, visible, selectedIndex, {pinSelected: combatResolving});
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
@@ -441,7 +467,24 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || resolving || combatAllocating || onlineWaiting;
+    arenaControls.hidden = handoff || onlineWaiting || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
+      fieldset.hidden = combatResolving;
+    });
+    ['plot-helper', 'order-preview'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.hidden = combatResolving;
+      }
+    });
+    const orderHint = document.getElementById('order-hint');
+    if (orderHint && combatResolving) {
+      orderHint.hidden = true;
+    }
+    const recoverWrap = document.getElementById('recover-toggle-wrap');
+    if (recoverWrap) {
+      recoverWrap.hidden = plotting || combatResolving;
+    }
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {
@@ -459,8 +502,10 @@ export const startApp = () => {
         }
       }
     });
-    sandboxActions.hidden = hotseat;
-    gladiatorPicker.hidden = hotseat || combatAllocating;
+    sandboxActions.hidden = hotseat || combatResolving;
+    gladiatorPicker.hidden = game.playMode === 'solo'
+      ? true
+      : (combatResolving ? false : (hotseat || combatAllocating));
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
     matchRoot.classList.toggle('is-resolving', resolving || Boolean(game.combat));
@@ -489,7 +534,14 @@ export const startApp = () => {
   };
 
   const selectGladiator = (index) => {
-    if (isSecretPlay(game) && game.plotting?.stage !== 'resolution') {
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    if (game.playMode === 'solo') {
+      const target = game.gladiators[index];
+      if (!target || isAiControlled(target)) {
+        return;
+      }
+    }
+    if (isSecretPlay(game) && game.plotting?.stage !== 'resolution' && !combatResolving) {
       return;
     }
     selectedIndex = index;
@@ -590,7 +642,12 @@ export const startApp = () => {
         return;
       }
       resolvePhase();
-      if (isSecretPlay(game) && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat') {
+      if (
+        game.status !== 'ended'
+        && isSecretPlay(game)
+        && game.plotting?.stage === 'resolution'
+        && game.phaseStep !== 'combat'
+      ) {
         autoPlayTimer = setTimeout(step, 650);
       }
     };
@@ -705,7 +762,10 @@ export const startApp = () => {
     const index = Number(field.dataset.index);
     if (field.dataset.action === 'name') {
       draft = updateSetupGladiator(draft, index, {name: field.value});
-      render();
+      if (setupChangeRequiresRender('name')) {
+        render();
+      }
+      return;
     }
     if (field.dataset.action === 'type') {
       draft = updateSetupGladiator(draft, index, {type: field.value});
@@ -1167,10 +1227,7 @@ export const startApp = () => {
     if (game.playMode === 'online') {
       return online?.gladiatorId ?? selectedGladiator()?.id;
     }
-    if (isSecretPlay(game)) {
-      return game.combat?.currentGladiatorId ?? game.plotting?.currentGladiatorId ?? selectedGladiator()?.id;
-    }
-    return selectedGladiator()?.id;
+    return matchActionActorId(game, selectedGladiator()?.id);
   };
 
   document.getElementById('surrender-match')?.addEventListener('click', () => {
@@ -1339,17 +1396,6 @@ const renderVictory = (root, state) => {
     root.innerHTML = '';
     return;
   }
-  const winner = state.victory.winnerName ?? 'No winner';
-  const rows = (state.victory.summary ?? []).map((entry) =>
-    `<li>${entry.name}: ${entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead'} · CF ${entry.cf} · stun ${entry.stun}</li>`,
-  ).join('');
   root.hidden = false;
-  root.innerHTML = `
-    <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
-      <h2>Match Over</h2>
-      <p>${state.victory.draw ? 'No living gladiator remains.' : `${winner} wins the match.`}</p>
-      <ul>${rows}</ul>
-      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
-    </section>
-  `;
+  root.innerHTML = victoryBannerHtml(state);
 };

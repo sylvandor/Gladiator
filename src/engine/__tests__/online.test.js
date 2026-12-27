@@ -126,7 +126,11 @@ describe('online room protocol', () => {
   it('hides secret combat allocations from the opposing seat until both lock', () => {
     let {room, host, guest} = startedRoom();
     let guard = 0;
-    while ((room.state.phaseStep !== 'combat' || !room.state.combat) && room.state.status !== 'ended' && guard < 80) {
+    while (
+      !(room.state.phaseStep === 'combat' && room.state.combat && !room.state.combat.revealed)
+      && room.state.status !== 'ended'
+      && guard < 80
+    ) {
       if (!room.state.plotting?.revealed) {
         room = plotAndSubmit(room, host, {1: 'F', 2: 'F', 3: 'F', 4: 'F'});
         room = plotAndSubmit(room, guest, {1: 'F', 2: 'F', 3: 'F', 4: 'F'});
