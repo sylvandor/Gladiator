@@ -76,11 +76,15 @@ export const initializeMatchProgress = (state) => {
   next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
   next.playMode = next.playMode ?? 'sandbox';
+  const consciousPlotter = (next.gladiators ?? []).find((gladiator) => (
+    gladiator.alive !== false && gladiator.conscious !== false
+  ));
+  const emptyHotseatTurn = next.playMode === 'hotseat' && !consciousPlotter;
   next.plotting = next.plotting ?? {
-    stage: next.playMode === 'hotseat' ? 'handoff' : 'sandbox',
-    currentGladiatorId: null,
+    stage: emptyHotseatTurn ? 'resolution' : next.playMode === 'hotseat' ? 'handoff' : 'sandbox',
+    currentGladiatorId: next.playMode === 'hotseat' ? (consciousPlotter?.id ?? null) : null,
     locked: {},
-    revealed: next.playMode !== 'hotseat',
+    revealed: next.playMode !== 'hotseat' || emptyHotseatTurn,
     reactionTimeSeconds: null,
   };
   next.gladiators.forEach((gladiator) => {
@@ -556,11 +560,12 @@ const resetHotseatPlotting = (state) => {
       currentGladiatorId = gladiator.id;
     }
   });
+  const noConsciousPlotter = !currentGladiatorId;
   state.plotting = {
-    stage: 'handoff',
+    stage: noConsciousPlotter ? 'resolution' : 'handoff',
     currentGladiatorId,
     locked,
-    revealed: false,
+    revealed: noConsciousPlotter,
     reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
   };
   state.log.push({
@@ -568,6 +573,13 @@ const resetHotseatPlotting = (state) => {
     turn: state.turn,
     rule: '4.2 / 6.1',
   });
+  if (noConsciousPlotter) {
+    state.log.push({
+      type: 'turnPlotsRevealed',
+      turn: state.turn,
+      rule: '4.32 / 6.2',
+    });
+  }
   return state;
 };
 
