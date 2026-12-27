@@ -1,3 +1,4 @@
+import {resumeExistingCombat} from './combat.js';
 import {evaluateMatchEnd, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
@@ -58,6 +59,9 @@ export const voluntarySurrender = (state, gladiatorId) => {
     finishMatch(next, remaining[0]?.id ?? null);
   } else {
     evaluateMatchEnd(next);
+  }
+  if (next.status !== 'ended' && next.phaseStep === 'combat' && next.combat) {
+    return resumeExistingCombat(next).state;
   }
   return next;
 };

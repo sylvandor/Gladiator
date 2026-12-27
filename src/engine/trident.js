@@ -8,6 +8,8 @@ import {
   weaponIsHeld,
 } from './possessions.js';
 
+const spareWeaponHeld = (gladiator) => weaponIsHeld(gladiator?.spareWeapon);
+
 export const holdsNet = (gladiator) =>
   Boolean(gladiator?.net?.held && !gladiator.net?.dropped);
 
@@ -18,8 +20,8 @@ export const tridentAttackCf = (attacker, cf) => {
     return cf;
   }
   // 18.3 halves while the net is held. 18.7 grants full two-handed CF only
-  // when the Retiarius possesses neither net nor shield.
-  if (!holdsNet(attacker) && !holdsShield(attacker)) {
+  // when the trident is the only weapon and neither net nor shield is possessed.
+  if (!holdsNet(attacker) && !holdsShield(attacker) && !spareWeaponHeld(attacker)) {
     return cf;
   }
   const half = cf / 2;
@@ -47,7 +49,7 @@ const dropBrokenTrident = (state, attacker, rng) => {
   const primaryIsTrident = attacker.weapon?.kind === 'trident' && weaponIsHeld(attacker.weapon);
   if (primaryIsTrident) {
     consumeHeldWeapon(attacker);
-    if (!weaponIsHeld(attacker.weapon) || attacker.weapon?.kind === 'trident') {
+    if (!weaponIsHeld(attacker.weapon)) {
       attacker.weapon = {
         ...attacker.weapon,
         held: false,
