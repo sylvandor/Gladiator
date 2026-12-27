@@ -316,7 +316,13 @@ export const beginMomentOfTruth = (state, {
   const others = otherActiveEnemies(state, winner.id, loser.id);
   const lastArea = loser.lastWoundArea;
   const hits = lastArea == null ? 0 : (loser.woundHits?.[lastArea] ?? 0);
-  if (!loser.campaignKill && lastArea != null && hits === 1) {
+  // 21.25: the first wounding attack itself must cause the Moment of Truth.
+  if (
+    !loser.campaignKill
+    && loser.unconsciousFromLastWound
+    && lastArea != null
+    && hits === 1
+  ) {
     loser.campaignKill = {
       area: lastArea,
       turn: state.turn ?? 1,

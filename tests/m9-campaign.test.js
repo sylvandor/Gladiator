@@ -3,6 +3,7 @@ import {
   applyCampaignMatchResult,
   applyWounds,
   baseExperience,
+  beginMomentOfTruth,
   bidOnAuctionLot,
   campaignMatchOptions,
   chooseCampaignArmament,
@@ -29,6 +30,7 @@ import {
   spendExperience,
 } from '../src/engine/index.js';
 import {createSeededRng, rollDice} from '../src/engine/rng.js';
+import {renderCampaignView} from '../src/ui/campaignView.js';
 
 const finishedMatch = ({
   winnerId = 'g1',
@@ -664,5 +666,110 @@ describe('M9 Campaign Codex review regressions', () => {
     const forced = campaign.players.find((player) => player.id === forcedOwner);
     expect(forced.eliminated).toBe(true);
     expect(campaign.status).toBe('ended');
+  });
+
+  it('counts the lethal attack when classifying a direct kill (21.24/21.25)', () => {
+    const match = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'medium', name: 'A', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 4}}},
+        {type: 'medium', name: 'B', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 4}}},
+      ],
+    });
+    match.gladiators[1].armor = {1: null, 2: null, 3: null, 4: null, 5: null};
+    applyWounds(match, match.gladiators[1], 2, 1);
+    expect(match.gladiators[1].alive).not.toBe(false);
+    resolveWoundCheck(match, {
+      attacker: match.gladiators[0],
+      defender: match.gladiators[1],
+      area: 2,
+      hitBonus: 1,
+      rng: () => 0.99,
+    });
+    expect(match.gladiators[1].alive).toBe(false);
+    expect(match.gladiators[1].campaignKill).toMatchObject({area: 2, hits: 2, kind: 'slow'});
+  });
+
+  it('does not award a fast kill when Moment of Truth has an unrelated cause (21.25)', () => {
+    const match = createMatch({
+      seed: 1981,
+      advancedGame: true,
+      gladiators: [
+        {type: 'medium', name: 'A', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 14}}},
+        {type: 'medium', name: 'B', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 14}}},
+      ],
+    });
+    applyWounds(match, match.gladiators[1], 2, 1);
+    match.gladiators[1].posture = 'prone';
+    match.gladiators[1].ensnared = true;
+    beginMomentOfTruth(match, {
+      loserId: 'g2',
+      winnerId: 'g1',
+      reason: 'ensnared',
+      rule: '17.353 / 19.1',
+    });
+    expect(match.gladiators[1].campaignKill).toBeFalsy();
+  });
+
+  it('reserves mandatory and existing side-bet liabilities before accepting another side bet', () => {
+    let campaign = createCampaign({seed: 3, mode: 'owning', playerCount: 3, matchLimit: 8});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const spectator = campaign.players.find((player) => player.id !== firstOwner && player.id !== secondOwner);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    campaign.players.find((player) => player.id === spectator.id).sesterces = 10000;
+    campaign = placeSideBet(campaign, {
+      backerId: spectator.id,
+      layerId: firstOwner,
+      gladiatorId: second.id,
+      amount: 7000,
+      odds: 1,
+    });
+    expect(() => placeSideBet(campaign, {
+      backerId: spectator.id,
+      layerId: firstOwner,
+      gladiatorId: second.id,
+      amount: 7000,
+      odds: 1,
+    })).toThrow(/treasury/);
+  });
+
+  it('lets either paired owner offer betting odds (22.5)', () => {
+    let campaign = createCampaign({seed: 8, mode: 'owning', playerCount: 2, matchLimit: 10});
+    campaign = rollCampaignPairing(campaign);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === campaign.selection.firstOwnerId);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === campaign.selection.secondOwnerId);
+    campaign = selectCampaignFighter(campaign, campaign.selection.firstOwnerId, first.id);
+    campaign = chooseCampaignArmament(campaign, campaign.selection.firstOwnerId, 'sword');
+    campaign = selectCampaignFighter(campaign, campaign.selection.secondOwnerId, second.id);
+    campaign = chooseCampaignArmament(campaign, campaign.selection.secondOwnerId, 'sword');
+    const root = {innerHTML: ''};
+    renderCampaignView(root, campaign);
+    expect(root.innerHTML).toContain(`data-owner="${campaign.selection.firstOwnerId}" data-odds="2"`);
+    expect(root.innerHTML).toContain(`data-owner="${campaign.selection.secondOwnerId}" data-odds="2"`);
+    campaign = offerCampaignOdds(campaign, campaign.selection.firstOwnerId, 2);
+    expect(campaign.bets.oddsOfferedBy).toBe(campaign.selection.firstOwnerId);
+  });
+
+  it('ends the campaign when no active owners remain', () => {
+    let campaign = createCampaign({seed: 4, mode: 'owning', playerCount: 2, matchLimit: 8});
+    campaign.players.forEach((player) => {
+      player.eliminated = true;
+    });
+    campaign.gladiators.forEach((gladiator) => {
+      gladiator.alive = false;
+    });
+    campaign.phase = 'auction';
+    campaign.auction = {open: true, lots: []};
+    campaign = resolveCampaignAuction(campaign);
+    expect(campaign.status).toBe('ended');
+    expect(campaign.winnerId).toBeNull();
+    expect(campaign.victory.reason).toBe('noActiveOwners');
   });
 });
