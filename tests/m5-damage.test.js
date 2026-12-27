@@ -568,6 +568,32 @@ describe('shield damage, stun, and victory', () => {
     expect(positionalEnd.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
   });
 
+  it('excludes 9.33 attack-only positional CF from a 0-CF prone surrender defense', () => {
+    let state = createMatch({
+      seed: 21,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 5 : 3,
+        cf: {current: index === 0 ? 1 : 0, max: gladiator.cf.max},
+        conscious: true,
+        posture: index === 0 ? 'kneeling' : 'prone',
+        stun: 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ended');
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
   it('includes positional CF in halved prone defense before a 15.6 surrender check', () => {
     let state = createMatch({
       seed: 21,
