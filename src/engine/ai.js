@@ -425,7 +425,7 @@ const pickBestNotation = (state, gladiator, profile, budget, rng) => {
   return best;
 };
 
-const simulateOwnOrder = (gladiator, notation) => {
+const simulateOwnOrder = (gladiator, notation, {turn = 1, phase = 1} = {}) => {
   const next = clone(gladiator);
   if (!notation) {
     return next;
@@ -434,6 +434,12 @@ const simulateOwnOrder = (gladiator, notation) => {
   const order = parseOrder(notation);
   if (orderConsumesAllowance(order, gladiator)) {
     next.phasesMovedThisTurn = (next.phasesMovedThisTurn ?? 0) + 1;
+  }
+  const index = ((Number(turn) || 1) - 1) * 8 + (Number(phase) || 1);
+  if (order.net === '(TN)') {
+    next.netLockUntilIndex = index + 3;
+  } else if (order.net === '(SN)') {
+    next.netLockUntilIndex = Math.max(next.netLockUntilIndex ?? 0, index + 2);
   }
   return next;
 };
@@ -495,7 +501,10 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
     });
     phases[phase] = choice.notation;
     recovers[phase] = Boolean(choice.recover);
-    simulated = simulateOwnOrder(simulated, choice.notation);
+    simulated = simulateOwnOrder(simulated, choice.notation, {
+      turn: simulatedState.turn,
+      phase,
+    });
     if (choice.notation && orderConsumesAllowance(parseOrder(choice.notation), simulated)) {
       used += 1;
     }
@@ -888,7 +897,10 @@ export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
 };
 
 const chooseAiNetFree = (gladiator) => {
-  const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+  const available = Math.max(
+    0,
+    (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0) - (gladiator.netCfSpent ?? 0),
+  );
   return Math.min(available, Math.max(4, Math.ceil(available / 2)));
 };
 
@@ -949,14 +961,20 @@ export const advanceAiControllers = (state, options = {}) => {
         next = acknowledgeNetEscapeHandoff(next);
         continue;
       }
-      const pendingId = next.netEscape.stage === 'drag'
-        ? Object.keys(next.netEscape.drag ?? {}).find((id) => {
-          const actor = next.gladiators.find((gladiator) => gladiator.id === id);
-          return actor && isAiControlled(actor) && !next.netEscape.drag[id]?.locked;
-        })
-        : (next.gladiators ?? []).find((gladiator) =>
-          gladiator.ensnared && isAiControlled(gladiator) && !next.netEscape.locked?.[gladiator.id],
-        )?.id;
+      const currentId = next.netEscape.currentGladiatorId;
+      const currentActor = currentId
+        ? next.gladiators.find((gladiator) => gladiator.id === currentId)
+        : null;
+      const pendingId = (next.playMode === 'hotseat' || next.playMode === 'solo') && currentActor
+        ? (isAiControlled(currentActor) ? currentId : null)
+        : next.netEscape.stage === 'drag'
+          ? Object.keys(next.netEscape.drag ?? {}).find((id) => {
+            const actor = next.gladiators.find((gladiator) => gladiator.id === id);
+            return actor && isAiControlled(actor) && !next.netEscape.drag[id]?.locked;
+          })
+          : (next.gladiators ?? []).find((gladiator) =>
+            gladiator.ensnared && isAiControlled(gladiator) && !next.netEscape.locked?.[gladiator.id],
+          )?.id;
       if (!pendingId) {
         return next;
       }

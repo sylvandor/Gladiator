@@ -74,7 +74,30 @@ export const combatFrontHexes = (gladiator, range = 1) => {
   return hexes;
 };
 
-export const netSwingHexesLeftToRight = (gladiator) => combatFrontHexes(gladiator, 2);
+const rotateCubeRight = ({q, r, s}) => cube(-r, -s, -q);
+
+const relativeToFacingZero = (origin, hex, facing) => {
+  let relative = cube(hex.q - origin.q, hex.r - origin.r, hex.s - origin.s);
+  for (let step = 0; step < normalizeFacing(facing); step += 1) {
+    relative = rotateCubeRight(relative);
+  }
+  return relative;
+};
+
+export const netSwingHexesLeftToRight = (gladiator) => {
+  const hexes = combatFrontHexes(gladiator, 2);
+  if (!gladiator?.position) {
+    return hexes;
+  }
+  return hexes.slice().sort((left, right) => {
+    const leftRel = relativeToFacingZero(gladiator.position, left, gladiator.facing ?? 0);
+    const rightRel = relativeToFacingZero(gladiator.position, right, gladiator.facing ?? 0);
+    if (leftRel.q !== rightRel.q) {
+      return leftRel.q - rightRel.q;
+    }
+    return cubeDistance(gladiator.position, left) - cubeDistance(gladiator.position, right);
+  });
+};
 
 export const layNetHex = (gladiator, layNumber) => {
   const facing = normalizeFacing(gladiator.facing ?? 0);

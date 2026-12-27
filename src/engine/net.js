@@ -93,27 +93,35 @@ const hexesMoved = (order) => {
   return 0;
 };
 
-const movedBackwardHexes = (order) => {
+const resolvedHexesMoved = (order, executed) => {
+  if (Array.isArray(executed?.path) && executed.path.length > 0) {
+    return Math.max(0, executed.path.length - 1);
+  }
+  return hexesMoved(order);
+};
+
+const movedBackwardHexes = (order, executed) => {
   if (['B', 'SBL', 'SBR'].includes(order.family)) {
-    return hexesMoved(order);
+    return resolvedHexesMoved(order, executed);
   }
   return 0;
 };
 
-const movedDirectBackwardHexes = (order) => (order.family === 'B' ? hexesMoved(order) : 0);
+const movedDirectBackwardHexes = (order, executed) =>
+  (order.family === 'B' ? resolvedHexesMoved(order, executed) : 0);
 
-const sidesteppedHexes = (order) =>
-  (['SFL', 'SFR', 'SBL', 'SBR'].includes(order.family) ? hexesMoved(order) : 0);
+const sidesteppedHexes = (order, executed) =>
+  (['SFL', 'SFR', 'SBL', 'SBR'].includes(order.family) ? resolvedHexesMoved(order, executed) : 0);
 
-const sidesteppedBackwardHexes = (order) =>
-  (['SBL', 'SBR'].includes(order.family) ? hexesMoved(order) : 0);
+const sidesteppedBackwardHexes = (order, executed) =>
+  (['SBL', 'SBR'].includes(order.family) ? resolvedHexesMoved(order, executed) : 0);
 
-const sidesteppedForwardHexes = (order) =>
-  (['SFL', 'SFR'].includes(order.family) ? hexesMoved(order) : 0);
+const sidesteppedForwardHexes = (order, executed) =>
+  (['SFL', 'SFR'].includes(order.family) ? resolvedHexesMoved(order, executed) : 0);
 
-const movedForwardHexes = (order) => {
+const movedForwardHexes = (order, executed) => {
   if (order.family === 'F' || order.family === 'C') {
-    return hexesMoved(order);
+    return resolvedHexesMoved(order, executed);
   }
   return 0;
 };
@@ -202,7 +210,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
     if (target.posture === 'kneeling') {
       pushModifier(modifiers, 4, 'target kneeling');
     }
-    pushModifier(modifiers, movedBackwardHexes(order), 'target moved backwards');
+    pushModifier(modifiers, movedBackwardHexes(order, executed), 'target moved backwards');
     if (!leftStartingHex(executed)) {
       pushModifier(modifiers, 2, 'target did not leave hex');
     }
@@ -211,16 +219,16 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
     if (distance === 1) {
       pushModifier(modifiers, -2, 'target adjacent');
     }
-    pushModifier(modifiers, 3 * movedBackwardHexes(order), 'target moved backwards');
-    pushModifier(modifiers, 2 * sidesteppedHexes(order), 'target sidestepped');
+    pushModifier(modifiers, 3 * movedBackwardHexes(order, executed), 'target moved backwards');
+    pushModifier(modifiers, 2 * sidesteppedHexes(order, executed), 'target sidestepped');
     pushModifier(modifiers, 2 * facingChanges(order, executed), 'target changed facing');
-    pushModifier(modifiers, movedForwardHexes(order), 'target moved forwards');
+    pushModifier(modifiers, movedForwardHexes(order, executed), 'target moved forwards');
   }
   if (kind === 'LN') {
-    pushModifier(modifiers, 5 * movedDirectBackwardHexes(order), 'moved directly backward');
-    pushModifier(modifiers, 4 * sidesteppedBackwardHexes(order), 'sidestepped backward');
-    pushModifier(modifiers, 2 * sidesteppedForwardHexes(order), 'sidestepped forward');
-    pushModifier(modifiers, movedForwardHexes(order), 'moved directly forward');
+    pushModifier(modifiers, 5 * movedDirectBackwardHexes(order, executed), 'moved directly backward');
+    pushModifier(modifiers, 4 * sidesteppedBackwardHexes(order, executed), 'sidestepped backward');
+    pushModifier(modifiers, 2 * sidesteppedForwardHexes(order, executed), 'sidestepped forward');
+    pushModifier(modifiers, movedForwardHexes(order, executed), 'moved directly forward');
   }
   if (wroteRepelNet(state, target.id)) {
     pushModifier(modifiers, -6, 'written PN / (RN) Repel Net');
@@ -670,8 +678,17 @@ export const allocateNetFree = (state, gladiatorId, netFree) => {
     throw new Error('Only an ensnared gladiator allocates Net Free CFs (17.351).');
   }
   assertNetEscapeAllocationTurn(next, gladiatorId);
+  if (next.netEscape.stage !== 'freeing') {
+    throw new Error('Net Free CFs may be locked only during the freeing stage (17.351).');
+  }
+  if (next.netEscape.locked?.[gladiatorId]) {
+    throw new Error('This gladiator has already locked a Net Free allocation.');
+  }
   const amount = Math.max(0, Math.floor(Number(netFree) || 0));
-  const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+  const available = Math.max(
+    0,
+    (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0) - (gladiator.netCfSpent ?? 0),
+  );
   if (amount > available) {
     throw new Error(`Net Free CFs ${amount} exceed available CFs ${available} (17.351).`);
   }
@@ -741,6 +758,12 @@ export const lockNetFree = (state, gladiatorId, netFree = null) => {
   if (!next.netEscape) {
     throw new Error('There is no net-escape step.');
   }
+  if (next.netEscape.stage !== 'freeing') {
+    throw new Error('Net Free CFs may be locked only during the freeing stage (17.351).');
+  }
+  if (next.netEscape.locked?.[gladiatorId]) {
+    throw new Error('This gladiator has already locked a Net Free allocation.');
+  }
   assertNetEscapeAllocationTurn(next, gladiatorId);
   next.netEscape.locked[gladiatorId] = true;
   next.netEscape.allocations[gladiatorId] = {
@@ -774,9 +797,7 @@ export const resolveNetEscapes = (state) => {
   });
   next.rngState = rng.getState();
   if (failed.length === 0) {
-    next.netEscape = null;
-    next.phaseStep = 'combat';
-    return next;
+    return leaveNetEscapeWindow(next);
   }
   next.netEscape.revealed = true;
   next.netEscape.dragRevealed = false;
@@ -796,10 +817,23 @@ export const resolveNetEscapes = (state) => {
     rule: '17.352',
   });
   if (Object.keys(next.netEscape.drag).length === 0) {
-    next.netEscape = null;
-    next.phaseStep = 'combat';
+    return leaveNetEscapeWindow(next);
   }
   return next;
+};
+
+const leaveNetEscapeWindow = (state) => {
+  state.netEscape = null;
+  state.phaseStep = 'combat';
+  if (state.plotting) {
+    state.plotting = {
+      ...state.plotting,
+      stage: 'resolution',
+      currentGladiatorId: null,
+      revealed: true,
+    };
+  }
+  return state;
 };
 
 export const allocateDragCf = (state, gladiatorId, cf) => {
@@ -900,9 +934,7 @@ export const resolveNetDrags = (state) => {
     }
   });
   next.rngState = rng.getState();
-  next.netEscape = null;
-  next.phaseStep = 'combat';
-  return next;
+  return leaveNetEscapeWindow(next);
 };
 
 export const abandonNet = (state, gladiatorId) => {
