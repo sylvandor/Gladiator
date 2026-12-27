@@ -123,6 +123,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -404,24 +405,19 @@ export const startApp = () => {
     }
   };
 
+  const localNetActor = () => {
+    const actorId = currentActorId();
+    return (game.gladiators ?? []).find((gladiator) => gladiator.id === actorId) ?? null;
+  };
+
   const netHolder = () => {
-    if (game.playMode === 'online') {
-      const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
-      return self?.net?.held && !self.net?.dropped && !self.net?.grabbed ? self : null;
-    }
-    return (game.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.net?.held && !gladiator.net?.dropped && !gladiator.net?.grabbed,
-    ) ?? null;
+    const self = localNetActor();
+    return self?.alive !== false && self?.net?.held && !self.net?.dropped && !self.net?.grabbed ? self : null;
   };
 
   const grabbedNetHolder = () => {
-    if (game.playMode === 'online') {
-      const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
-      return self?.net?.held && self.net?.grabbed ? self : null;
-    }
-    return (game.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.net?.held && gladiator.net?.grabbed,
-    ) ?? null;
+    const self = localNetActor();
+    return self?.alive !== false && self?.net?.held && self.net?.grabbed ? self : null;
   };
 
   const renderMatch = () => {
@@ -493,7 +489,11 @@ export const startApp = () => {
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex, {canvas, orderDraft});
-    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {pinSelected: combatResolving});
+    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {
+      pinSelected: combatResolving,
+      scrollSelected: scrollLogSheet,
+    });
+    scrollLogSheet = false;
     if (focusedArea) {
       combatRoot.querySelectorAll(`[data-combat-area="${focusedArea}"]`).forEach((row) => {
         row.classList.add('is-focused');
@@ -623,6 +623,7 @@ export const startApp = () => {
       return;
     }
     selectedIndex = index;
+    scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();

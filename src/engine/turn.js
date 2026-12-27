@@ -374,8 +374,14 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, validation}) => {
+    if (gladiator.posture === 'prone' || gladiator.conscious === false) {
+      gladiator.mustStumble = false;
+    }
     const voluntaryStumble = validation.ok && validation.order?.family === 'S';
-    if (gladiator.mustStumble || voluntaryStumble) {
+    const stumbling = gladiator.posture !== 'prone'
+      && gladiator.conscious !== false
+      && (gladiator.mustStumble || voluntaryStumble);
+    if (stumbling) {
       const fell = applyStumbleFallCheck(next, gladiator, rng);
       gladiator.fellDuringStumble = fell;
     } else {
@@ -449,7 +455,19 @@ export const executeMovementStep = (state, options = {}) => {
     attackerId: gladiatorId,
     defenderId: gladiatorId,
   }));
-  resolveRecoveries(next, rng, applyStationaryStops(traces));
+  const stoppedTraces = applyStationaryStops(traces);
+  (next.pending.kicks ?? []).forEach((kick) => {
+    const trace = stoppedTraces.find((entry) => entry.gladiatorId === kick.gladiatorId);
+    if (!trace || !kick.hex) {
+      return;
+    }
+    const reached = (trace.path ?? []).some((hex) => cubeEquals(hex, kick.hex));
+    if (!reached) {
+      kick.hex = {...trace.end};
+      kick.facing = trace.endFacing;
+    }
+  });
+  resolveRecoveries(next, rng, stoppedTraces);
   resolveKicks(next, rng);
   next.pending.collisions = [];
 
@@ -469,6 +487,9 @@ export const executeMovementStep = (state, options = {}) => {
     }
     const executed = next.executed[trace.gladiatorId][next.phase];
     const gladiator = findGladiator(next, trace.gladiatorId);
+    if (gladiator.posture === 'prone' || gladiator.conscious === false) {
+      gladiator.mustStumble = false;
+    }
     executed.position = gladiator.position;
     executed.facing = gladiator.facing;
     executed.posture = gladiator.posture;

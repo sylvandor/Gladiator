@@ -79,8 +79,8 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positional = pa.eligible ? pa.total : 0;
-  const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
-  const available = Math.max(0, base) + Math.max(0, positional);
+  const available = Math.max(0, base + positional);
+  const attackOnly = base <= 0 ? available : 0;
   return {
     base,
     positional,
@@ -90,7 +90,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
     netSpent,
     netFree,
     defenseMax: base <= 0 ? 0 : available,
-    zeroCfAttackOnly: base <= 0 && positional > 0,
+    zeroCfAttackOnly: base <= 0 && available > 0,
     positionalDetail: pa,
   };
 };

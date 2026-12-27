@@ -127,15 +127,15 @@ const movedForwardHexes = (order, executed) => {
 };
 
 const facingChanges = (order, executed) => {
-  const turns = (order.turns ?? []).length;
-  if (turns) {
-    return turns;
+  const tokens = order.tokens ?? [];
+  const standardIndex = tokens.findIndex((token) => token === order.standard);
+  const turnsAfter = tokens.filter((token, index) =>
+    (token === '(L)' || token === '(R)') && (standardIndex < 0 || index > standardIndex),
+  ).length;
+  if (!leftStartingHex(executed)) {
+    return (order.turns ?? []).length || turnsAfter;
   }
-  if (executed?.startFacing != null && executed?.facing != null) {
-    const delta = Math.abs(((executed.facing - executed.startFacing) % 6 + 6) % 6);
-    return Math.min(delta, 6 - delta);
-  }
-  return 0;
+  return turnsAfter;
 };
 
 const leftStartingHex = (executed) => {
@@ -361,8 +361,17 @@ const dropNetAt = (state, owner, position, extra = {}) => {
   return item;
 };
 
+const netProvenance = (net, ownerId) => ({
+  grabbed: Boolean(net?.grabbed),
+  ownerId: net?.ownerId ?? ownerId ?? null,
+});
+
 const retrieveNet = (attacker) => {
-  attacker.net = {held: true, dropped: false};
+  attacker.net = {
+    held: true,
+    dropped: false,
+    ...netProvenance(attacker.net, attacker.id),
+  };
 };
 
 const lockNet = (attacker, state, kind) => {
@@ -519,7 +528,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
       return;
     }
     attacker.netCfSpent = (attacker.netCfSpent ?? 0) + legality.cost;
-    attacker.net = {held: false, dropped: false};
+    attacker.net = {held: false, dropped: false, ...netProvenance(attacker.net, attacker.id)};
     lockNet(attacker, state, kind);
 
     let target = null;
@@ -706,6 +715,8 @@ const adjacentArmedOpponent = (state, gladiator) =>
     && other.alive !== false
     && other.conscious !== false
     && other.weapon?.held
+    && !other.weapon?.dropped
+    && !other.weapon?.useless
     && other.position
     && gladiator.position
     && cubeDistance(other.position, gladiator.position) === 1
@@ -848,7 +859,10 @@ export const allocateDragCf = (state, gladiatorId, cf) => {
   assertNetEscapeAllocationTurn(next, gladiatorId);
   const available = Math.max(
     0,
-    (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0),
+    (retiarius.cf?.current ?? 0)
+      - (retiarius.stun ?? 0)
+      - (retiarius.netCfSpent ?? 0)
+      - (retiarius.netFree ?? 0),
   );
   const amount = Math.max(0, Math.floor(Number(cf) || 0));
   if (amount > available) {

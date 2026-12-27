@@ -108,10 +108,10 @@ const logSheetCard = (sheet, selected, focusedArea) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false} = {}) => {
+export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false, scrollSelected = false} = {}) => {
   const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
   root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('');
-  if (pinSelected) {
+  if (scrollSelected) {
     root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
   }
 };

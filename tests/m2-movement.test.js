@@ -373,6 +373,27 @@ describe('turn and phase sequence', () => {
     expect(validateOrder(state, state.gladiators[0], '').ok).toBe(true);
   });
 
+  it('lets every reachable posture and pending-stumble combination plot a legal next order', () => {
+    const cases = [
+      {patch: {mustStumble: true}, legal: ['S'], illegal: ['F', 'KN']},
+      {patch: {posture: 'prone'}, legal: ['KN', 'RO-FL'], illegal: ['F', 'S']},
+      {patch: {posture: 'prone', mustStumble: true}, legal: ['KN', 'RO-FL'], illegal: ['F', 'S']},
+      {patch: {posture: 'prone', ensnared: true}, legal: [''], illegal: ['KN', 'RO-FL', 'S']},
+      {patch: {posture: 'prone', ensnared: true, mustStumble: true}, legal: [''], illegal: ['KN', 'S']},
+      {patch: {ensnared: true, mustStumble: true}, legal: ['S'], illegal: ['S(L)', 'F']},
+      {patch: {conscious: false, posture: 'prone', mustStumble: true}, legal: [], illegal: ['KN', 'S', '']},
+    ];
+    cases.forEach(({patch, legal, illegal}) => {
+      const state = withGladiator(startedMatch(), 'g1', patch);
+      legal.forEach((notation) => {
+        expect(validateOrder(state, state.gladiators[0], notation).ok, `${JSON.stringify(patch)} ${notation}`).toBe(true);
+      });
+      illegal.forEach((notation) => {
+        expect(validateOrder(state, state.gladiators[0], notation).ok, `${JSON.stringify(patch)} ${notation}`).toBe(false);
+      });
+    });
+  });
+
   it('does not spend allowance on an unplotted phase or a stumble without a turn', () => {
     let state = startedMatch(['heavy', 'heavy']);
     state = finishCombatWindow(advancePhase(state));

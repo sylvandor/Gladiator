@@ -35,6 +35,7 @@ export const gladiatorsNeedingProneReplot = (state) => {
     (gladiator.posture ?? 'standing') === 'prone'
     && !gladiator.ensnared
     && allowedToWriteOrdersNow(gladiator)
+    && Boolean(plottedEntry(state, gladiator.id, state.phase))
     && !isProneReplotOrder(plottedNotation(state, gladiator.id, state.phase)),
   );
 };
@@ -71,11 +72,15 @@ const beginProneReplotIfNeeded = (state) => {
     gladiatorIds,
   };
   next.plotting.revealed = false;
-  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  next.plotting.stage = isSimultaneousSecretPlayMode(next)
+    ? PLOTTING_STAGES.PLOTTING
+    : PLOTTING_STAGES.HANDOFF;
   next.gladiators.forEach((gladiator) => {
     next.plotting.locked[gladiator.id] = !gladiatorIds.includes(gladiator.id);
   });
-  next.plotting.currentGladiatorId = gladiatorIds[0];
+  next.plotting.currentGladiatorId = isSimultaneousSecretPlayMode(next)
+    ? null
+    : gladiatorIds[0];
   next.log = [
     ...(next.log ?? []),
     {
@@ -404,7 +409,12 @@ export const validateTurnPlot = (state, gladiatorId) => {
       phaseErrors.push(...validation.errors);
     } else {
       phaseErrors.push(...notationOnlyErrors(order));
-      if (gladiator.mustStumble && phase === 1 && order.family !== 'S') {
+      if (
+        gladiator.mustStumble
+        && (gladiator.posture ?? 'standing') !== 'prone'
+        && phase === 1
+        && order.family !== 'S'
+      ) {
         phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
       }
       if (orderConsumesAllowance(order, gladiator) && used >= maxPhases && order.family !== 'S') {
@@ -607,8 +617,12 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   if (isProneReplot(next)) {
     const remainingId = (next.plotting.replot.gladiatorIds ?? []).find((id) => !next.plotting.locked[id]);
     if (remainingId) {
-      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
-      next.plotting.currentGladiatorId = remainingId;
+      next.plotting.stage = isSimultaneousSecretPlayMode(next)
+        ? PLOTTING_STAGES.PLOTTING
+        : PLOTTING_STAGES.HANDOFF;
+      next.plotting.currentGladiatorId = isSimultaneousSecretPlayMode(next)
+        ? null
+        : remainingId;
       return next;
     }
     return finishProneReplot(next);
