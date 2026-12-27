@@ -5,7 +5,8 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
+import {acknowledgeMissusVerdict} from './missus.js';
+import {advancePhase, advancePhaseStep, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
 
 export const PLAY_MODES = {
   SANDBOX: 'sandbox',
@@ -539,6 +540,61 @@ export const revealCurrentPhaseOrders = (state) => {
     },
   ];
   return next;
+};
+
+const resumeSecretPlottingAfterMissus = (state) => {
+  const next = ensurePlottingState(clone(state));
+  next.missus = null;
+  next.phaseStep = 'plot';
+  next.combat = next.combat ?? null;
+  next.gladiators.forEach((gladiator) => {
+    if (!isLivingPlotter(gladiator)) {
+      next.plotting.locked[gladiator.id] = true;
+    }
+  });
+  if (allPlotsLocked(next)) {
+    return revealTurnPlots(next);
+  }
+  if (isSimultaneousSecretPlayMode(next)) {
+    next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+    next.plotting.currentGladiatorId = null;
+    return next;
+  }
+  const currentId = next.plotting.currentGladiatorId;
+  const current = currentId ? findGladiator(next, currentId) : null;
+  if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
+    next.plotting.currentGladiatorId = nextUnlockedPlotter(next, currentId);
+  }
+  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  return next;
+};
+
+export const continueAfterMissus = (state) => {
+  let next = clone(state);
+  if (next.status === 'ended') {
+    if (next.missus) {
+      next.missus = {...next.missus, resolved: true};
+    }
+    return next;
+  }
+  if (next.phaseStep !== 'missus' || !next.missus) {
+    throw new Error('There is no Moment of Truth to continue.');
+  }
+  if (next.missus.stage === 'choice' || next.missus.stage === 'appeal') {
+    throw new Error('The Moment of Truth appeal must be resolved first.');
+  }
+  if (next.missus.stage === 'verdict' && !next.missus.resolved) {
+    next = acknowledgeMissusVerdict(next);
+  }
+  if (next.status === 'ended') {
+    next.missus = next.missus ? {...next.missus, resolved: true} : null;
+    return next;
+  }
+  if (isSecretPlayMode(next) && !next.plotting?.revealed) {
+    return resumeSecretPlottingAfterMissus(next);
+  }
+  next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
+  return advancePhaseStep(next);
 };
 
 export const resolveNextPhase = (state) => {

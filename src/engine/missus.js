@@ -289,10 +289,6 @@ export const chooseMissusDispatch = (state) => {
     resolved: true,
   };
   evaluateMatchEnd(next);
-  if (next.status !== 'ended') {
-    next.missus = null;
-    next.phaseStep = next.combat ? 'combat' : 'stunRecovery';
-  }
   return next;
 };
 

@@ -7,6 +7,7 @@ import {
   beginMomentOfTruth,
   chooseMissusAppeal,
   chooseMissusDispatch,
+  continueAfterMissus,
   createMatch,
   createOnlineRoom,
   createSetupDraft,
@@ -25,6 +26,7 @@ import {
   neighborInDirection,
   plotPhaseOrder,
   plotTurnPhaseOrder,
+  acknowledgeHandoff,
   redactRoomForSeat,
   resolveCombatPhase,
   resolveNextPhase,
@@ -173,6 +175,24 @@ describe('19 Missus chart and Moment of Truth', () => {
     expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
     expect(state.status).not.toBe('ended');
     expect(state.log.some((entry) => entry.type === 'missusDispatched')).toBe(true);
+  });
+
+  it('resumes secret plotting after a Moment of Truth during the plot step', () => {
+    let state = startedMatch({count: 3, playMode: 'hotseat', advancedGame: true});
+    state = acknowledgeHandoff(state);
+    state = voluntarySurrender(state, 'g1');
+    expect(state.phaseStep).toBe('missus');
+    state = state.missus.stage === 'choice' ? chooseMissusDispatch(state) : state;
+    if (state.phaseStep === 'missus' && state.missus?.stage === 'verdict') {
+      state = continueAfterMissus(state);
+    } else if (state.phaseStep === 'missus') {
+      state = continueAfterMissus(state);
+    }
+    expect(state.status).not.toBe('ended');
+    expect(state.gladiators.find((entry) => entry.id === 'g1').alive).toBe(false);
+    expect(state.phaseStep).toBe('plot');
+    expect(state.plotting.revealed).toBe(false);
+    expect(['g2', 'g3']).toContain(state.plotting.currentGladiatorId);
   });
 
   it('opens Moment of Truth on Advanced Game voluntary surrender', () => {
@@ -348,11 +368,8 @@ describe('AI 3–4 player and 2v2 simulation', () => {
       if (next.phaseStep === 'missus') {
         if (next.missus?.stage === 'choice') {
           next = next.missus.mayDispatch ? chooseMissusDispatch(next) : chooseMissusAppeal(next);
-        } else if (next.missus?.stage === 'verdict') {
-          next = acknowledgeMissusVerdict(next);
-          if (next.status !== 'ended') {
-            next = resolveNextPhase(next);
-          }
+        } else if (next.missus?.stage === 'verdict' || next.missus?.resolved) {
+          next = continueAfterMissus(next);
         }
         continue;
       }

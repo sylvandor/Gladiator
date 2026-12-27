@@ -964,6 +964,10 @@ export const advanceAiControllers = (state, options = {}) => {
         next = chooseMissusAppeal(next);
         continue;
       }
+      if ((next.missus.stage === 'verdict' || next.missus.resolved) && victor && isAiControlled(victor)) {
+        next = reduce(next, {type: 'CONTINUE_AFTER_MISSUS'});
+        continue;
+      }
       return next;
     }
     if (next.phaseStep === 'netEscape' && next.netEscape) {

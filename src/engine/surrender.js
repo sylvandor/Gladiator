@@ -1,4 +1,5 @@
 import {evaluateMatchEnd, finishMatch} from './damage.js';
+import {cubeDistance} from './hex.js';
 import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
 import {livingEnemiesOf, livingFighters} from './teams.js';
 
@@ -13,7 +14,17 @@ export const voluntarySurrender = (state, gladiatorId) => {
   if (!gladiator || gladiator.alive === false || gladiator.leftArena) {
     throw new Error('Only a living gladiator may surrender.');
   }
-  const enemies = livingEnemiesOf(next, gladiator.id);
+  const enemies = livingEnemiesOf(next, gladiator.id)
+    .slice()
+    .sort((left, right) => {
+      const leftDistance = gladiator.position && left.position
+        ? cubeDistance(gladiator.position, left.position)
+        : 99;
+      const rightDistance = gladiator.position && right.position
+        ? cubeDistance(gladiator.position, right.position)
+        : 99;
+      return leftDistance - rightDistance;
+    });
   const armed = enemies.find((entry) => entry.weapon?.held && !entry.weapon?.dropped) ?? enemies[0] ?? null;
   next.log = [
     ...(next.log ?? []),

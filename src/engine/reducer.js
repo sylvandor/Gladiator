@@ -30,6 +30,7 @@ import {
   chooseMissusAppeal,
   chooseMissusDispatch,
 } from './missus.js';
+import {continueAfterMissus} from './plotting.js';
 import {
   abandonNet,
   allocateDragCf,
@@ -112,9 +113,11 @@ export const reduce = (state, action) => {
     case 'MISSUS_APPEAL':
       return chooseMissusAppeal(state);
     case 'MISSUS_DISPATCH':
-      return chooseMissusDispatch(state);
+      return continueAfterMissus(chooseMissusDispatch(state));
     case 'ACKNOWLEDGE_MISSUS':
       return acknowledgeMissusVerdict(state);
+    case 'CONTINUE_AFTER_MISSUS':
+      return continueAfterMissus(state);
     case 'ALLOCATE_NET_FREE':
       return allocateNetFree(state, action.payload?.gladiatorId, action.payload?.netFree);
     case 'LOCK_NET_FREE': {

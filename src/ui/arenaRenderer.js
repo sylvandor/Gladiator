@@ -448,7 +448,7 @@ const drawCross = (ctx, scale) => {
 };
 
 const drawGladiatorToken = (ctx, gladiator, index, selected) => {
-  if (!gladiator.position) {
+  if (!gladiator.position || gladiator.leftArena) {
     return;
   }
   const token = tokenState(gladiator, index);
@@ -498,8 +498,8 @@ const drawGladiatorToken = (ctx, gladiator, index, selected) => {
   if (token.teamId) {
     ctx.beginPath();
     ctx.ellipse(0, 1.5 * scale, 10.2 * scale, (bodyLength * 0.62 + 3) * scale, 0, 0, Math.PI * 2);
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = token.teamId === 'A' ? '#c4a35a' : '#7ec8e3';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = token.teamId === 'A' ? '#f4c430' : '#3ec6e0';
     ctx.stroke();
   }
 

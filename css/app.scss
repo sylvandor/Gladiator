@@ -297,6 +297,16 @@ select {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.match-layout:has(.log-sheets[data-count="3"]),
+.match-layout:has(.log-sheets[data-count="4"]) {
+  grid-template-columns: 1fr;
+}
+
+.log-sheets[data-count="3"] .log-sheet,
+.log-sheets[data-count="4"] .log-sheet {
+  min-width: 0;
+}
+
 .log-sheet-tabs {
   display: none;
   gap: 0.4rem;
@@ -482,6 +492,8 @@ select {
 .legend-flank { background: rgba(196, 140, 48, 0.22); }
 .legend-rear { background: rgba(70, 90, 120, 0.18); }
 .legend-path { background: rgba(196, 163, 90, 0.35); }
+.legend-team-a { background: rgba(244, 196, 48, 0.35); }
+.legend-team-b { background: rgba(62, 198, 224, 0.35); }
 
 .arena-panel canvas {
   display: block;
@@ -510,8 +522,10 @@ select {
   scroll-margin-top: 12rem;
 }
 
-.arena-panel canvas {
-  scroll-margin-top: 12rem;
+.arena-panel canvas,
+#combat-root,
+.missus-panel {
+  scroll-margin-top: 15rem;
 }
 
 .log-sheet.is-active {

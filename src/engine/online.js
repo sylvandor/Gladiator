@@ -13,7 +13,7 @@ import {createMatch} from './setup.js';
 import {voluntarySurrender} from './surrender.js';
 import {PHASES_PER_TURN} from './turn.js';
 import {reduce} from './reducer.js';
-import {acknowledgeMissusVerdict} from './missus.js';
+import {continueAfterMissus} from './plotting.js';
 
 export const ROOM_CODE_PATTERN = /^GLAD-[A-HJ-NP-Z2-9]{4}$/;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -299,8 +299,8 @@ const applyAdvanceStep = (state) => {
     throw new OnlineError('Net escape choices must be locked before combat (17.351).', 409, 'net_escape_unlocked');
   }
   if (state.phaseStep === 'missus') {
-    if (state.missus?.stage === 'verdict') {
-      return resolveNextPhase(acknowledgeMissusVerdict(state));
+    if (state.missus?.stage === 'verdict' || state.missus?.resolved) {
+      return continueAfterMissus(state);
     }
     throw new OnlineError('The Moment of Truth must be resolved first.', 409, 'missus_pending');
   }
@@ -398,7 +398,9 @@ export const applyOnlineAction = (room, {
         break;
       case 'acknowledgeMissus':
       case 'ACKNOWLEDGE_MISSUS':
-        state = reduce(state, {type: 'ACKNOWLEDGE_MISSUS'});
+      case 'continueAfterMissus':
+      case 'CONTINUE_AFTER_MISSUS':
+        state = reduce(state, {type: 'CONTINUE_AFTER_MISSUS'});
         break;
       case 'lockNetFree':
       case 'LOCK_NET_FREE':

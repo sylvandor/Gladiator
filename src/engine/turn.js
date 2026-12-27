@@ -604,6 +604,10 @@ export const advancePhaseStep = (state) => {
         return next;
       }
       next.missus = null;
+      if (next.combat && next.combat.stage !== 'resolved') {
+        next.phaseStep = 'combat';
+        return next;
+      }
       return advanceAfterCombat(next);
     }
     default:

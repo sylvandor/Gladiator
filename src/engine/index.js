@@ -128,6 +128,7 @@ export {
   lockGladiatorPlot,
   revealCurrentPhaseOrders,
   resolveNextPhase,
+  continueAfterMissus,
   getRedactedStateForPlayer,
 } from './plotting.js';
 export {
