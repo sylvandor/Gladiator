@@ -33,6 +33,7 @@ export const gladiatorsNeedingProneReplot = (state) => {
   }
   return livingPlotters(state).filter((gladiator) =>
     (gladiator.posture ?? 'standing') === 'prone'
+    && !gladiator.ensnared
     && allowedToWriteOrdersNow(gladiator)
     && !isProneReplotOrder(plottedNotation(state, gladiator.id, state.phase)),
   );
