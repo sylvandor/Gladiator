@@ -17,6 +17,9 @@ import {handsInUse} from './equipment.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
+const isPassTheDevicePlayMode = (state) =>
+  state?.playMode === 'hotseat' || state?.playMode === 'solo';
+
 const rngFromState = (state) => {
   const rng = createSeededRng(state.seed ?? 0);
   if (state.rngState != null) {
@@ -184,7 +187,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
   const order = parseOrder(executed?.notation ?? '');
   const distance = cubeDistance(attacker.position, target.position);
   const pa = positionalAdvantageForAttack(attacker, target, {
-    stumbling: executed?.notation === 'S' || Boolean(target.mustStumble),
+    stumbling: executed?.notation === 'S',
     rolling: Boolean(executed?.notation?.startsWith('RO')),
   });
   pushModifier(modifiers, pa.total, 'positional advantage 8.2');
@@ -259,8 +262,29 @@ const swingTarget = (state, attacker) => {
   return null;
 };
 
+const layOrigin = (state, attacker) => {
+  const executed = executedFor(state, attacker.id);
+  const position = executed?.startPosition ?? attacker.position;
+  let facing = executed?.startFacing ?? attacker.facing ?? 0;
+  const order = parseOrder(executed?.notation ?? '');
+  const standardIndex = order.tokens.findIndex((token) => token === order.standard);
+  order.tokens.forEach((token, index) => {
+    if (standardIndex >= 0 && index >= standardIndex) {
+      return;
+    }
+    if (token === '(L)') {
+      facing = (facing + 5) % 6;
+    }
+    if (token === '(R)') {
+      facing = (facing + 1) % 6;
+    }
+  });
+  return {position, facing};
+};
+
 const layTarget = (state, attacker, layNumber) => {
-  const hex = layNetHex(attacker, layNumber);
+  const origin = layOrigin(state, attacker);
+  const hex = layNetHex(origin, layNumber);
   const candidates = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== attacker.id && gladiator.alive !== false,
   );
@@ -300,25 +324,16 @@ const applyStumbleCheck = (state, gladiator, rng, rule) => {
   return stumbled;
 };
 
-const applyImmediateStumble = (state, gladiator, rng, rule) => {
-  const rolls = rollDice(2, rng);
-  const total = rolls[0] + rolls[1] + (gladiator.characteristics?.ag ?? 0);
-  const fell = total <= 7;
-  if (fell) {
-    gladiator.posture = 'prone';
-    gladiator.mustStumble = false;
-  } else {
-    gladiator.mustStumble = true;
-  }
+const applyAutomaticStumble = (state, gladiator, rule) => {
+  gladiator.mustStumble = true;
   state.log.push({
     type: 'netStumble',
     gladiatorId: gladiator.id,
-    rolls,
-    total,
-    fell,
+    stumbled: true,
+    fell: false,
     rule,
   });
-  return {fell, stumbled: !fell};
+  return {fell: false, stumbled: true};
 };
 
 const dropNetAt = (state, owner, position, extra = {}) => {
@@ -449,7 +464,7 @@ const applySwingOrLayResult = (state, target, event, rng, kind) => {
     return;
   }
   if (String(event.result).startsWith('H')) {
-    applyImmediateStumble(state, target, rng, kind === 'SN' ? '17.44 / 14.3' : '17.54 / 14.3');
+    applyAutomaticStumble(state, target, kind === 'SN' ? '17.44 / 14.3' : '17.54 / 14.3');
     return;
   }
   if (event.result === 'P' || event.result === 'P*') {
@@ -553,6 +568,68 @@ const ensnaredGladiators = (state) =>
 
 export const needsNetEscapeWindow = (state) => ensnaredGladiators(state).length > 0;
 
+const pendingNetEscapeActorIds = (state) => {
+  if (state.netEscape?.stage === 'drag') {
+    return Object.keys(state.netEscape.drag ?? {}).filter((id) => !state.netEscape.drag[id]?.locked);
+  }
+  return ensnaredGladiators(state)
+    .filter((gladiator) => !state.netEscape?.locked?.[gladiator.id])
+    .map((gladiator) => gladiator.id);
+};
+
+const startNetEscapeAllocationTurn = (state) => {
+  const actorId = pendingNetEscapeActorIds(state)[0] ?? null;
+  state.netEscape.currentGladiatorId = actorId;
+  state.plotting = {
+    ...(state.plotting ?? {}),
+    currentGladiatorId: actorId,
+  };
+  if (isPassTheDevicePlayMode(state) && actorId) {
+    state.netEscape.handoff = true;
+    state.plotting.stage = 'netEscapeHandoff';
+  } else {
+    state.netEscape.handoff = false;
+    state.plotting.stage = state.playMode === 'online' ? 'netEscapeAllocating' : (state.plotting.stage ?? 'netEscapeAllocating');
+  }
+  return state;
+};
+
+export const acknowledgeNetEscapeHandoff = (state) => {
+  const next = clone(state);
+  if (!isPassTheDevicePlayMode(next) || next.phaseStep !== 'netEscape' || !next.netEscape?.handoff) {
+    throw new Error('There is no pending net-escape pass-the-device handoff.');
+  }
+  next.netEscape.handoff = false;
+  next.plotting = {
+    ...(next.plotting ?? {}),
+    stage: 'netEscapeAllocating',
+    currentGladiatorId: next.netEscape.currentGladiatorId,
+  };
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'netEscapeHandoffAcknowledged',
+      gladiatorId: next.netEscape.currentGladiatorId,
+      turn: next.turn,
+      phase: next.phase,
+    },
+  ];
+  return next;
+};
+
+const assertNetEscapeAllocationTurn = (state, gladiatorId) => {
+  if (isPassTheDevicePlayMode(state) && state.netEscape?.handoff) {
+    throw new Error('The current player must acknowledge the pass-the-device handoff first.');
+  }
+  if (
+    isPassTheDevicePlayMode(state)
+    && state.netEscape?.currentGladiatorId
+    && state.netEscape.currentGladiatorId !== gladiatorId
+  ) {
+    throw new Error('Only the current net-escape gladiator may lock this choice.');
+  }
+};
+
 export const beginNetEscapeWindow = (state) => {
   const next = state;
   const trapped = ensnaredGladiators(next);
@@ -567,18 +644,20 @@ export const beginNetEscapeWindow = (state) => {
     locked: {},
     drag: {},
     revealed: false,
+    dragRevealed: false,
+    handoff: false,
+    currentGladiatorId: null,
   };
   trapped.forEach((gladiator) => {
     next.netEscape.allocations[gladiator.id] = {netFree: 0, locked: false};
     next.netEscape.locked[gladiator.id] = false;
   });
-  next.netEscape.revealed = false;
   next.log.push({
     type: 'netEscapeStarted',
     gladiatorIds: trapped.map((gladiator) => gladiator.id),
     rule: '17.351',
   });
-  return next;
+  return startNetEscapeAllocationTurn(next);
 };
 
 export const allocateNetFree = (state, gladiatorId, netFree) => {
@@ -590,6 +669,7 @@ export const allocateNetFree = (state, gladiatorId, netFree) => {
   if (!gladiator?.ensnared) {
     throw new Error('Only an ensnared gladiator allocates Net Free CFs (17.351).');
   }
+  assertNetEscapeAllocationTurn(next, gladiatorId);
   const amount = Math.max(0, Math.floor(Number(netFree) || 0));
   const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
   if (amount > available) {
@@ -661,6 +741,7 @@ export const lockNetFree = (state, gladiatorId, netFree = null) => {
   if (!next.netEscape) {
     throw new Error('There is no net-escape step.');
   }
+  assertNetEscapeAllocationTurn(next, gladiatorId);
   next.netEscape.locked[gladiatorId] = true;
   next.netEscape.allocations[gladiatorId] = {
     ...(next.netEscape.allocations[gladiatorId] ?? {netFree: 0}),
@@ -672,9 +753,13 @@ export const lockNetFree = (state, gladiatorId, netFree = null) => {
   ];
   const pending = ensnaredGladiators(next).filter((gladiator) => !next.netEscape.locked[gladiator.id]);
   if (pending.length > 0) {
-    return next;
+    return startNetEscapeAllocationTurn(next);
   }
-  return resolveNetEscapes(next);
+  const resolved = resolveNetEscapes(next);
+  if (resolved.phaseStep === 'netEscape' && resolved.netEscape?.stage === 'drag') {
+    return startNetEscapeAllocationTurn(resolved);
+  }
+  return resolved;
 };
 
 export const resolveNetEscapes = (state) => {
@@ -694,6 +779,7 @@ export const resolveNetEscapes = (state) => {
     return next;
   }
   next.netEscape.revealed = true;
+  next.netEscape.dragRevealed = false;
   next.netEscape.stage = 'drag';
   next.netEscape.failed = failed;
   next.netEscape.drag = {};
@@ -725,6 +811,7 @@ export const allocateDragCf = (state, gladiatorId, cf) => {
   if (!retiarius) {
     throw new Error('Unknown gladiator for drag attempt.');
   }
+  assertNetEscapeAllocationTurn(next, gladiatorId);
   const available = Math.max(
     0,
     (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0),
@@ -750,6 +837,7 @@ export const lockDragCf = (state, gladiatorId, cf = null) => {
   if (next.netEscape?.stage !== 'drag') {
     throw new Error('There is no drag step.');
   }
+  assertNetEscapeAllocationTurn(next, gladiatorId);
   if (next.netEscape.drag[gladiatorId]) {
     next.netEscape.drag[gladiatorId].locked = true;
   }
@@ -759,7 +847,10 @@ export const lockDragCf = (state, gladiatorId, cf = null) => {
   ];
   const pending = Object.values(next.netEscape.drag).filter((entry) => !entry.locked);
   if (pending.length > 0) {
-    return next;
+    return startNetEscapeAllocationTurn(next);
+  }
+  if (next.netEscape) {
+    next.netEscape.dragRevealed = true;
   }
   return resolveNetDrags(next);
 };
@@ -820,6 +911,9 @@ export const abandonNet = (state, gladiatorId) => {
   if (!gladiator || !holdsUsableNet(gladiator)) {
     throw new Error('Only a gladiator holding a net may abandon it (17.36, 18.7).');
   }
+  if (next.combat?.stage !== 'resolved') {
+    throw new Error('A net may be abandoned only at the end of combat (18.7).');
+  }
   dropNetAt(next, gladiator, gladiator.position);
   gladiator.abandonedNet = true;
   next.log.push({
@@ -859,6 +953,9 @@ export const defaultResolveNetEscape = (state) => {
   if (next.phaseStep !== 'netEscape' || !next.netEscape) {
     return next;
   }
+  if (next.netEscape.handoff) {
+    next = acknowledgeNetEscapeHandoff(next);
+  }
   if (next.netEscape.stage === 'freeing') {
     ensnaredGladiators(next).forEach((gladiator) => {
       if (!next.netEscape.locked[gladiator.id]) {
@@ -867,8 +964,14 @@ export const defaultResolveNetEscape = (state) => {
     });
   }
   if (next.phaseStep === 'netEscape' && next.netEscape?.stage === 'drag') {
+    if (next.netEscape.handoff) {
+      next = acknowledgeNetEscapeHandoff(next);
+    }
     Object.keys(next.netEscape.drag ?? {}).forEach((id) => {
       if (!next.netEscape.drag[id].locked) {
+        if (next.netEscape.handoff) {
+          next = acknowledgeNetEscapeHandoff(next);
+        }
         next = lockDragCf(next, id, next.netEscape.drag[id].cf ?? 0);
       }
     });

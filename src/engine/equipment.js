@@ -18,6 +18,11 @@ const rngFromState = (state) => {
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
+const executedNotation = (state, gladiatorId) =>
+  state.executed?.[gladiatorId]?.[state.phase]?.notation
+  ?? state.executed?.[gladiatorId]?.[String(state.phase)]?.notation
+  ?? '';
+
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
 export const handsInUse = (gladiator) => {
@@ -457,7 +462,7 @@ const thrownWeaponColumn = (thrower) => {
 
 const applyThrownWeapon = (state, thrower, target, rng, area) => {
   const pa = positionalAdvantageForAttack(thrower, target, {
-    stumbling: Boolean(target.mustStumble),
+    stumbling: executedNotation(state, target.id) === 'S',
     rolling: false,
   });
   const defenseCf = defenseForArea(state, target.id, area);

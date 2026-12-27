@@ -543,7 +543,12 @@ const resolveStatusResult = (state, context, code) => {
     if (code === 'P' && lacksWeapon) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
-    if (code === 'P*' && (lacksWeapon || lacksShield)) {
+    const parriesWithTrident = Boolean(
+      defender.weapon?.held
+      && defender.weapon?.kind === 'trident'
+      && !defender.weapon?.useless,
+    );
+    if (code === 'P*' && (lacksWeapon || (lacksShield && !parriesWithTrident))) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
     return resolveWeaponDropCheck(state, context);

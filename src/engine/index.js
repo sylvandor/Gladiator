@@ -273,6 +273,7 @@ export {
   resolvePendingNetAttacks,
   needsNetEscapeWindow,
   beginNetEscapeWindow,
+  acknowledgeNetEscapeHandoff,
   allocateNetFree,
   lockNetFree,
   allocateDragCf,

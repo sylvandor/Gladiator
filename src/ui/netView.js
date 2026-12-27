@@ -12,10 +12,14 @@ export const netEscapeActor = (state, viewerId = null) => {
   if (state.phaseStep !== 'netEscape' || !state.netEscape) {
     return null;
   }
+  const currentId = state.netEscape.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? null;
   if (state.netEscape.stage === 'drag') {
     const ids = Object.keys(state.netEscape.drag ?? {});
     if (viewerId && ids.includes(viewerId) && !state.netEscape.drag[viewerId]?.locked) {
       return state.gladiators.find((gladiator) => gladiator.id === viewerId) ?? null;
+    }
+    if (currentId && ids.includes(currentId) && !state.netEscape.drag[currentId]?.locked) {
+      return state.gladiators.find((gladiator) => gladiator.id === currentId) ?? null;
     }
     const pending = ids.find((id) => !state.netEscape.drag[id]?.locked);
     return state.gladiators.find((gladiator) => gladiator.id === pending) ?? null;
@@ -25,6 +29,12 @@ export const netEscapeActor = (state, viewerId = null) => {
     const self = trapped.find((gladiator) => gladiator.id === viewerId);
     if (self && !state.netEscape.locked?.[self.id]) {
       return self;
+    }
+  }
+  if (currentId) {
+    const current = trapped.find((gladiator) => gladiator.id === currentId && !state.netEscape.locked?.[gladiator.id]);
+    if (current) {
+      return current;
     }
   }
   return trapped.find((gladiator) => !state.netEscape.locked?.[gladiator.id]) ?? trapped[0] ?? null;

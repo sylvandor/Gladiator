@@ -640,7 +640,7 @@ const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
     if (
       state.phaseStep === 'netEscape'
       && state.netEscape
-      && !state.netEscape.revealed
+      && netEscapeChoiceHidden(state, entry.type)
       && SECRET_NET_ESCAPE_LOG_TYPES.has(entry.type)
     ) {
       return {
@@ -686,27 +686,46 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   return redactNetEscape(redactedCombat, gladiatorId);
 };
 
+const netEscapeFreeingHidden = (state) =>
+  Boolean(state.netEscape) && !state.netEscape.revealed;
+
+const netEscapeDragHidden = (state) =>
+  Boolean(state.netEscape)
+  && state.netEscape.stage === 'drag'
+  && !state.netEscape.dragRevealed;
+
+const netEscapeChoiceHidden = (state, type) => {
+  if (type === 'dragCfAllocated' || type === 'dragCfLocked' || type === 'aiNetEscapeAllocated') {
+    return netEscapeDragHidden(state) || netEscapeFreeingHidden(state);
+  }
+  return netEscapeFreeingHidden(state);
+};
+
 const redactNetEscape = (state, gladiatorId) => {
-  if (state.phaseStep !== 'netEscape' || !state.netEscape || state.netEscape.revealed) {
+  if (state.phaseStep !== 'netEscape' || !state.netEscape) {
     return state;
   }
-  Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
-    if (id !== gladiatorId) {
-      state.netEscape.allocations[id] = {
-        hidden: true,
-        locked: Boolean(state.netEscape.locked?.[id]),
-      };
-    }
-  });
-  Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
-    if (id !== gladiatorId) {
-      state.netEscape.drag[id] = {
-        hidden: true,
-        locked: Boolean(state.netEscape.drag[id]?.locked),
-        targetId: state.netEscape.drag[id]?.targetId ?? null,
-      };
-    }
-  });
+  if (netEscapeFreeingHidden(state)) {
+    Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        state.netEscape.allocations[id] = {
+          hidden: true,
+          locked: Boolean(state.netEscape.locked?.[id]),
+        };
+      }
+    });
+  }
+  if (netEscapeDragHidden(state) || netEscapeFreeingHidden(state)) {
+    Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        state.netEscape.drag[id] = {
+          hidden: true,
+          locked: Boolean(state.netEscape.drag[id]?.locked),
+          targetId: state.netEscape.drag[id]?.targetId ?? null,
+        };
+      }
+    });
+  }
   return state;
 };
 
