@@ -164,7 +164,7 @@ const applyHelplessProneSurrender = (state) => {
     if (opponent.posture === 'kneeling') {
       attackCf = halfInFavorOfDefender(attackCf);
     }
-    const defenseBase = Math.max(0, (defender.cf?.current ?? 0) - (defender.stun ?? 0));
+    const defenseBase = availableCombatFactors(state, defender.id).available;
     const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
       state.log = [
@@ -670,7 +670,12 @@ export const resolveNextCombatAttack = (state) => {
   const deferredMisses = [];
   group.forEach((attack) => {
     attack.simultaneous = simultaneous;
-    if (attack.cancelled || currentAttackCf(attack) <= 0) {
+    const attacker = next.gladiators.find((gladiator) => gladiator.id === attack.attackerId);
+    const attackerUnable = !attacker
+      || attacker.alive === false
+      || attacker.conscious === false
+      || attacker.posture === 'prone';
+    if (attack.cancelled || currentAttackCf(attack) <= 0 || attackerUnable) {
       attack.cancelled = true;
       attack.resolved = true;
       next.log.push({
@@ -678,7 +683,7 @@ export const resolveNextCombatAttack = (state) => {
         attackerId: attack.attackerId,
         area: attack.area,
         subPhase: attack.subPhase,
-        rule: '8.461',
+        rule: attackerUnable ? '9.36 / 15.3' : '8.461',
       });
       return;
     }
