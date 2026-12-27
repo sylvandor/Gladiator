@@ -1,5 +1,5 @@
 import {missus} from '../data/index.js';
-import {baseCombatFactors} from './allocation.js';
+import {availableCombatFactors, baseCombatFactors} from './allocation.js';
 import {evaluateMatchEnd, killGladiator} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {isInCombatFront} from './frontage.js';
@@ -150,13 +150,15 @@ export const hasPositiveProneAttackAdvantage = (state, attacker, defender) => {
     - stumbleLoss
     - (attacker.netCfSpent ?? 0)
     - (attacker.netFree ?? 0);
-  const available = Math.max(0, base) + Math.max(0, pa.eligible ? pa.total : 0);
+  const available = Math.max(0, base + Math.max(0, pa.eligible ? pa.total : 0));
   let attackCf = legalAttackCf(available);
   if (attacker.posture === 'kneeling') {
     attackCf = halfInFavorOfDefender(attackCf);
   }
-  const defenseBase = Math.max(0, (defender.cf?.current ?? 0) - (defender.stun ?? 0));
-  const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
+  const defensePool = availableCombatFactors(state, defender.id);
+  const defenseCf = defender.conscious === false
+    ? 0
+    : Math.floor(Math.max(0, defensePool.available) / 2);
   return attackCf > defenseCf;
 };
 
@@ -165,6 +167,7 @@ const armedAdjacentVictors = (state, defender) =>
     areEnemies(state, defender, gladiator)
     && gladiator.conscious !== false
     && gladiator.posture !== 'prone'
+    && !gladiator.appealSitOut
     && holdsWeapon(gladiator)
     && gladiator.position
     && defender.position
@@ -313,7 +316,13 @@ export const beginMomentOfTruth = (state, {
   const others = otherActiveEnemies(state, winner.id, loser.id);
   const lastArea = loser.lastWoundArea;
   const hits = lastArea == null ? 0 : (loser.woundHits?.[lastArea] ?? 0);
-  if (!loser.campaignKill && lastArea != null && hits === 1) {
+  // 21.25: the first wounding attack itself must cause the Moment of Truth.
+  if (
+    !loser.campaignKill
+    && loser.unconsciousFromLastWound
+    && lastArea != null
+    && hits === 1
+  ) {
     loser.campaignKill = {
       area: lastArea,
       turn: state.turn ?? 1,

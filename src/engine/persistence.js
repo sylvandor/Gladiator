@@ -48,7 +48,11 @@ const parsePayload = (payload) => {
   if (typeof payload === 'string') {
     try {
       return JSON.parse(payload);
-    } catch {
+    } catch (error) {
+      console.error({
+        code: 'SAVE_PAYLOAD_CORRUPT_JSON',
+        errorClass: error?.name ?? 'Error',
+      });
       throw new Error('Save payload is corrupt JSON');
     }
   }
@@ -160,6 +164,10 @@ export const createSaveStore = ({
     try {
       return storage.getItem(keyFor(slotId));
     } catch (error) {
+      console.error({
+        code: 'SAVE_READ_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
       return {error};
     }
   };
@@ -225,8 +233,15 @@ export const createSaveStore = ({
         now: now(),
       });
       storage.setItem(keyFor(slotId), JSON.stringify(envelope));
+      if (storage.durable === false) {
+        return fail('unavailable', 'Browser storage is unavailable. This save will not survive a reload.');
+      }
       return ok(envelope);
     } catch (error) {
+      console.error({
+        code: isQuotaError(error) ? 'SAVE_QUOTA_EXCEEDED' : 'SAVE_WRITE_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
       if (isQuotaError(error)) {
         return fail('quota', 'Browser storage is full. Delete a save and try again.');
       }
@@ -244,6 +259,10 @@ export const createSaveStore = ({
       storage.removeItem(keyFor(slotId));
       return ok(null);
     } catch (error) {
+      console.error({
+        code: 'SAVE_DELETE_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
       return fail('corrupt', error.message ?? 'Could not delete the save');
     }
   };

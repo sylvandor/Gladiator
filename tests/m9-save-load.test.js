@@ -318,6 +318,13 @@ describe('campaign persistence after spending', () => {
       const storage = createBrowserSaveStorage();
       storage.setItem('gladiator.save.v1.autosave', '{"ok":true}');
       expect(storage.getItem('gladiator.save.v1.autosave')).toBe('{"ok":true}');
+      expect(storage.durable).toBe(false);
+      const store = createSaveStore({storage, now: () => PINNED_NOW});
+      const saved = store.save('slot-1', {kind: 'match', match: sandboxMatch(), view: 'match'});
+      expect(saved.ok).toBe(false);
+      expect(saved.code).toBe('unavailable');
+      const reloaded = createSaveStore({storage: createBrowserSaveStorage(), now: () => PINNED_NOW});
+      expect(reloaded.load('slot-1').code).toBe('empty');
     } finally {
       if (descriptor) {
         Object.defineProperty(globalThis, 'localStorage', descriptor);

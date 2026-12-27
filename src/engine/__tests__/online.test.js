@@ -9,9 +9,11 @@ import {
   getRedactedStateForPlayer,
   joinOnlineRoom,
   lockCombatAllocation,
+  lockGladiatorPlot,
   neighborInDirection,
   plotTurnPhaseOrder,
   redactRoomForSeat,
+  resolveCombatPhase,
   resolveNextPhase,
 } from '../index.js';
 
@@ -301,5 +303,77 @@ describe('online engine simultaneity', () => {
     expect(resolved?.choice).toBe('vacate');
     const defender = vacated.state.gladiators.find((gladiator) => gladiator.id === resolved.defenderId);
     expect(cubeEquals(defender.position, resolved.hex)).toBe(true);
+  });
+
+  it('opens online plotting when a surviving prone fighter must rewrite the next phase', () => {
+    let {room, host, guest} = startedRoom();
+    room = plotAndSubmit(room, host, {1: 'X', 2: 'F'});
+    room = plotAndSubmit(room, guest, {1: 'X', 2: 'X'});
+    let state = room.state;
+    state = resolveNextPhase(state);
+    if (state.phaseStep === 'combat' && state.combat && state.combat.stage !== 'resolved') {
+      if (!state.combat.revealed) {
+        state.gladiators.forEach((gladiator) => {
+          if (!state.combat.locked?.[gladiator.id]) {
+            state = lockCombatAllocation(state, gladiator.id, {attacks: [], defense: {}});
+          }
+        });
+      }
+      state = resolveCombatPhase(state);
+    }
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, posture: 'prone', conscious: true, mustStumble: true}
+          : gladiator
+      )),
+    };
+    if (state.phaseStep === 'combat') {
+      state = resolveNextPhase(state);
+    }
+    expect(state.plotting.replot?.gladiatorIds).toContain('g1');
+    expect(state.plotting.stage).toBe('plotting');
+    state = plotTurnPhaseOrder(state, 'g1', state.phase, 'KN');
+    state = lockGladiatorPlot(state, 'g1');
+    expect(state.plotting.replot).toBeFalsy();
+  });
+
+  it('plots a full online turn after a conscious prone fighter survives rollover', () => {
+    let {room, host, guest} = startedRoom();
+    const waitPlot = {1: 'X', 2: 'X', 3: 'X', 4: 'X', 5: 'X', 6: 'X'};
+    room = plotAndSubmit(room, host, waitPlot);
+    room = plotAndSubmit(room, guest, waitPlot);
+    let state = room.state;
+    for (let step = 0; step < 40 && state.turn === 1 && state.status !== 'ended'; step += 1) {
+      if (state.phaseStep === 'combat' && state.combat && state.combat.stage !== 'resolved') {
+        if (!state.combat.revealed) {
+          state.gladiators.forEach((gladiator) => {
+            if (!state.combat.locked?.[gladiator.id]) {
+              state = lockCombatAllocation(state, gladiator.id, {attacks: [], defense: {}});
+            }
+          });
+        }
+        state = resolveCombatPhase(state);
+        continue;
+      }
+      if (state.plotting?.stage === 'resolution' || state.phaseStep === 'combat') {
+        state = resolveNextPhase(state);
+      }
+    }
+    expect(state.turn).toBe(2);
+    expect(state.plotting.stage).toBe('plotting');
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, posture: 'prone', mustStumble: true, conscious: true}
+          : gladiator
+      )),
+    };
+    expect(state.plotting.replot).toBeFalsy();
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'KN');
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
+    expect(state.plots.g1[2].notation).toBe('F');
   });
 });

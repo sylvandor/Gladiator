@@ -13,6 +13,7 @@ import {
   deserializeGameState,
   dropItem,
   executeOrderOnGladiator,
+  handsInUse,
   impactModifiers,
   acknowledgeCombatHandoff,
   acknowledgeHandoff,
@@ -169,6 +170,38 @@ describe('throwing, recovery, and kicking', () => {
     expect(hit.column).toBe(0);
     expect(hit.defenseCf).toBe(1);
     expect(hit.diceModifier).toBe((hit.positional ?? 0) - 1);
+  });
+
+  it('adds the stumble positional modifier from the executed order, not a pending next-phase flag (8.21 / 12.52)', () => {
+    let standing = inCombat(startedMatch());
+    const landing = neighborInDirection(standing.gladiators[0].position, standing.gladiators[0].facing, 1);
+    standing = withGladiator(standing, 'g2', {
+      position: landing,
+      facing: (standing.gladiators[0].facing + 3) % 6,
+      mustStumble: true,
+    });
+    standing.executed = {
+      ...standing.executed,
+      g2: {...(standing.executed?.g2 ?? {}), [standing.phase]: {notation: 'X'}},
+    };
+    standing.rngState = rngStateForFirstFace(1);
+    standing = throwHeldItem(standing, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const pendingHit = standing.log.find((entry) => entry.type === 'thrownWeaponHit');
+
+    let stumbling = inCombat(startedMatch());
+    stumbling = withGladiator(stumbling, 'g2', {
+      position: landing,
+      facing: (stumbling.gladiators[0].facing + 3) % 6,
+      mustStumble: false,
+    });
+    stumbling.executed = {
+      ...stumbling.executed,
+      g2: {...(stumbling.executed?.g2 ?? {}), [stumbling.phase]: {notation: 'S'}},
+    };
+    stumbling.rngState = rngStateForFirstFace(1);
+    stumbling = throwHeldItem(stumbling, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const stumbleHit = stumbling.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(stumbleHit.positional).toBe((pendingHit.positional ?? 0) + 2);
   });
 
   it('stuns from a thrown shield only when thrown at the head (12.51)', () => {
@@ -639,6 +672,40 @@ describe('throwing, recovery, and kicking', () => {
     const laterTurn = kickUntilSuccess('F(K1)(R)', (start) => neighborInDirection(start, 0, 1));
     const afterForwardKick = neighborInDirection(neighborInDirection(laterTurn.start, 0, 1), 0, laterTurn.kick.total);
     expect(laterTurn.state.droppedItems[0].position).toEqual(afterForwardKick);
+  });
+
+  it('does not kick from a hex the fighter never reached after a stationary stop (12.7)', () => {
+    let state = startedMatch(['light', 'medium']);
+    const start = cube(0, 0, 0);
+    const stopHex = neighborInDirection(start, 0, 1);
+    const farHex = neighborInDirection(start, 0, 2);
+    state = withGladiator(state, 'g1', {position: start, facing: 0});
+    state = withGladiator(state, 'g2', {position: stopHex, facing: 3});
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g2', position: farHex});
+    state = plotPhaseOrder(state, 'g1', '(Q)F(K1)');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    expect(cubeEquals(state.gladiators[0].position, stopHex) || cubeDistance(state.gladiators[0].position, stopHex) <= 1).toBe(true);
+    expect(state.droppedItems.some((item) => cubeEquals(item.position, farHex))).toBe(true);
+  });
+
+  it('keeps an already held weapon when recovering another weapon (12.6)', () => {
+    let state = startedMatch();
+    const gladiator = {
+      ...state.gladiators[0],
+      weapon: {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false},
+      shield: {...state.gladiators[0].shield, present: false, dropped: true},
+    };
+    state = withGladiator(state, 'g1', gladiator);
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g2', position: state.gladiators[0].position, weaponKind: 'trident'});
+    const item = state.droppedItems.find((entry) => entry.weaponKind === 'trident' || entry.kind === 'weapon');
+    const result = attemptRecovery(state, state.gladiators[0], item, sequenceRng([1]), {recoverMove: true});
+    expect(result.recovered).toBe(true);
+    expect(state.gladiators[0].weapon.kind).toBe('sword');
+    expect(state.gladiators[0].weapon.held).toBe(true);
+    expect(state.gladiators[0].spareWeapon?.kind).toBe('trident');
+    expect(handsInUse(state.gladiators[0])).toBe(2);
+    expect(state.droppedItems.some((entry) => entry.id === item.id)).toBe(false);
   });
 
   it('does not recover an item beyond a stationary collision stop (7.3 / 12.61)', () => {
@@ -1151,6 +1218,51 @@ describe('hotseat 15.7 replot after a mid-turn fall', () => {
     expect(state.gladiators[0].posture).toBe('prone');
     expect(cubeDistance(start, state.gladiators[0].position)).toBe(1);
     expect(state.log.some((entry) => entry.type === 'movementExecuted' && entry.gladiatorId === 'g1' && entry.notation === 'RO-BL')).toBe(true);
+  });
+
+  it('keeps full-turn plotting when a prone fighter survives into the next turn', () => {
+    let state = plotAndFallProneInPhase1();
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'RO-BL');
+    state = lockGladiatorPlot(state, 'g1');
+    for (let phase = 2; phase <= 8; phase += 1) {
+      if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
+        state = defendHotseatCombat(state);
+      }
+      if (state.combat?.revealed && state.combat.stage !== 'resolved') {
+        state = resolveCombatPhase(state);
+      }
+      if (state.status === 'ended') {
+        break;
+      }
+      if (state.plotting?.stage === 'resolution' || state.phaseStep === 'combat') {
+        state = resolveNextPhase(state);
+      }
+      if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
+        state = defendHotseatCombat(state);
+      }
+      if (state.combat?.revealed && state.combat.stage !== 'resolved') {
+        state = resolveCombatPhase(state);
+      }
+      if (state.status !== 'ended' && state.phaseStep === 'combat') {
+        state = resolveNextPhase(state);
+      }
+    }
+    expect(state.status).not.toBe('ended');
+    expect(state.turn).toBe(2);
+    expect(state.gladiators[0].posture).toBe('prone');
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.plotting.stage).toBe('handoff');
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'KN');
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
+    state = lockGladiatorPlot(state, 'g1');
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g2', 1, 'X');
+    state = lockGladiatorPlot(state, 'g2');
+    expect(state.plotting.stage).toBe('resolution');
+    expect(state.plots.g1[2].notation).toBe('F');
+    expect(state.plots.g2[1].notation).toBe('X');
   });
 });
 

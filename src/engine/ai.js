@@ -256,7 +256,11 @@ const scoreNotation = (state, gladiator, notation, profile, budget, rng) => {
   let order;
   try {
     order = parseOrder(notation);
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'AI_ORDER_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return -Infinity;
   }
 
@@ -445,6 +449,58 @@ const simulateOwnOrder = (gladiator, notation, {turn = 1, phase = 1} = {}) => {
   return next;
 };
 
+const grantSimulatedRecovery = (gladiator, item) => {
+  if (item.kind === 'weapon') {
+    if (holdsWeapon(gladiator) && gladiator.weapon?.held && !gladiator.weapon?.dropped) {
+      gladiator.spareWeapon = {
+        ...(gladiator.weapon ?? {}),
+        held: true,
+        dropped: false,
+        recoveredThisPhase: true,
+      };
+    } else {
+      gladiator.weapon = {
+        ...(gladiator.weapon ?? {}),
+        held: true,
+        dropped: false,
+        recoveredThisPhase: true,
+      };
+    }
+  }
+  if (item.kind === 'shield') {
+    if (holdsShield(gladiator) && gladiator.shield?.present && !gladiator.shield?.dropped) {
+      gladiator.spareShield = {
+        ...(gladiator.shield ?? {}),
+        present: true,
+        dropped: false,
+      };
+    } else {
+      gladiator.shield = {
+        ...(gladiator.shield ?? {}),
+        present: true,
+        dropped: false,
+      };
+    }
+  }
+};
+
+const simulateRecoveryIfElected = (state, gladiator, recover) => {
+  if (!recover || !missingEquipment(gladiator) || handsInUse(gladiator) >= 2) {
+    return gladiator;
+  }
+  const item = itemsRecoverableBy(state, gladiator)
+    .filter((entry) => !entry.ownerId || entry.ownerId === gladiator.id)
+    .sort((left, right) =>
+      cubeDistance(gladiator.position, left.position) - cubeDistance(gladiator.position, right.position),
+    )[0];
+  if (!item) {
+    return gladiator;
+  }
+  state.droppedItems = (state.droppedItems ?? []).filter((entry) => entry.id !== item.id);
+  grantSimulatedRecovery(gladiator, item);
+  return gladiator;
+};
+
 const redactedForAi = (state, gladiatorId) => getRedactedStateForPlayer(state, gladiatorId);
 
 const shouldElectRecovery = (state, gladiator, notation) => {
@@ -506,6 +562,10 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
       turn: simulatedState.turn,
       phase,
     });
+    simulated = simulateRecoveryIfElected(simulatedState, simulated, choice.recover);
+    simulatedState.gladiators = simulatedState.gladiators.map((entry) =>
+      entry.id === gladiatorId ? simulated : entry,
+    );
     if (choice.notation && orderConsumesAllowance(parseOrder(choice.notation), simulated)) {
       used += 1;
     }
@@ -929,7 +989,11 @@ export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
         area: choice.area,
         atHead: choice.atHead,
       });
-    } catch {
+    } catch (error) {
+      console.error({
+        code: 'AI_THROW_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
       return state;
     }
     next.log = [

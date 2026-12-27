@@ -50,12 +50,13 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     errors.push('An unconscious gladiator cannot plot movement.');
   }
 
-  if (gladiator.mustStumble && order.family !== 'S') {
+  const prone = (gladiator.posture ?? 'standing') === 'prone';
+  if (gladiator.mustStumble && !prone && order.family !== 'S') {
     errors.push('A stumble result must be plotted as S this phase (14.1).');
   }
 
   if (order.empty) {
-    if (gladiator.mustStumble) {
+    if (gladiator.mustStumble && !prone) {
       errors.push('A stumbling gladiator must plot S, even if movement allowance is exhausted.');
     }
     const posture = gladiator.posture ?? 'standing';

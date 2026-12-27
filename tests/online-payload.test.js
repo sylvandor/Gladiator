@@ -1,5 +1,7 @@
 import {describe, expect, it} from 'vitest';
-import {shouldApplyOnlinePayload} from '../src/ui/onlineClient.js';
+import {saveSeatSession, shouldApplyOnlinePayload} from '../src/ui/onlineClient.js';
+import {renderGuidedStepBanner} from '../src/ui/guideView.js';
+import {victoryBannerHtml} from '../src/ui/format.js';
 
 describe('online payload application', () => {
   const session = {
@@ -39,5 +41,45 @@ describe('online payload application', () => {
       version: 6,
       state: {turn: 2},
     })).toBe(true);
+  });
+
+  it('keeps the in-memory seat token when saving the session throws', () => {
+    const original = globalThis.localStorage;
+    globalThis.localStorage = {
+      setItem() {
+        const error = new Error('quota');
+        error.name = 'QuotaExceededError';
+        throw error;
+      },
+    };
+    expect(saveSeatSession({
+      code: 'GLAD-4K9P',
+      seatToken: 'seat-host',
+      gladiatorId: 'g1',
+      playerId: 'p1',
+    })).toBe(false);
+    globalThis.localStorage = original;
+  });
+
+  it('renders remotely supplied names as text in the guide and victory banner', () => {
+    const htmlName = '<img src=x onerror=alert(1)>';
+    globalThis.document = {
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    };
+    const root = {hidden: false, innerHTML: ''};
+    renderGuidedStepBanner(root, {
+      status: 'ended',
+      victory: {winnerName: htmlName, draw: false},
+      gladiators: [{id: 'g1', name: htmlName}],
+    });
+    expect(root.innerHTML).not.toContain('<img');
+    expect(root.innerHTML).toContain('&lt;img');
+    expect(victoryBannerHtml({
+      victory: {
+        winnerName: htmlName,
+        summary: [{name: htmlName, alive: true, conscious: true, cf: 1, stun: 0}],
+      },
+    })).not.toContain('<img');
   });
 });

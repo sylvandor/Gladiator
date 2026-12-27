@@ -18,7 +18,11 @@ const formatSavedAt = (savedAt) => {
   }
   try {
     return new Date(savedAt).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'SAVE_TIMESTAMP_FORMAT_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return '';
   }
 };

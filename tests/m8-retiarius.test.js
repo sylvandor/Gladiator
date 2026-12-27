@@ -4,6 +4,7 @@ import {
   acknowledgeNetEscapeHandoff,
   advanceAiControllers,
   advancePhase,
+  allocateDragCf,
   applyCrtDamage,
   attemptRecovery,
   availableCombatFactors,
@@ -966,6 +967,93 @@ describe('M8 Codex review regressions', () => {
     const modifiers = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'SN');
     const forward = modifiers.find((entry) => /forwards/.test(entry.reason));
     expect(forward?.drm).toBe(1);
+  });
+
+  it('counts only facing changes made in the swing attack hex (17.45)', () => {
+    let state = adjacentRetiarius();
+    state.executed = {
+      g1: {1: {notation: 'X(SN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+      g2: {
+        1: {
+          notation: '(L)F',
+          startPosition: twoNorth,
+          position: north,
+          startFacing: 3,
+          facing: 2,
+          path: [twoNorth, north],
+        },
+      },
+    };
+    const moved = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'SN');
+    expect(moved.find((entry) => /facing/.test(entry.reason))).toBeUndefined();
+
+    state.executed.g2[1] = {
+      notation: 'X(L)',
+      startPosition: north,
+      position: north,
+      startFacing: 3,
+      facing: 2,
+      path: [north],
+    };
+    const stayed = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'SN');
+    expect(stayed.find((entry) => /facing/.test(entry.reason))?.drm).toBe(2);
+  });
+
+  it('does not treat a useless trident as an armed opponent for prone escape (17.354)', () => {
+    let state = adjacentRetiarius();
+    state = withGladiator(state, 'g2', {ensnared: true, posture: 'prone', ensnaredBy: 'g1'});
+    state = withGladiator(state, 'g1', {
+      weapon: {kind: 'trident', held: true, dropped: false, broken: true, damaged: true, useless: true},
+    });
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'freeing',
+      allocations: {g2: {netFree: 0, locked: false}},
+      locked: {g2: false},
+      drag: {},
+      revealed: false,
+    };
+    const escaped = lockNetFree(state, 'g2', 12);
+    expect(escaped.log.some((entry) => entry.type === 'netEscapeBlocked')).toBe(false);
+  });
+
+  it('adds Net Loss to a thrown-weapon attack (17.351)', () => {
+    let state = adjacentRetiarius();
+    state.phaseStep = 'combat';
+    state.combat = {stage: 'resolved', revealed: true, attacks: []};
+    state = withGladiator(state, 'g2', {
+      netLoss: 4,
+      position: neighborInDirection(north, 3),
+    });
+    state = withGladiator(state, 'g1', {
+      weapon: {kind: 'sword', held: true, dropped: false},
+      position: north,
+      facing: 3,
+    });
+    const thrown = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const hit = thrown.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(hit?.modifiedRoll).toBe((hit?.dice ?? 0) + (hit?.diceModifier ?? 0) + 4);
+  });
+
+  it('preserves captured-net provenance after a missed swing (17.9 / 17.6)', () => {
+    let state = adjacentRetiarius();
+    state = withGladiator(state, 'g1', {
+      type: 'medium',
+      net: {held: true, dropped: false, grabbed: true, ownerId: 'g2'},
+    });
+    state = pendingNet(state, '(SN)');
+    resolvePendingNetAttacks(state, diceRng([1, 1, 1]));
+    expect(state.gladiators[0].net.held).toBe(true);
+    expect(state.gladiators[0].net.grabbed).toBe(true);
+    expect(state.gladiators[0].net.ownerId).toBe('g2');
+  });
+
+  it('deducts Net Free from the drag allocation limit (17.352)', () => {
+    let state = adjacentRetiarius();
+    state = withGladiator(state, 'g1', {netFree: 3, cf: {current: 10, max: 10}, stun: 0, netCfSpent: 0});
+    state.netEscape = {stage: 'drag', drag: {}, allocations: {}, locked: {}};
+    expect(() => allocateDragCf(state, 'g1', 8)).toThrow(/exceed remaining CFs 7/);
+    expect(allocateDragCf(state, 'g1', 7).netEscape.drag.g1.cf).toBe(7);
   });
 });
 

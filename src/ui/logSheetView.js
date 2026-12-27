@@ -112,7 +112,7 @@ const logSheetCard = (sheet, selected, focusedArea) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false} = {}) => {
+export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false, scrollSelected = false} = {}) => {
   const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
   const tabs = sheets.length > 2
     ? `<div class="log-sheet-tabs" data-testid="log-sheet-tabs">${sheets.map((sheet) => `
@@ -124,7 +124,7 @@ export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, 
     : '';
   root.dataset.count = String(sheets.length);
   root.innerHTML = `${tabs}${sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('')}`;
-  if (pinSelected) {
+  if (scrollSelected) {
     root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
   }
 };
