@@ -270,6 +270,30 @@ describe('turn and phase sequence', () => {
     expect(state.gladiators[0].phasesMovedThisTurn).toBe(0);
   });
 
+  it('advances ADVANCE_PHASE_STEP through stun, net, and combat without replaying movement', () => {
+    let state = plotPhaseOrder(startedMatch(), 'g1', 'F');
+    const start = state.gladiators[0].position;
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phaseStep).toBe('stunRecovery');
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+    const afterMove = state.gladiators[0].position;
+    expect(cubeEquals(afterMove, start)).toBe(false);
+
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phaseStep).toBe('netAttacks');
+    expect(cubeEquals(state.gladiators[0].position, afterMove)).toBe(true);
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phaseStep).toBe('combat');
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phase).toBe(2);
+    expect(state.phaseStep).toBe('plot');
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+  });
+
   it('records plot, movement, stun, net, and combat hooks in 4.3x order', () => {
     let state = plotPhaseOrder(startedMatch(), 'g1', 'F');
     state = advancePhase(state);
@@ -302,6 +326,24 @@ describe('turn and phase sequence', () => {
   it('reduces remaining allowance when lostMovementPhases is present', () => {
     const state = withGladiator(startedMatch(['heavy', 'heavy']), 'g1', {lostMovementPhases: 1});
     expect(remainingAllowance(state.gladiators[0])).toBe(3);
+  });
+
+  it('rejects a stumble turn after lostMovementPhases exhausts the allowance', () => {
+    const state = withGladiator(startedMatch(['heavy', 'heavy']), 'g1', {
+      lostMovementPhases: 1,
+      phasesMovedThisTurn: 3,
+      mustStumble: true,
+    });
+    expect(remainingAllowance(state.gladiators[0])).toBe(0);
+    expect(validateOrder(state, state.gladiators[0], 'S').ok).toBe(true);
+    expect(validateOrder(state, state.gladiators[0], 'S(L)').ok).toBe(false);
+  });
+
+  it('rejects movement plots for a prone ensnared gladiator (17.354)', () => {
+    const state = withGladiator(startedMatch(), 'g1', {posture: 'prone', ensnared: true});
+    expect(validateOrder(state, state.gladiators[0], 'KN').ok).toBe(false);
+    expect(validateOrder(state, state.gladiators[0], 'RO-FL').ok).toBe(false);
+    expect(validateOrder(state, state.gladiators[0], '').ok).toBe(true);
   });
 
   it('does not spend allowance on an unplotted phase or a stumble without a turn', () => {
@@ -363,6 +405,19 @@ describe('map-edge recentering', () => {
       r: second.r + shift.r,
       s: second.s + shift.s,
     });
+  });
+
+  it('recenters a three-player charge so every gladiator stays on the printed map', () => {
+    let state = startedMatch(['medium', 'medium', 'medium']);
+    state = withGladiator(state, 'g1', {position: cube(3, 3, -6), facing: 3});
+    state = withGladiator(state, 'g2', {position: cube(-1, -1, 2)});
+    state = withGladiator(state, 'g3', {position: cube(3, -6, 3)});
+    state = executeNotation(state, {g1: 'C', g2: 'X', g3: 'X'});
+
+    state.gladiators.forEach((gladiator) => {
+      expect(cubeDistance(gladiator.position, cube(0, 0, 0))).toBeLessThanOrEqual(MAP_RADIUS);
+    });
+    expect(state.log.some((entry) => entry.type === 'mapRecentered')).toBe(true);
   });
 
   it('round-trips plotted movement through JSON', () => {

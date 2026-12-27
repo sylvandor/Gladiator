@@ -1,5 +1,6 @@
 import {
   BODY_AREAS,
+  classCountExceedsCounters,
   formatArmorPiece,
   previewSetupGladiator,
   typeLabel,
@@ -58,6 +59,10 @@ export const setupPreviewModel = (draft, index) => {
 };
 
 export const startMatchHint = (draft) => {
+  const exhaustedType = classCountExceedsCounters(draft);
+  if (exhaustedType) {
+    return `The 1981 counters include only three ${exhaustedType} gladiators. Change a class before starting.`;
+  }
   if (!draft.gladiators.every((entry) => entry.armorRoll != null && entry.characteristicRolls)) {
     return 'Roll armor and characteristics for every gladiator before starting.';
   }
@@ -66,3 +71,11 @@ export const startMatchHint = (draft) => {
   }
   return 'Ready to enter the arena.';
 };
+
+export const gladiatorSelectOptions = (gladiators) =>
+  gladiators.map((gladiator, index) => ({
+    value: String(index),
+    label: `${index + 1} · ${gladiator.name}`,
+  }));
+
+export const setupChangeRequiresRender = (action) => action !== 'name';

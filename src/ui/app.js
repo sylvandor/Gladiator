@@ -18,6 +18,7 @@ import {
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {renderLogSheets} from './logSheetView.js';
+import {setupChangeRequiresRender} from './format.js';
 import {
   currentPlotter,
   renderActionLog,
@@ -421,7 +422,10 @@ export const startApp = () => {
     const index = Number(field.dataset.index);
     if (field.dataset.action === 'name') {
       draft = updateSetupGladiator(draft, index, {name: field.value});
-      render();
+      if (setupChangeRequiresRender('name')) {
+        render();
+      }
+      return;
     }
     if (field.dataset.action === 'type') {
       draft = updateSetupGladiator(draft, index, {type: field.value});
