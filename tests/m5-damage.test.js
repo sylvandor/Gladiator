@@ -587,6 +587,7 @@ describe('shield damage, stun, and victory', () => {
         conscious: true,
         posture: index === 0 ? 'kneeling' : 'prone',
         stun: 0,
+        allowedToWriteOrdersThisPhase: index === 1 ? false : true,
       })),
     };
     const begun = beginCombatPhase(state);

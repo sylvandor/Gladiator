@@ -30,6 +30,8 @@ import {
   reduce,
   remainingAllowance,
   availableCombatFactors,
+  holdsWeapon,
+  positionalAdvantageForGladiator,
   resolveCombatPhase,
   resolveKicks,
   resolveShieldDamage,
@@ -170,6 +172,32 @@ describe('throwing, recovery, and kicking', () => {
     expect(hit.column).toBe(0);
     expect(hit.defenseCf).toBe(1);
     expect(hit.diceModifier).toBe((hit.positional ?? 0) - 1);
+  });
+
+  it('uses 8.12 pre-rotation facing for thrown-weapon positional modifiers (12.52)', () => {
+    let state = startedMatch();
+    const origin = cube(0, 0, 0);
+    const rear = neighborInDirection(origin, 3);
+    state = withGladiator(state, 'g1', {position: rear, facing: 0});
+    state = withGladiator(state, 'g2', {position: origin, facing: 0});
+    state = plotPhaseOrder(state, 'g1', 'X');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhaseStep(state);
+    state = advancePhaseStep(state);
+    state = advancePhaseStep(state);
+    state = advancePhaseStep(state);
+    expect(state.phaseStep).toBe('combat');
+    expect(state.combat?.engagements?.[0]?.rotated?.g2).toBe(true);
+    expect(positionalAdvantageForGladiator(state, 'g1').total).toBe(6);
+    state.combat.revealed = true;
+    state.combat.allocations = {
+      g2: {defense: {2: 0}, attacks: [], hidden: false},
+    };
+    state.rngState = rngStateForFirstFace(1);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const hit = state.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(hit).toBeTruthy();
+    expect(hit.positional).toBe(6);
   });
 
   it('adds the stumble positional modifier from the executed order, not a pending next-phase flag (8.21 / 12.52)', () => {
@@ -689,6 +717,37 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.droppedItems.some((item) => cubeEquals(item.position, farHex))).toBe(true);
   });
 
+  it('consumes the held spare when throwing a second recovered weapon (12.5 / 12.6)', () => {
+    let state = startedMatch();
+    state = withGladiator(state, 'g1', {
+      weapon: {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false},
+      shield: {...state.gladiators[0].shield, present: false, dropped: true},
+    });
+    state = dropItem(state, {
+      kind: 'weapon',
+      ownerId: 'g2',
+      position: state.gladiators[0].position,
+      weaponKind: 'trident',
+    });
+    const recovered = state.droppedItems.find((entry) => entry.weaponKind === 'trident');
+    const pickup = attemptRecovery(state, state.gladiators[0], recovered, sequenceRng([1]), {recoverMove: true});
+    expect(pickup.recovered).toBe(true);
+    expect(state.gladiators[0].spareWeapon?.kind).toBe('trident');
+
+    state = inCombat(state);
+    state.rngState = rngStateForFirstFace(1);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(state.droppedItems.filter((item) => item.kind === 'weapon')).toHaveLength(1);
+
+    state.rngState = rngStateForFirstFace(1);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    expect(holdsWeapon(state.gladiators[0])).toBe(false);
+    expect(state.droppedItems.filter((item) => item.kind === 'weapon')).toHaveLength(2);
+    expect(() => throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2}))
+      .toThrow(/not holding a weapon/);
+  });
+
   it('keeps an already held weapon when recovering another weapon (12.6)', () => {
     let state = startedMatch();
     const gladiator = {
@@ -706,6 +765,30 @@ describe('throwing, recovery, and kicking', () => {
     expect(state.gladiators[0].spareWeapon?.kind).toBe('trident');
     expect(handsInUse(state.gladiators[0])).toBe(2);
     expect(state.droppedItems.some((entry) => entry.id === item.id)).toBe(false);
+  });
+
+  it('counts a 7.3 stationary stop as a collision for the recoverer DRM (12.61)', () => {
+    let state = startedMatch(['light', 'medium']);
+    const start = cube(0, 0, 0);
+    const stopHex = neighborInDirection(start, 0, 1);
+    const itemHex = neighborInDirection(stopHex, 1, 1);
+    state = withGladiator(state, 'g1', {position: start, facing: 0});
+    state = withGladiator(state, 'g2', {
+      position: stopHex,
+      facing: 3,
+      weapon: {kind: 'sword', held: false, dropped: true, recoveredThisPhase: false},
+      characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12},
+    });
+    state = dropItem(state, {kind: 'weapon', ownerId: 'g2', position: itemHex, weaponKind: 'sword'});
+    state = plotPhaseOrder(state, 'g1', '(Q)F');
+    state = plotPhaseOrder(state, 'g2', 'R');
+    state = advancePhase(state);
+    const attempt = state.log.find((entry) =>
+      entry.type === 'itemRecoveryAttempted' && entry.gladiatorId === 'g2',
+    );
+    expect(attempt).toBeTruthy();
+    expect(attempt.modifiers.some((entry) => entry.reason === 'collided before recovery' && entry.drm === 4)).toBe(true);
+    expect(attempt.modifiers.some((entry) => entry.reason === 'R recover move')).toBe(false);
   });
 
   it('does not recover an item beyond a stationary collision stop (7.3 / 12.61)', () => {
@@ -1208,6 +1291,56 @@ describe('hotseat 15.7 replot after a mid-turn fall', () => {
     expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement' && entry.gladiatorId === 'g1' && entry.notation === 'X')).toBe(false);
   });
 
+  it('requests a 15.7 rewrite when the next locked phase was plotted blank', () => {
+    let state = null;
+    for (let seed = 1; seed < 400; seed += 1) {
+      let probe = createMatch({
+        seed,
+        playMode: 'hotseat',
+        gladiators: [
+          {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: -3, con: 4, w: 14}}},
+          {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: 3, con: 4, w: 14}}},
+        ],
+      });
+      probe = {
+        ...probe,
+        gladiators: probe.gladiators.map((gladiator, index) => ({
+          ...gladiator,
+          position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+          facing: index === 0 ? 0 : 3,
+          cf: {current: 12, max: 12},
+        })),
+      };
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g1', 1, 'S');
+      probe = lockGladiatorPlot(probe, 'g1');
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g2', 1, 'X');
+      probe = lockGladiatorPlot(probe, 'g2');
+      probe = resolveNextPhase(probe);
+      if (probe.phaseStep === 'combat' && probe.combat && !probe.combat.revealed) {
+        probe = defendHotseatCombat(probe);
+      }
+      if (probe.combat?.revealed && probe.combat.stage !== 'resolved') {
+        probe = resolveCombatPhase(probe);
+      }
+      if (probe.status !== 'ended' && probe.plotting?.stage === 'resolution') {
+        probe = resolveNextPhase(probe);
+      }
+      const fall = [...probe.log].reverse().find((entry) => entry.type === 'stumbleFallCheck' && entry.gladiatorId === 'g1');
+      if (fall?.fell && probe.gladiators[0].posture === 'prone' && probe.status !== 'ended') {
+        state = probe;
+        break;
+      }
+    }
+    expect(state).toBeTruthy();
+    expect(state.phase).toBe(2);
+    expect(state.plots.g1[2]).toBeNull();
+    expect(state.plotting.replot).toBeTruthy();
+    expect(state.plotting.stage).toBe('handoff');
+    expect(() => resolveNextPhase(state)).toThrow(/lock in secret plots/);
+  });
+
   it('lets the prone player rewrite Phase 2 as RO and roll one hex (15.7)', () => {
     let state = plotAndFallProneInPhase1();
     const start = {...state.gladiators[0].position};
@@ -1226,6 +1359,11 @@ describe('hotseat 15.7 replot after a mid-turn fall', () => {
     state = plotTurnPhaseOrder(state, 'g1', 2, 'RO-BL');
     state = lockGladiatorPlot(state, 'g1');
     for (let phase = 2; phase <= 8; phase += 1) {
+      if (state.plotting?.replot) {
+        state = acknowledgeHandoff(state);
+        state = plotTurnPhaseOrder(state, 'g1', state.phase, 'RO-BL');
+        state = lockGladiatorPlot(state, 'g1');
+      }
       if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
         state = defendHotseatCombat(state);
       }
@@ -1237,6 +1375,11 @@ describe('hotseat 15.7 replot after a mid-turn fall', () => {
       }
       if (state.plotting?.stage === 'resolution' || state.phaseStep === 'combat') {
         state = resolveNextPhase(state);
+      }
+      if (state.plotting?.replot) {
+        state = acknowledgeHandoff(state);
+        state = plotTurnPhaseOrder(state, 'g1', state.phase, 'RO-BL');
+        state = lockGladiatorPlot(state, 'g1');
       }
       if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
         state = defendHotseatCombat(state);
