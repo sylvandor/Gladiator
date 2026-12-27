@@ -638,6 +638,10 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
       gladiator,
       {...profile, defenseFocus: profile.defenseFocus * 1.25},
     );
+    const strongest = allocation.attacks.slice().sort((left, right) => right.cf - left.cf || left.order - right.order)[0];
+    if (strongest && Object.values(pool.twentyFiveDrmByTarget ?? {}).some((value) => value > 0)) {
+      allocation.twentyFiveDrmOrder = strongest.order;
+    }
     const multiCheck = validateAllocation(redacted, gladiatorId, allocation);
     if (multiCheck.ok) {
       return {
@@ -694,6 +698,11 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
     ? 0
     : Math.min(pool.defenseMax, Math.max(0, pool.available - spentAttack));
   allocation.defense = distributeDefense(defenseBudget, gladiator, profile);
+
+  const strongest = allocation.attacks.slice().sort((left, right) => right.cf - left.cf || left.order - right.order)[0];
+  if (strongest && Object.values(pool.twentyFiveDrmByTarget ?? {}).some((value) => value > 0)) {
+    allocation.twentyFiveDrmOrder = strongest.order;
+  }
 
   const validation = validateAllocation(redacted, gladiatorId, allocation);
   if (!validation.ok) {

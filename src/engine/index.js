@@ -182,6 +182,8 @@ export {
 } from './positional.js';
 export {
   availableCombatFactors,
+  allocationTotals,
+  convertTwentyFiveAllocations,
   validateAllocation,
   normalizeAllocation,
   emptyAllocation,

@@ -34,6 +34,7 @@ import {
   plotPhaseOrder,
   plotTurnPhaseOrder,
   acknowledgeHandoff,
+  allocationTotals,
   positionalAdvantageForGladiator,
   redactRoomForSeat,
   reduce,
@@ -764,34 +765,30 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(outsider).toBeTruthy();
     const insider = ['g2', 'g3'].find((id) => id !== outsider.id);
     state = withGladiator(state, outsider.id, {cf: {current: 10, max: 10}});
-    const pool = availableCombatFactors(state, outsider.id);
-    expect(pool.available).toBe(10);
-    expect(pool.positional).toBe(0);
-    expect(pool.twentyFiveDrmByTarget.g1).toBeGreaterThan(0);
-    const half = Math.floor(pool.available / 2);
-    expect(half).toBe(5);
-    expect(validateAllocation(state, outsider.id, {
-      attacks: [{area: 2, cf: half, order: 1, targetId: 'g1'}],
-      defense: {},
-    }).ok).toBe(true);
-    expect(validateAllocation(state, outsider.id, {
-      attacks: [{area: 2, cf: half + 1, order: 1, targetId: 'g1'}],
-      defense: {},
-    }).ok).toBe(false);
-    expect(validateAllocation(state, outsider.id, {
-      attacks: [{area: 2, cf: 8, order: 1, targetId: 'g1'}],
-      defense: {},
-    }).ok).toBe(false);
-
     const pa = positionalAdvantageForGladiator(state, outsider.id, 'g1');
     expect(pa.eligible).toBe(true);
     expect(pa.total).toBeGreaterThan(0);
+    const pool = availableCombatFactors(state, outsider.id);
+    expect(pool.base).toBe(10);
+    expect(pool.positional).toBe(pa.total);
+    expect(pool.available).toBe(10 + pa.total);
+    expect(pool.twentyFiveDrmByTarget.g1).toBe(pa.total);
+    expect(validateAllocation(state, outsider.id, {
+      attacks: [{area: 2, cf: 5, order: 1, targetId: 'g1'}],
+      defense: {},
+    }).ok).toBe(true);
+    expect(validateAllocation(state, outsider.id, {
+      attacks: [{area: 2, cf: Math.floor(pool.available / 2), order: 1, targetId: 'g1'}],
+      defense: {},
+    }).ok).toBe(true);
+
     state = lockCombatAllocation(state, outsider.id, {
       attacks: [
-        {area: 2, cf: half, order: 1, targetId: 'g1'},
-        {area: 1, cf: 1, order: 2, targetId: 'g1'},
+        {area: 1, cf: 1, order: 1, targetId: 'g1'},
+        {area: 2, cf: 5, order: 2, targetId: 'g1'},
       ],
-      defense: {},
+      defense: {1: 0, 2: 4, 3: 0, 4: 0, 5: 0},
+      twentyFiveDrmOrder: 2,
     });
     state = lockCombatAllocation(state, insider, {
       attacks: [{area: 2, cf: 2, order: 1, targetId: 'g1'}],
@@ -801,22 +798,56 @@ describe('review regressions for 1981 Missus and team combat', () => {
       attacks: [],
       defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
     });
+    const converted = state.combat.allocations[outsider.id];
+    expect(converted.attacks.find((entry) => entry.order === 2).cf).toBe(5);
+    expect(converted.twentyFiveApplied).toBe(true);
+    expect(allocationTotals(converted).total).toBeLessThanOrEqual(10);
     state = resolveCombatPhase(state);
     const outsiderAttacks = (state.combat.results ?? []).filter((entry) => entry.attackerId === outsider.id);
+    const first = outsiderAttacks.find((entry) => entry.order === 1);
+    const second = outsiderAttacks.find((entry) => entry.order === 2);
     expect(outsiderAttacks.length).toBe(2);
-    expect(outsiderAttacks[0].allocatedCf).toBe(half);
-    expect(outsiderAttacks[0].attackCf).toBe(half);
-    expect(outsiderAttacks[0].column).toBe(5);
-    expect(outsiderAttacks[0].positionalDrm).toBe(pa.total);
-    expect(outsiderAttacks[0].modifiedRoll).toBe(
-      outsiderAttacks[0].dice + outsiderAttacks[0].diceModifier + pa.total,
-    );
-    expect(outsiderAttacks[1].positionalDrm).toBe(0);
+    expect(second.allocatedCf).toBe(5);
+    expect(second.attackCf).toBe(5);
+    expect(second.column).toBe(5);
+    expect(second.positionalDrm).toBe(pa.total);
+    expect(second.modifiedRoll).toBe(second.dice + second.diceModifier + pa.total);
+    expect(first.positionalDrm).toBe(0);
     expect(state.log.some((entry) =>
       entry.type === 'combatAttackResolved'
       && entry.attackerId === outsider.id
+      && entry.order === 2
       && entry.positionalDrm === pa.total,
     )).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === outsider.id).cfAllocatedAttack).toBe(6);
+
+    let clamped = startedMatch({count: 3});
+    clamped = placeFacing(clamped, 'g1', origin, 0);
+    clamped = placeFacing(clamped, 'g2', north, 3);
+    clamped = placeFacing(clamped, 'g3', south, 0);
+    clamped = beginCombatPhase(clamped).state;
+    clamped = withGladiator(clamped, outsider.id, {cf: {current: 10, max: 10}});
+    const clampPool = availableCombatFactors(clamped, outsider.id);
+    const allocatedHalf = Math.floor(clampPool.available / 2);
+    expect(allocatedHalf).toBeGreaterThan(5);
+    clamped = lockCombatAllocation(clamped, outsider.id, {
+      attacks: [{area: 2, cf: allocatedHalf, order: 1, targetId: 'g1'}],
+      defense: {},
+    });
+    clamped = lockCombatAllocation(clamped, insider, {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g1'}],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    clamped = lockCombatAllocation(clamped, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    expect(clamped.combat.allocations[outsider.id].attacks[0].cf).toBe(5);
+    clamped = resolveCombatPhase(clamped);
+    const clampedAttack = (clamped.combat.results ?? []).find((entry) => entry.attackerId === outsider.id);
+    expect(clampedAttack.attackCf).toBe(5);
+    expect(clampedAttack.column).toBe(5);
+    expect(clampedAttack.positionalDrm).toBe(pa.total);
 
     let oneOnOne = startedMatch({count: 2});
     oneOnOne = placeFacing(oneOnOne, 'g1', origin, 0);
@@ -829,7 +860,7 @@ describe('review regressions for 1981 Missus and team combat', () => {
     }).ok).toBe(false);
   });
 
-  it('restores 8.2 positional CF when a 20.5 outsider is the only attacker', () => {
+  it('lets a lone outsider allocate 8.2 positional CF to attack or defense', () => {
     let state = startedMatch({count: 3});
     state = placeFacing(state, 'g1', origin, 0);
     state = placeFacing(state, 'g2', north, 3);
@@ -841,15 +872,30 @@ describe('review regressions for 1981 Missus and team combat', () => {
       .find((entry) => !isInCombatFront(single, entry, 1));
     expect(outsider).toBeTruthy();
     const insider = ['g2', 'g3'].find((id) => id !== outsider.id);
-    const pool = availableCombatFactors(state, outsider.id);
+    const base = (outsider.cf?.current ?? 0) - (outsider.stun ?? 0);
     const pa = positionalAdvantageForGladiator(state, outsider.id, 'g1');
-    expect(pool.positional).toBe(0);
+    const pool = availableCombatFactors(state, outsider.id);
     expect(pa.eligible).toBe(true);
     expect(pa.total).toBeGreaterThan(0);
+    expect(pool.positional).toBe(pa.total);
+    expect(pool.available).toBe(base + pa.total);
     const half = Math.floor(pool.available / 2);
-    state = lockCombatAllocation(state, outsider.id, {
+    expect(validateAllocation(state, outsider.id, {
+      attacks: [],
+      defense: {1: 0, 2: pool.available, 3: 0, 4: 0, 5: 0},
+    }).ok).toBe(true);
+    expect(validateAllocation(state, outsider.id, {
       attacks: [{area: 2, cf: half, order: 1, targetId: 'g1'}],
       defense: {},
+    }).ok).toBe(true);
+    expect(validateAllocation(state, outsider.id, {
+      attacks: [{area: 2, cf: half + 1, order: 1, targetId: 'g1'}],
+      defense: {},
+    }).ok).toBe(false);
+
+    state = lockCombatAllocation(state, outsider.id, {
+      attacks: [{area: 2, cf: half, order: 1, targetId: 'g1'}],
+      defense: {1: 0, 2: pool.available - half, 3: 0, 4: 0, 5: 0},
     });
     state = lockCombatAllocation(state, insider, {
       attacks: [],
@@ -859,12 +905,18 @@ describe('review regressions for 1981 Missus and team combat', () => {
       attacks: [],
       defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
     });
+    expect(state.combat.allocations[outsider.id].twentyFiveApplied).toBeFalsy();
+    expect(allocationTotals(state.combat.allocations[outsider.id]).total).toBe(pool.available);
     state = resolveCombatPhase(state);
     const attack = (state.combat.results ?? []).find((entry) => entry.attackerId === outsider.id);
     expect(attack).toBeTruthy();
-    expect(attack.allocatedCf).toBe(half + pa.total);
-    expect(attack.attackCf).toBe(half + pa.total);
+    expect(attack.allocatedCf).toBe(half);
+    expect(attack.attackCf).toBe(half);
+    expect(attack.allocatedCf).toBeLessThanOrEqual(half);
     expect(attack.positionalDrm).toBe(0);
+    const recorded = state.gladiators.find((entry) => entry.id === outsider.id);
+    expect(recorded.cfAllocatedAttack).toBe(half);
+    expect(recorded.cfAllocatedDefense).toBe(pool.available - half);
   });
 
   it('allocates multi-opponent 8.2 positional advantage as CF rather than adding it at resolution', () => {

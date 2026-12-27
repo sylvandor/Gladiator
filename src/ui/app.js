@@ -24,6 +24,7 @@ import {
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {
   applyCombatDraftAdjust,
+  applyCombatDraftDrm,
   applyCombatDraftOrder,
   combatActor,
   defaultCombatDraft,
@@ -1016,6 +1017,15 @@ export const startApp = () => {
         adjust.dataset.area,
         Number(adjust.dataset.delta),
         adjust.dataset.target || null,
+      );
+      renderMatch();
+      return;
+    }
+    const drm = event.target.closest('[data-combat-drm]');
+    if (drm && drm.dataset.combatDrm) {
+      combatDraft = applyCombatDraftDrm(
+        combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
+        drm.dataset.combatDrm,
       );
       renderMatch();
       return;

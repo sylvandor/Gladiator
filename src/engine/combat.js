@@ -2,11 +2,11 @@ import {attackSequence} from '../data/index.js';
 import {
   allocationTotals,
   availableCombatFactors,
+  convertTwentyFiveAllocations,
   emptyAllocation,
   normalizeAllocation,
   opponentOf,
   opponentsOf,
-  isTwentyFiveOutsider,
   positionalAdvantageForGladiator,
   validateAllocation,
   writeAllocation,
@@ -527,46 +527,7 @@ const buildScheduledAttacks = (state) => {
     state.combat.defense = state.combat.defense ?? {};
     state.combat.defense[gladiator.id] = {...allocation.defense};
   });
-  restoreLoneOutsiderPositionalFactors(state, scheduled);
   return scheduled;
-};
-
-const restoreLoneOutsiderPositionalFactors = (state, attacks) => {
-  const attackersByDefender = {};
-  attacks.forEach((attack) => {
-    if (attack.cancelled || !attack.defenderId) {
-      return;
-    }
-    attackersByDefender[attack.defenderId] = attackersByDefender[attack.defenderId] ?? new Set();
-    attackersByDefender[attack.defenderId].add(attack.attackerId);
-  });
-
-  const restored = new Set();
-  attacks.forEach((attack) => {
-    const attacker = findGladiator(state, attack.attackerId);
-    const defender = findGladiator(state, attack.defenderId);
-    if (!attacker || !defender || attack.cancelled) {
-      return;
-    }
-    // 20.0: section 20, including 20.5 DRM, applies only when two or more
-    // opponents actually attack. A lone outsider keeps 8.2 PA as CF.
-    if ((attackersByDefender[defender.id]?.size ?? 0) >= 2) {
-      return;
-    }
-    if (!isTwentyFiveOutsider(state, attacker, defender)) {
-      return;
-    }
-    const key = `${attacker.id}->${defender.id}`;
-    if (restored.has(key)) {
-      return;
-    }
-    const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
-    if (!pa.eligible || pa.total <= 0) {
-      return;
-    }
-    attack.cf += Math.max(0, pa.total);
-    restored.add(key);
-  });
 };
 
 const remainingAttacks = (combatState) =>
@@ -676,7 +637,12 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   if (outsideSingleFront && pa.eligible && pa.total > 0) {
     const drmKey = `${attacker.id}->${defender.id}`;
     combatState.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
-    if (!combatState.twentyFiveDrmUsed[drmKey]) {
+    const chosenOrder = state.combat.allocations?.[attacker.id]?.twentyFiveDrmOrder;
+    const outsiderAttacks = (combatState.attacks ?? [])
+      .filter((entry) => entry.attackerId === attacker.id && entry.defenderId === defender.id && !entry.cancelled);
+    const chosen = outsiderAttacks.find((entry) => entry.order === chosenOrder)
+      ?? outsiderAttacks.slice().sort((left, right) => currentAttackCf(right) - currentAttackCf(left) || left.order - right.order)[0];
+    if (!combatState.twentyFiveDrmUsed[drmKey] && chosen && chosen.order === attack.order) {
       positionalDrm = Math.max(0, pa.total);
       combatState.twentyFiveDrmUsed[drmKey] = true;
     }
@@ -772,6 +738,7 @@ export const prepareCombatSequence = (state) => {
     return next;
   }
 
+  convertTwentyFiveAllocations(next);
   const attacks = buildScheduledAttacks(next);
   next.combat.attacks = attacks;
   next.combat.defense = next.combat.defense ?? {};
