@@ -42,7 +42,7 @@ import {
   voluntarySurrender,
 } from '../src/engine/index.js';
 import {createSeededRng, rolld6} from '../src/engine/rng.js';
-import {combatResolutionActorId, logSheetsForDisplay} from '../src/ui/format.js';
+import {combatResolutionActorId, logSheetsForDisplay, recoverImpliedByNotation} from '../src/ui/format.js';
 
 const sequenceRng = (faces) => {
   let index = 0;
@@ -172,6 +172,26 @@ describe('throwing, recovery, and kicking', () => {
     expect(hit.column).toBe(0);
     expect(hit.defenseCf).toBe(1);
     expect(hit.diceModifier).toBe((hit.positional ?? 0) - 1);
+  });
+
+  it('adds the 9.34 negative-CF bonus to thrown-weapon CRT rolls (12.52)', () => {
+    let state = inCombat(startedMatch());
+    const landing = neighborInDirection(state.gladiators[0].position, state.gladiators[0].facing, 1);
+    state = withGladiator(state, 'g2', {
+      position: landing,
+      facing: (state.gladiators[0].facing + 3) % 6,
+      cf: {current: -3, max: state.gladiators[1].cf.max},
+      stun: 4,
+    });
+    state.combat.allocations = {
+      g2: {defense: {2: 0}, attacks: [], hidden: false},
+    };
+    state.rngState = rngStateForFirstFace(1);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const hit = state.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(hit).toBeTruthy();
+    expect(hit.negativeCfBonus).toBe(3);
+    expect(hit.modifiedRoll).toBe(hit.dice + hit.diceModifier + 3);
   });
 
   it('uses 8.12 pre-rotation facing for thrown-weapon positional modifiers (12.52)', () => {
@@ -480,6 +500,18 @@ describe('throwing, recovery, and kicking', () => {
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
     expect(state.log.some((entry) => entry.type === 'itemRecoveryAttempted')).toBe(true);
+  });
+
+  it('implies recovery only for a true R order, not a roll (12.61)', () => {
+    expect(recoverImpliedByNotation('R')).toBe(true);
+    expect(recoverImpliedByNotation('(L)R')).toBe(true);
+    expect(recoverImpliedByNotation('R(R)')).toBe(true);
+    expect(recoverImpliedByNotation('RO-FL')).toBe(false);
+    expect(recoverImpliedByNotation('RO-FR')).toBe(false);
+    expect(recoverImpliedByNotation('RO-BL')).toBe(false);
+    expect(recoverImpliedByNotation('RO-BR')).toBe(false);
+    expect(recoverImpliedByNotation('(Q)RO-FL')).toBe(false);
+    expect(recoverImpliedByNotation('X')).toBe(false);
   });
 
   it('does not recover unless the player elects to try (12.61)', () => {

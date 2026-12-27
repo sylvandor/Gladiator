@@ -551,9 +551,11 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
   const defenseCf = defenseForArea(state, target.id, area);
   const column = thrownWeaponColumn(thrownWeapon ?? heldWeaponItem(thrower));
   const diceModifier = (pa.total ?? 0) - defenseCf;
+  const defenderCf = target.cf?.current ?? 0;
+  const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const modifiedRoll = dice + diceModifier;
+  const modifiedRoll = dice + diceModifier + negativeCfBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   const event = {
     type: 'thrownWeaponHit',
@@ -566,6 +568,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
     dice,
     column,
     diceModifier,
+    negativeCfBonus,
     modifiedRoll,
     result,
     positional: pa.total,
