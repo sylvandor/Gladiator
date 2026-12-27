@@ -5,8 +5,15 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict} from './missus.js';
-import {advancePhase, advancePhaseStep, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
+import {acknowledgeMissusVerdict, maybeBeginMomentOfTruth} from './missus.js';
+import {
+  advancePhase,
+  advancePhaseStep,
+  emptyTurnPlots,
+  initializeMatchProgress,
+  PHASES_PER_TURN,
+  resolveCombatHook,
+} from './turn.js';
 
 export const PLAY_MODES = {
   SANDBOX: 'sandbox',
@@ -572,8 +579,9 @@ const resumeSecretPlottingAfterMissus = (state) => {
 export const continueAfterMissus = (state) => {
   let next = clone(state);
   if (next.status === 'ended') {
-    if (next.missus) {
-      next.missus = {...next.missus, resolved: true};
+    next.missus = null;
+    if (next.phaseStep === 'missus') {
+      next.phaseStep = 'plot';
     }
     return next;
   }
@@ -587,13 +595,32 @@ export const continueAfterMissus = (state) => {
     next = acknowledgeMissusVerdict(next);
   }
   if (next.status === 'ended') {
-    next.missus = next.missus ? {...next.missus, resolved: true} : null;
+    next.missus = null;
+    if (next.phaseStep === 'missus') {
+      next.phaseStep = 'plot';
+    }
     return next;
   }
   if (isSecretPlayMode(next) && !next.plotting?.revealed) {
     return resumeSecretPlottingAfterMissus(next);
   }
+  const dispatched = next.missus?.stage === 'dispatched';
+  const resume = next.missus?.resume ?? 'movement';
   next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
+  if (dispatched) {
+    next.missus = null;
+    if (maybeBeginMomentOfTruth(next, resume)) {
+      return next;
+    }
+    if (resume === 'combat') {
+      next.phaseStep = 'combat';
+      return resolveCombatHook(next);
+    }
+    if (resume === 'movement') {
+      next.phaseStep = 'plot';
+      return advancePhase(next);
+    }
+  }
   return advancePhaseStep(next);
 };
 

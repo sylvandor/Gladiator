@@ -792,13 +792,18 @@ export const startApp = () => {
         });
         return;
       }
-      game = reduce(game, {
-        type: 'SETUP_MATCH',
-        payload: {
-          ...options,
-          playMode: options.playMode === 'solo' ? 'solo' : 'hotseat',
-        },
-      });
+      try {
+        game = reduce(game, {
+          type: 'SETUP_MATCH',
+          payload: {
+            ...options,
+            playMode: options.playMode === 'solo' ? 'solo' : 'hotseat',
+          },
+        });
+      } catch (error) {
+        showHint(error.message);
+        return;
+      }
       applyAiProgress();
       selectedIndex = 0;
       selectedPhase = 1;

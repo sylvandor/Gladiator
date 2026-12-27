@@ -376,8 +376,9 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, notation, validation}) => {
-    const illegal = !validation.ok;
-    const skipped = gladiator.fellDuringStumble || illegal || !notation;
+    const inactive = gladiator.alive === false || Boolean(gladiator.leftArena);
+    const illegal = !inactive && !validation.ok;
+    const skipped = inactive || gladiator.fellDuringStumble || illegal || !notation;
     let preview = null;
 
     if (!skipped) {
@@ -415,14 +416,16 @@ export const executeMovementStep = (state, options = {}) => {
       posture: gladiator.posture,
     };
 
-    next.log.push({
-      type: 'movementExecuted',
-      gladiatorId: gladiator.id,
-      notation: skipped ? '' : notation,
-      position: gladiator.position,
-      facing: gladiator.facing,
-      path: preview?.path ?? [gladiator.position],
-    });
+    if (!inactive) {
+      next.log.push({
+        type: 'movementExecuted',
+        gladiatorId: gladiator.id,
+        notation: skipped ? '' : notation,
+        position: gladiator.position,
+        facing: gladiator.facing,
+        path: preview?.path ?? [gladiator.position],
+      });
+    }
   });
 
   const traces = next.gladiators.map((gladiator) => {

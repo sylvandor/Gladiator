@@ -1,4 +1,5 @@
 import {missus} from '../data/index.js';
+import {availableCombatFactors} from './allocation.js';
 import {evaluateMatchEnd, killGladiator} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {isInCombatFront} from './frontage.js';
@@ -68,8 +69,11 @@ export const lookupMissus = (dieRoll, net) => {
   }
   const column = missusColumnIndex(net);
   const row = missus.table[String(dieRoll)] ?? missus.table[dieRoll];
+  if (!row || row[column] == null) {
+    throw new Error(`Missus Chart has no result for die ${dieRoll} and net ${net} (19.2).`);
+  }
   return {
-    result: row?.[column] ?? 'Down',
+    result: row[column],
     column,
     columnLabel: missus.columnsAttackCfMinusDefenseCf[column],
     automatic: false,
@@ -102,6 +106,26 @@ const unableToMoveThisPhase = (gladiator) => {
     return true;
   }
   return false;
+};
+
+const legalAttackCf = (available) => (available === 1 ? 1 : Math.floor(available / 2));
+
+const halfInFavorOfDefender = (cf) => {
+  const half = cf / 2;
+  return half < 1 ? half : Math.floor(half);
+};
+
+export const hasPositiveProneAttackAdvantage = (state, attacker, defender) => {
+  if (!attacker || !defender) {
+    return false;
+  }
+  let attackCf = legalAttackCf(availableCombatFactors(state, attacker.id).available);
+  if (attacker.posture === 'kneeling') {
+    attackCf = halfInFavorOfDefender(attackCf);
+  }
+  const defenseBase = Math.max(0, (defender.cf?.current ?? 0) - (defender.stun ?? 0));
+  const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
+  return attackCf > defenseCf;
 };
 
 const armedAdjacentVictor = (state, defender) =>
@@ -140,6 +164,13 @@ export const findMomentOfTruthCases = (state) => {
     }
     const victor = armedAdjacentVictor(state, defender);
     if (!victor) {
+      return;
+    }
+    if (
+      !defender.ensnared
+      && defender.conscious !== false
+      && !hasPositiveProneAttackAdvantage(state, victor, defender)
+    ) {
       return;
     }
     cases.push({
@@ -203,11 +234,28 @@ const applyMissusVerdict = (state, pending, rng) => {
   return pending;
 };
 
+const resumeAfterDispatch = (state, explicit) => {
+  if (explicit) {
+    return explicit;
+  }
+  if (state.plotting && state.plotting.revealed === false && state.playMode !== 'sandbox') {
+    return 'plotting';
+  }
+  if (state.phaseStep === 'combat' || state.combat) {
+    return 'combat';
+  }
+  if (state.phaseStep === 'movement' && (state.pending?.collisions?.length || state.gladiators.some((entry) => entry.collidedThisPhase))) {
+    return 'combat';
+  }
+  return 'movement';
+};
+
 export const beginMomentOfTruth = (state, {
   loserId,
   winnerId,
   rule = '19.1',
   reason = 'helpless',
+  resume = null,
 } = {}) => {
   if (!isAdvancedGame(state) || state.status === 'ended') {
     return state;
@@ -228,6 +276,7 @@ export const beginMomentOfTruth = (state, {
     mayDispatch: others.length > 0,
     otherEnemyIds: others.map((entry) => entry.id),
     resolved: false,
+    resume: resumeAfterDispatch(state, resume),
   };
   state.phaseStep = 'missus';
   state.combat = state.combat ?? null;
@@ -248,12 +297,14 @@ export const beginMomentOfTruth = (state, {
   return state;
 };
 
-export const maybeBeginMomentOfTruth = (state) => {
+export const maybeBeginMomentOfTruth = (state, resume = null) => {
   const cases = findMomentOfTruthCases(state);
   if (!cases.length) {
     return false;
   }
-  beginMomentOfTruth(state, cases[0]);
+  const nextResume = resume
+    ?? (state.phaseStep === 'combat' || state.combat ? 'combat' : 'movement');
+  beginMomentOfTruth(state, {...cases[0], resume: nextResume});
   return true;
 };
 

@@ -3,8 +3,11 @@ import {
   acknowledgeMissusVerdict,
   advanceAiControllers,
   applyMultiOpponentPivots,
+  applyOnlineAction,
+  availableCombatFactors,
   beginCombatPhase,
   beginMomentOfTruth,
+  canStartMatch,
   chooseMissusAppeal,
   chooseMissusDispatch,
   continueAfterMissus,
@@ -17,9 +20,12 @@ import {
   detectEngagements,
   evaluateMatchEnd,
   executeMovementStep,
+  findMomentOfTruthCases,
   getRedactedStateForPlayer,
+  isInCombatFront,
   joinOnlineRoom,
   lockCombatAllocation,
+  lockGladiatorPlot,
   lookupMissus,
   matchCfTotals,
   matchOptionsFromDraft,
@@ -28,6 +34,7 @@ import {
   plotTurnPhaseOrder,
   acknowledgeHandoff,
   redactRoomForSeat,
+  reduce,
   resolveCombatPhase,
   resolveNextPhase,
   serializeGameState,
@@ -35,9 +42,12 @@ import {
   setSetupCombatMode,
   setSetupPlayMode,
   startingPlacement,
+  updateSetupGladiator,
   validateAllocation,
+  verifySetupShield,
   voluntarySurrender,
 } from '../src/engine/index.js';
+import {resolveNetDrags} from '../src/engine/net.js';
 import {tables} from '../src/data/index.js';
 
 const characteristics = {tr: 12, st: 2, ag: 1, con: 4, w: 14};
@@ -141,7 +151,12 @@ describe('19 Missus chart and Moment of Truth', () => {
   });
 
   it('grants Missus on a high net CF and lets the spared gladiator leave alive', () => {
-    let state = startedMatch({advancedGame: true});
+    let state = createMatch({
+      seed: 1,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [fighter(0), fighter(1)],
+    });
     state = withGladiator(state, 'g2', {
       cfAllocatedAttack: 80,
       cfAllocatedDefense: 0,
@@ -153,16 +168,14 @@ describe('19 Missus chart and Moment of Truth', () => {
     });
     expect(state.phaseStep).toBe('missus');
     expect(state.missus.stage).toBe('verdict');
-    if (state.missus.dieRoll === 1) {
-      expect(state.missus.result).toBe('Down');
-    } else {
-      expect(state.missus.spared).toBe(true);
-      expect(state.gladiators.find((entry) => entry.id === 'g2').leftArena).toBe(true);
-      expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(true);
-      expect(state.victory.missus[0].spared).toBe(true);
-    }
+    expect(state.missus.dieRoll).toBe(4);
+    expect(state.missus.result).toBe('Up');
+    expect(state.missus.spared).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === 'g2').leftArena).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(true);
+    expect(state.victory.missus[0].spared).toBe(true);
     const restored = deserializeGameState(serializeGameState(state));
-    expect(restored.missus.result).toBe(state.missus.result);
+    expect(restored.missus.result).toBe('Up');
     expect(restored.advancedGame).toBe(true);
   });
 
@@ -238,20 +251,37 @@ describe('3-player free-for-all', () => {
     state = plotAndMove(state, {g1: 'F', g2: 'F', g3: 'F'});
     const keys = state.gladiators.map((entry) => `${entry.position.q},${entry.position.r},${entry.position.s}`);
     expect(new Set(keys).size).toBe(3);
-    expect(state.log.some((entry) => entry.type === 'collisionsDetected' || entry.type === 'collisionResolved')).toBe(true);
+    const detected = state.log.find((entry) => entry.type === 'collisionsDetected');
+    expect(detected).toBeTruthy();
+    const detectedIds = detected.collisions.map((entry) => entry.id);
+    expect(detectedIds).toEqual([...detectedIds].sort());
+    const resolved = state.log.filter((entry) => entry.type === 'collisionResolved');
+    expect(resolved.length).toBeGreaterThan(0);
+    resolved.forEach((entry) => {
+      expect(entry.impactFactors[entry.attackerId].impactFactor)
+        .toBeGreaterThan(entry.impactFactors[entry.defenderId].impactFactor);
+    });
+    expect(state.log.some((entry) => entry.type === 'collisionResolved')).toBe(true);
   });
 
   it('ends a free-for-all only when one gladiator remains active', () => {
     let state = startedMatch({count: 3, advancedGame: true});
     state = withGladiator(state, 'g3', {alive: false, conscious: false});
     state = beginMomentOfTruth(state, {loserId: 'g2', winnerId: 'g1'});
-    if (state.missus.stage === 'verdict' && !state.missus.spared) {
-      expect(state.status).toBe('ended');
-      expect(state.victory.winnerId).toBe('g1');
-    } else if (state.missus.stage === 'choice') {
-      state = chooseMissusDispatch(state);
-      expect(state.status).toBe('ended');
-    }
+    expect(state.missus.stage).toBe('verdict');
+    expect(state.missus.spared).toBe(false);
+    expect(state.status).toBe('ended');
+    expect(state.victory.winnerId).toBe('g1');
+  });
+
+  it('lets the victor dispatch one foe and keep fighting the remaining enemy (19.24)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = beginMomentOfTruth(state, {loserId: 'g2', winnerId: 'g1', rule: '19.1'});
+    expect(state.missus.stage).toBe('choice');
+    state = chooseMissusDispatch(state);
+    expect(state.status).not.toBe('ended');
+    expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(true);
   });
 });
 
@@ -290,15 +320,22 @@ describe('4-player 2v2 team combat', () => {
 });
 
 describe('multi-opponent frontage and CF allocation', () => {
-  it('pivots a gladiator attacked by two adjacent foes before positional modifiers (20.2)', () => {
+  it('pivots a gladiator attacked by two adjacent foes before positional modifiers (20.1)', () => {
     let state = startedMatch({count: 3});
     state = placeFacing(state, 'g1', origin, 0);
     state = placeFacing(state, 'g2', north, 3);
     state = placeFacing(state, 'g3', south, 0);
     const pivots = applyMultiOpponentPivots(state);
-    expect(pivots.some((entry) => entry.gladiatorId === 'g1' && entry.rule === '20.2')).toBe(true);
+    const pivot = pivots.find((entry) => entry.gladiatorId === 'g1');
+    expect(pivot?.rule).toBe('20.1');
     const begun = beginCombatPhase(state);
+    const pivoted = begun.state.gladiators.find((entry) => entry.id === 'g1');
+    expect(pivoted.facing).toBe(pivot.facing);
     expect(begun.state.combat.engagements.length).toBeGreaterThan(1);
+    const inFront = ['g2', 'g3'].filter((id) =>
+      isInCombatFront(pivoted, begun.state.gladiators.find((entry) => entry.id === id), 1),
+    );
+    expect(inFront.length).toBe(pivot.inFront);
   });
 
   it('lets a gladiator split legal CF across two adjacent opponents and body areas', () => {
@@ -486,5 +523,275 @@ describe('3–4 seat online rooms and redaction', () => {
     expect(room.state.combatMode).toBe('ffa');
     const onlineDraft = setSetupPlayMode(createSetupDraft({playerCount: 3, seed: 7}), 'online');
     expect(onlineDraft.playerCount).toBe(3);
+  });
+});
+
+describe('review regressions for 1981 Missus and team combat', () => {
+  it('does not open 19.1 Moment of Truth without a positive 15.6 attack advantage', () => {
+    let state = startedMatch({count: 2, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 3, {
+      cf: {current: 0, max: 15},
+    });
+    state = placeFacing(state, 'g2', south, 0, {
+      posture: 'prone',
+      phasesMovedThisTurn: 6,
+    });
+    state = executeMovementStep(state);
+    expect(state.phaseStep).not.toBe('missus');
+    expect(state.missus).toBeFalsy();
+  });
+
+  it('runs the revealed phase movement after a 19.24 dispatch before combat begins', () => {
+    let state = startedMatch({count: 3, playMode: 'hotseat', advancedGame: true});
+    for (const id of ['g1', 'g2', 'g3']) {
+      state = acknowledgeHandoff(state);
+      for (let phase = 1; phase <= 6; phase += 1) {
+        state = plotTurnPhaseOrder(state, id, phase, 'X');
+      }
+      state = lockGladiatorPlot(state, id);
+    }
+    expect(state.plotting.revealed).toBe(true);
+    expect(state.phase).toBe(1);
+    state = voluntarySurrender(state, 'g3');
+    expect(state.missus.resume).toBe('movement');
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+    expect(state.log.some((entry) => entry.type === 'movementExecuted' && entry.gladiatorId === 'g1')).toBe(true);
+    expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement' && entry.gladiatorId === 'g3')).toBe(false);
+    expect(state.phase).toBe(2);
+    expect(state.status).not.toBe('ended');
+  });
+
+  it('clears the Moment of Truth panel state after a match-ending Continue', () => {
+    let state = startedMatch({advancedGame: true});
+    state = voluntarySurrender(state, 'g2');
+    expect(state.status).toBe('ended');
+    expect(state.phaseStep).toBe('missus');
+    state = continueAfterMissus(state);
+    expect(state.missus).toBeNull();
+    expect(state.status).toBe('ended');
+  });
+
+  it('resumes the same combat phase after a 19.24 dispatch', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3, {posture: 'prone', conscious: false});
+    state = placeFacing(state, 'g3', northwest, 2);
+    state = beginMomentOfTruth(state, {
+      loserId: 'g2',
+      winnerId: 'g1',
+      rule: '19.1',
+      resume: 'combat',
+    });
+    const phase = state.phase;
+    state = reduce(state, {type: 'MISSUS_DISPATCH'});
+    expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
+    expect(state.phase).toBe(phase);
+    expect(state.phaseStep).toBe('combat');
+    expect(state.status).not.toBe('ended');
+  });
+
+  it('kills the prone gladiator in a 3-player Basic Game 7.4 collision and continues', () => {
+    const twoSouth = neighborInDirection(south, 3);
+    const threeSouth = neighborInDirection(twoSouth, 3);
+    const far = neighborInDirection(threeSouth, 3);
+    let state = startedMatch({count: 3, advancedGame: false});
+    state = placeFacing(state, 'g1', threeSouth, 0);
+    state = placeFacing(state, 'g2', origin, 3, {posture: 'prone', phasesMovedThisTurn: 6});
+    state = placeFacing(state, 'g3', far, 0);
+    state = plotAndMove(state, {g1: 'C', g2: '', g3: ''});
+    expect(state.missus).toBeFalsy();
+    expect(state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
+    expect(state.gladiators.find((entry) => entry.id === 'g1').alive).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(true);
+    expect(state.status).not.toBe('ended');
+  });
+
+  it('lets an unattacked gladiator attack before the single gladiator (20.2)', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', northwest, 2);
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g2'}],
+      defense: {1: 2, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g1'}],
+      defense: {1: 1, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g3', {
+      attacks: [{area: 5, cf: 2, order: 1, targetId: 'g1'}],
+      defense: {1: 1, 2: 1, 3: 0, 4: 1, 5: 0},
+    });
+    state = resolveCombatPhase(state);
+    const attacks = (state.combat.results ?? []).filter((entry) => entry.attackerId);
+    const g3Index = attacks.findIndex((entry) => entry.attackerId === 'g3');
+    const g1Index = attacks.findIndex((entry) => entry.attackerId === 'g1');
+    expect(g3Index).toBeGreaterThanOrEqual(0);
+    expect(g1Index).toBeGreaterThanOrEqual(0);
+    expect(g3Index).toBeLessThan(g1Index);
+  });
+
+  it('adds 20.5 positional advantage as a DRM and allows more than half CF', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    state = beginCombatPhase(state).state;
+    const single = state.gladiators.find((entry) => entry.id === 'g1');
+    const outsider = ['g2', 'g3']
+      .map((id) => state.gladiators.find((entry) => entry.id === id))
+      .find((entry) => !isInCombatFront(single, entry, 1));
+    expect(outsider).toBeTruthy();
+    const pool = availableCombatFactors(state, outsider.id);
+    const half = Math.floor(pool.available / 2);
+    expect(validateAllocation(state, outsider.id, {
+      attacks: [{area: 2, cf: half + 1, order: 1, targetId: 'g1'}],
+      defense: {},
+    }).ok).toBe(true);
+
+    let oneOnOne = startedMatch({count: 2});
+    oneOnOne = placeFacing(oneOnOne, 'g1', origin, 0);
+    oneOnOne = placeFacing(oneOnOne, 'g2', north, 3);
+    oneOnOne = beginCombatPhase(oneOnOne).state;
+    const onePool = availableCombatFactors(oneOnOne, 'g1');
+    expect(validateAllocation(oneOnOne, 'g1', {
+      attacks: [{area: 2, cf: Math.floor(onePool.available / 2) + 1, order: 1, targetId: 'g2'}],
+      defense: {},
+    }).ok).toBe(false);
+  });
+
+  it('does not add the best multi-target positional bonus to the shared CF pool', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', northwest, 2);
+    state = beginCombatPhase(state).state;
+    const pool = availableCombatFactors(state, 'g1');
+    const gladiator = state.gladiators.find((entry) => entry.id === 'g1');
+    expect(pool.available).toBe((gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
+    expect(pool.positional).toBe(0);
+  });
+
+  it('opens a second simultaneous 19.1 case after the first dispatch', () => {
+    const east = neighborInDirection(origin, 1, 6);
+    const eastNorth = neighborInDirection(east, 0);
+    let state = startedMatch({count: 4, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3, {posture: 'prone', conscious: false});
+    state = placeFacing(state, 'g3', east, 0);
+    state = placeFacing(state, 'g4', eastNorth, 3, {posture: 'prone', conscious: false});
+    expect(findMomentOfTruthCases(state)).toHaveLength(2);
+    state = executeMovementStep(state);
+    expect(state.phaseStep).toBe('missus');
+    const firstLoser = state.missus.loserId;
+    state = chooseMissusDispatch(state);
+    state = continueAfterMissus(state);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.loserId).not.toBe(firstLoser);
+  });
+
+  it('requires unused Retiarius CFs before 17.353 Moment of Truth', () => {
+    let dragged = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    dragged = placeFacing(dragged, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 6, max: 15},
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    dragged = placeFacing(dragged, 'g2', north, 3, {ensnared: true, posture: 'standing'});
+    dragged.netEscape = {drag: {g1: {targetId: 'g2', cf: 6}}};
+    dragged = resolveNetDrags(dragged);
+    const g2 = dragged.gladiators.find((entry) => entry.id === 'g2');
+    expect(g2.posture).toBe('prone');
+    expect(dragged.phaseStep).not.toBe('missus');
+
+    let remaining = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    remaining = placeFacing(remaining, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 15, max: 15},
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    remaining = placeFacing(remaining, 'g2', north, 3, {ensnared: true, posture: 'standing'});
+    remaining.netEscape = {drag: {g1: {targetId: 'g2', cf: 1}}};
+    remaining = resolveNetDrags(remaining);
+    expect(remaining.gladiators.find((entry) => entry.id === 'g2').posture).toBe('prone');
+    expect(remaining.phaseStep).toBe('missus');
+  });
+
+  it('blocks a 4-player setup that needs a fourth counter of the same type', () => {
+    let draft = createSetupDraft({playerCount: 4, seed: 1981});
+    draft = updateSetupGladiator(draft, 0, {type: 'medium'});
+    draft = updateSetupGladiator(draft, 1, {type: 'medium'});
+    draft = updateSetupGladiator(draft, 2, {type: 'medium'});
+    draft = updateSetupGladiator(draft, 3, {type: 'medium'});
+    draft = verifySetupShield(draft, 0);
+    draft = verifySetupShield(draft, 1);
+    draft = verifySetupShield(draft, 2);
+    draft = verifySetupShield(draft, 3);
+    expect(canStartMatch(draft)).toBe(false);
+    expect(() => createMatch({
+      seed: 1981,
+      gladiators: Array.from({length: 4}, (_, index) => fighter(index, {type: 'medium'})),
+    })).toThrow(/counter IDs/);
+  });
+
+  it('lets only the online victor dispatch or continue the Moment of Truth', () => {
+    let room = createOnlineRoom({
+      code: 'GLAD-9MT2',
+      matchOptions: {
+        seed: 1981,
+        advancedGame: true,
+        gladiators: Array.from({length: 3}, (_, index) => ({
+          id: `g${index + 1}`,
+          playerId: `p${index + 1}`,
+          name: `G${index + 1}`,
+          type: DEFAULT_TYPES[index],
+          overrides: {armorRoll: 4, characteristics},
+        })),
+      },
+    });
+    const host = room.seats[0];
+    const guests = [];
+    for (let index = 0; index < 2; index += 1) {
+      const joined = joinOnlineRoom(room);
+      room = joined.room;
+      guests.push(joined.seat);
+    }
+    room = {
+      ...room,
+      state: beginMomentOfTruth(room.state, {loserId: 'g2', winnerId: 'g1', rule: '19.1'}),
+    };
+    expect(room.state.missus.stage).toBe('choice');
+    expect(() => applyOnlineAction(room, {
+      seatToken: guests[1].seatToken,
+      expectedVersion: room.version,
+      actionId: 'bad-dispatch',
+      action: {type: 'MISSUS_DISPATCH'},
+    })).toThrow(/victor/);
+    const dispatched = applyOnlineAction(room, {
+      seatToken: host.seatToken,
+      expectedVersion: room.version,
+      actionId: 'good-dispatch',
+      action: {type: 'MISSUS_DISPATCH'},
+    });
+    expect(dispatched.room.state.gladiators.find((entry) => entry.id === 'g2').alive).toBe(false);
   });
 });

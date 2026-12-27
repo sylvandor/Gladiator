@@ -43,6 +43,9 @@ export const voluntarySurrender = (state, gladiatorId) => {
       winnerId: armed.id,
       rule: '19 / voluntary',
       reason: 'voluntary',
+      resume: !next.plotting?.revealed
+        ? 'plotting'
+        : ((next.phaseStep === 'combat' || next.combat) ? 'combat' : 'movement'),
     });
     return next;
   }

@@ -70,6 +70,13 @@ export const startMatchHint = (draft) => {
   if (!draft.gladiators.every((entry) => entry.shieldVerified)) {
     return 'Verify each shield against the 1981 armor table (L or S) before starting.';
   }
+  const typeCounts = {};
+  draft.gladiators.forEach((entry) => {
+    typeCounts[entry.type] = (typeCounts[entry.type] ?? 0) + 1;
+  });
+  if (Object.entries(typeCounts).some(([type, count]) => count > 3)) {
+    return 'Each gladiator type has only three counters (2.2). Mix types before starting a 4-player match.';
+  }
   if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
     return 'Solo vs. AI needs at least one AI-controlled gladiator.';
   }

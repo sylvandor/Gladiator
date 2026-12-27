@@ -11,7 +11,7 @@ import {
 import {previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
-import {finishMatch} from './damage.js';
+import {evaluateMatchEnd, killGladiator} from './damage.js';
 import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
 import {areEnemies} from './teams.js';
 import {lookupWoundStun} from './tables.js';
@@ -635,13 +635,12 @@ const proneSurrender = (state, traces, collision) => {
       winnerId: other.gladiator.id,
       rule: '7.4 / 19.1',
       reason: 'proneCollision',
+      resume: 'combat',
     });
     return true;
   }
-  const remaining = state.gladiators.filter((gladiator) =>
-    gladiator.id !== prone.gladiator.id && gladiator.alive !== false && !gladiator.leftArena,
-  );
-  finishMatch(state, remaining.length === 1 ? other.gladiator.id : null);
+  killGladiator(state, prone.gladiator, 'Prone gladiator surrendered after a collision', '7.4');
+  evaluateMatchEnd(state);
   return true;
 };
 

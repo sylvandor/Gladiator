@@ -390,16 +390,25 @@ export const applyOnlineAction = (room, {
         break;
       case 'missusAppeal':
       case 'MISSUS_APPEAL':
+        if (state.missus?.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may allow a Missus appeal (19.24).', 403, 'forbidden_missus');
+        }
         state = reduce(state, {type: 'MISSUS_APPEAL'});
         break;
       case 'missusDispatch':
       case 'MISSUS_DISPATCH':
+        if (state.missus?.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may dispatch without appeal (19.24).', 403, 'forbidden_missus');
+        }
         state = reduce(state, {type: 'MISSUS_DISPATCH'});
         break;
       case 'acknowledgeMissus':
       case 'ACKNOWLEDGE_MISSUS':
       case 'continueAfterMissus':
       case 'CONTINUE_AFTER_MISSUS':
+        if (state.missus?.winnerId && state.missus.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may continue after the Moment of Truth (19.24).', 403, 'forbidden_missus');
+        }
         state = reduce(state, {type: 'CONTINUE_AFTER_MISSUS'});
         break;
       case 'lockNetFree':

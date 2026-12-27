@@ -225,10 +225,12 @@ export const renderResolutionBar = (root, state) => {
     return;
   }
 
-  const revealed = state.gladiators.map((gladiator) => {
-    const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
-    return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
-  }).join('');
+  const revealed = state.gladiators
+    .filter((gladiator) => gladiator.alive !== false && !gladiator.leftArena)
+    .map((gladiator) => {
+      const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
+      return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
+    }).join('');
 
   root.innerHTML = `
     <section class="resolution-bar" data-testid="resolution-bar" aria-label="Phase reveal">

@@ -1,6 +1,6 @@
 import {BODY_AREAS} from './setupDraft.js';
 import {positionalAdvantageForAttack} from './positional.js';
-import {canAttackTarget, isCombatCapable, isInCombatFront} from './frontage.js';
+import {attackRangeFor, canAttackTarget, isCombatCapable, isInCombatFront} from './frontage.js';
 import {areEnemies} from './teams.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -45,21 +45,6 @@ const positionalAdvantageAgainst = (state, gladiator, opponent) => {
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
   const stumbling = executed?.notation === 'S';
-  const outsideFront = !isInCombatFront(opponent, gladiator, 1)
-    && !isInCombatFront(opponent, gladiator, 2)
-    && !isInCombatFront(opponent, gladiator, 3);
-
-  if (outsideFront) {
-    return {
-      total: 0,
-      diagram: 0,
-      cumulative: 0,
-      eligible: false,
-      parts: [],
-      reason: '20.5 attacker outside the defender combat front receives no positional advantage',
-      targetId: opponent.id,
-    };
-  }
 
   return {
     ...positionalAdvantageForAttack(gladiator, opponent, {
@@ -113,8 +98,9 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const netSpent = gladiator?.netCfSpent ?? 0;
   const netFree = gladiator?.netFree ?? 0;
   const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
+  const opponents = opponentsOf(state, gladiatorId);
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
-  const positional = pa.eligible ? pa.total : 0;
+  const positional = opponents.length > 1 ? 0 : (pa.eligible ? pa.total : 0);
   const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
   const available = Math.max(0, base) + Math.max(0, positional);
   return {
@@ -211,8 +197,12 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
   const half = pool.available === 1 ? 1 : Math.floor(pool.available / 2);
   normalized.attacks.forEach((attack) => {
     const target = state.gladiators.find((entry) => entry.id === attack.targetId) ?? opponent;
-    const outsideFront = target && gladiator && !isInCombatFront(target, gladiator, 1);
-    if (attack.cf > half && !outsideFront) {
+    const defenderAttackers = target ? opponentsOf(state, target.id) : [];
+    const twentyFive = defenderAttackers.length >= 2
+      && target
+      && gladiator
+      && !isInCombatFront(target, gladiator, attackRangeFor(target));
+    if (attack.cf > half && !twentyFive) {
       errors.push(
         `No more than half the available CFs, rounded down, may attack one body area (8.31). Limit ${half}.`,
       );

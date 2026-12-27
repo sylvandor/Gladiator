@@ -252,7 +252,7 @@ export const applyMultiOpponentPivots = (state) => {
         facing: choice.facing,
         inFront: choice.inFront,
         combinedPa: choice.combinedPa,
-        rule: '20.2',
+        rule: '20.1',
       });
       gladiator.facing = choice.facing;
     } else {
@@ -262,7 +262,7 @@ export const applyMultiOpponentPivots = (state) => {
         facing: gladiator.facing,
         inFront: choice.inFront,
         combinedPa: choice.combinedPa,
-        rule: '20.2',
+        rule: '20.1',
       });
     }
   });
@@ -272,6 +272,7 @@ export const applyMultiOpponentPivots = (state) => {
 export const applyCombatRotations = (state) => {
   const next = state;
   const pivots = applyMultiOpponentPivots(next);
+  const pivotedIds = new Set(pivots.map((entry) => entry.gladiatorId));
   const engagements = detectEngagements(next);
   const rotations = [...pivots];
 
@@ -297,23 +298,27 @@ export const applyCombatRotations = (state) => {
     }
 
     if (engagement.leftHasRight && !engagement.rightHasLeft && right.conscious !== false) {
-      right.facing = facingToward(right.position, left.position);
-      engagement.rotated[right.id] = true;
-      rotations.push({
-        gladiatorId: right.id,
-        opponentId: left.id,
-        facing: right.facing,
-        rule: '8.12',
-      });
+      if (!pivotedIds.has(right.id)) {
+        right.facing = facingToward(right.position, left.position);
+        engagement.rotated[right.id] = true;
+        rotations.push({
+          gladiatorId: right.id,
+          opponentId: left.id,
+          facing: right.facing,
+          rule: '8.12',
+        });
+      }
     } else if (engagement.rightHasLeft && !engagement.leftHasRight && left.conscious !== false) {
-      left.facing = facingToward(left.position, right.position);
-      engagement.rotated[left.id] = true;
-      rotations.push({
-        gladiatorId: left.id,
-        opponentId: right.id,
-        facing: left.facing,
-        rule: '8.12',
-      });
+      if (!pivotedIds.has(left.id)) {
+        left.facing = facingToward(left.position, right.position);
+        engagement.rotated[left.id] = true;
+        rotations.push({
+          gladiatorId: left.id,
+          opponentId: right.id,
+          facing: left.facing,
+          rule: '8.12',
+        });
+      }
     }
   });
 

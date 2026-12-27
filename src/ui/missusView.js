@@ -49,7 +49,9 @@ export const renderMissusPanel = (root, state) => {
         <li>Chart result: <strong>${escapeHtml(pending.result ?? '')}</strong></li>
       </ul>
       <div class="phase-actions">
-        <button type="button" class="primary-btn" id="missus-continue" data-testid="missus-continue">Continue</button>
+        ${state.status === 'ended'
+          ? '<p>The match is over. Use New Match to start another bout.</p>'
+          : '<button type="button" class="primary-btn" id="missus-continue" data-testid="missus-continue">Continue</button>'}
       </div>
     </section>
   `;

@@ -886,11 +886,13 @@ export const resolveNetDrags = (state) => {
       dragged,
       rule: '17.352',
     });
+    const unusedCf = Math.max(0, (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0) - (retiarius.netFree ?? 0));
     if (
       dragged
       && cubeDistance(retiarius.position, target.position) === 1
       && isInCombatFront(retiarius, target, 1)
       && (retiarius.weapon?.held)
+      && unusedCf > 0
     ) {
       next.log.push({
         type: 'momentOfTruthPending',
@@ -903,6 +905,7 @@ export const resolveNetDrags = (state) => {
         winnerId: retiarius.id,
         rule: '17.353 / 19.1',
         reason: 'ensnared',
+        resume: 'combat',
       });
     }
   });

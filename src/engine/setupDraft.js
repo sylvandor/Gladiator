@@ -1,5 +1,6 @@
 import {createSeededRng, rollDice} from './rng.js';
 import {
+  COUNTER_IDS,
   combatFactor,
   lookupArmor,
   lookupCharacteristics,
@@ -379,8 +380,17 @@ export const previewSetupGladiator = (draft, index) => {
   };
 };
 
+const counterIdsAvailable = (draft) => {
+  const counts = {};
+  (draft.gladiators ?? []).forEach((entry) => {
+    counts[entry.type] = (counts[entry.type] ?? 0) + 1;
+  });
+  return Object.entries(counts).every(([type, count]) => count <= (COUNTER_IDS[type]?.length ?? 0));
+};
+
 export const canStartMatch = (draft) =>
   draft.gladiators.length === draft.playerCount
+  && counterIdsAvailable(draft)
   && draft.gladiators.every((entry) =>
     allowedTypes(draft).includes(entry.type)
     && entry.armorRoll != null
