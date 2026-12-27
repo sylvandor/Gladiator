@@ -185,10 +185,13 @@ export const turnPlotFor = (state, gladiatorId) =>
     const plotted = state.plots?.[gladiatorId]?.[phase] ?? state.plots?.[gladiatorId]?.[String(phase)];
     const executed = state.executed?.[gladiatorId]?.[phase] ?? state.executed?.[gladiatorId]?.[String(phase)];
     const hidden = Boolean(plotted?.hidden);
+    const revealedHotseat = state.playMode === 'hotseat' && Boolean(state.plotting?.revealed);
     return {
       phase,
       hidden,
-      notation: hidden ? '' : (executed?.notation || plotted?.notation || ''),
+      notation: hidden
+        ? ''
+        : (executed ? (executed.notation || '') : (revealedHotseat ? (plotted?.notation || '') : '')),
       current: state.phase === phase,
     };
   });

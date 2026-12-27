@@ -506,14 +506,9 @@ export const resolveNextPhase = (state) => {
     if (current.combat && current.combat.stage !== 'resolved') {
       return current;
     }
-    const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
-    if (advanced.playMode === PLAY_MODES.HOTSEAT && advanced.turn !== current.turn) {
-      return beginHotseatTurn(advanced);
-    }
-    return advanced;
+    return advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
   }
 
-  const turnBefore = current.turn;
   let next = revealCurrentPhaseOrders(current);
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
@@ -525,10 +520,7 @@ export const resolveNextPhase = (state) => {
     }
     return next;
   }
-  if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
-    return beginHotseatTurn(next);
-  }
-  if (next.playMode === PLAY_MODES.HOTSEAT && next.phaseStep !== 'combat') {
+  if (next.playMode === PLAY_MODES.HOTSEAT && next.plotting?.revealed && next.phaseStep !== 'combat') {
     next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
     next.plotting.revealed = true;
   }

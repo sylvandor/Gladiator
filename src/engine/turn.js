@@ -89,11 +89,15 @@ const plottedOrder = (state, gladiatorId) => {
   return phasePlots[state.phase] ?? phasePlots[String(state.phase)] ?? null;
 };
 
+const assertHotseatLegacyPlotLocked = (state) => {
+  if (state.playMode === 'hotseat') {
+    throw new Error('Hotseat turn plots are locked; use the secret plotting actions.');
+  }
+};
+
 export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   const next = initializeMatchProgress(clone(state));
-  if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
-    throw new Error('Secret turn plots must be written with the hotseat plotting actions.');
-  }
+  assertHotseatLegacyPlotLocked(next);
   if (next.phaseStep !== 'plot') {
     throw new Error('Phase orders can only be plotted during the plot step.');
   }
@@ -128,6 +132,7 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
 
 export const clearPhaseOrder = (state, gladiatorId) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatLegacyPlotLocked(next);
   next.plots[gladiatorId][next.phase] = null;
   return next;
 };
@@ -295,7 +300,8 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, validation}) => {
-    if (gladiator.mustStumble || validation.order?.family === 'S') {
+    const voluntaryStumble = validation.ok && validation.order?.family === 'S';
+    if (gladiator.mustStumble || voluntaryStumble) {
       const fell = applyStumbleFallCheck(next, gladiator, rng);
       gladiator.fellDuringStumble = fell;
     } else {
@@ -358,11 +364,13 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
-  const collidedIds = new Set(
-    (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
+  const displacedDefenders = new Set(
+    (collisionResult.collisions ?? [])
+      .filter((entry) => entry.defenderDisplaced)
+      .map((entry) => entry.defenderId),
   );
   collisionResult.traces.forEach((trace) => {
-    if (!collidedIds.has(trace.gladiatorId)) {
+    if (!displacedDefenders.has(trace.gladiatorId)) {
       checkVoluntaryBackwardStumble(next, trace, rng);
     }
     const executed = next.executed[trace.gladiatorId][next.phase];
@@ -420,6 +428,37 @@ export const resolveCombatHook = (state) => {
   return begun.state;
 };
 
+const resetHotseatPlotting = (state) => {
+  if (state.playMode !== 'hotseat') {
+    return state;
+  }
+  const locked = {};
+  let currentGladiatorId = null;
+  state.gladiators.forEach((gladiator) => {
+    const living = gladiator.alive !== false && gladiator.conscious !== false;
+    locked[gladiator.id] = !living;
+    if (!living) {
+      state.plots[gladiator.id] = emptyTurnPlots();
+    }
+    if (living && !currentGladiatorId) {
+      currentGladiatorId = gladiator.id;
+    }
+  });
+  state.plotting = {
+    stage: 'handoff',
+    currentGladiatorId,
+    locked,
+    revealed: false,
+    reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
+  };
+  state.log.push({
+    type: 'hotseatTurnPlotStarted',
+    turn: state.turn,
+    rule: '4.2 / 6.1',
+  });
+  return state;
+};
+
 const advanceAfterCombat = (state) => {
   const next = state;
   applySeveredArteries(next);
@@ -437,6 +476,7 @@ const advanceAfterCombat = (state) => {
     });
     next.log.push({type: 'turnAdvanced', turn: next.turn});
     applyLimpAtTurnStart(next);
+    resetHotseatPlotting(next);
   } else {
     next.phase += 1;
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});

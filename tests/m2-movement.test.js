@@ -370,6 +370,56 @@ describe('turn and phase sequence', () => {
     expect(cubeEquals(state.gladiators[0].position, start)).toBe(true);
     expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement')).toBe(true);
   });
+
+  it('skips the voluntary stumble fall check for an illegal S order (6.6)', () => {
+    let state = createMatch({
+      seed: 2,
+      gladiators: [
+        {
+          type: 'medium',
+          name: 'G1',
+          overrides: {
+            armorRoll: 4,
+            characteristicRolls: [6, 1],
+            characteristics: {tr: 12, st: -1, ag: 1, con: 2, w: 14},
+          },
+        },
+        {
+          type: 'heavy',
+          name: 'G2',
+          overrides: {
+            armorRoll: 4,
+            characteristicRolls: [6, 1],
+            characteristics: {tr: 12, st: -1, ag: 1, con: 2, w: 14},
+          },
+        },
+      ],
+    });
+    state = {
+      ...state,
+      plots: {
+        ...state.plots,
+        g1: {...state.plots.g1, 1: {notation: 'S(Q)'}},
+        g2: {...state.plots.g2, 1: {notation: 'X'}},
+      },
+    };
+    state = advancePhase(state);
+    expect(state.log.some((entry) => (
+      entry.type === 'stumbleFallCheck' && entry.gladiatorId === 'g1'
+    ))).toBe(false);
+    expect(state.gladiators[0].posture).toBe('standing');
+    expect(state.log.some((entry) => (
+      entry.type === 'illegalOrderTreatedAsNoMovement' && entry.gladiatorId === 'g1'
+    ))).toBe(true);
+  });
+
+  it('still runs the fall check for a mandatory stumble', () => {
+    let state = withGladiator(startedMatch(), 'g1', {mustStumble: true});
+    state = executeNotation(state, {g1: 'S', g2: 'X'});
+    expect(state.log.some((entry) => (
+      entry.type === 'stumbleFallCheck' && entry.gladiatorId === 'g1'
+    ))).toBe(true);
+  });
 });
 
 describe('map-edge recentering', () => {
