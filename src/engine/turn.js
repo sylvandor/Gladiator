@@ -11,10 +11,11 @@ import {
 import {validateOrder, remainingAllowance} from './legality.js';
 import {resolveKicks, resolveRecoveries, clearRecoveredWeaponFlags} from './equipment.js';
 import {applyEnduranceAtTurnStart, markAllowanceExceeded, maxPhasesThisTurn} from './endurance.js';
-import {executeOrderOnGladiator, findGladiator, previewOrderGeometry} from './movement.js';
+import {executeOrderOnGladiator, findGladiator, poseAtKick, previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {
+  applyStationaryStops,
   buildMovementTrace,
   checkVoluntaryBackwardStumble,
   resolveCollisions,
@@ -276,16 +277,17 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
     });
   }
   if (order.kick) {
-    const kickIndex = order.tokens.findIndex((token) => /^\(K[1-6]\)$/.test(token));
-    const standardIndex = order.tokens.findIndex((token) => token === order.standard);
-    const kickBeforeMove = kickIndex >= 0 && standardIndex >= 0 && kickIndex < standardIndex;
+    const kickPose = poseAtKick(
+      {position: start?.position ?? gladiator.position, facing: start?.facing ?? gladiator.facing},
+      order,
+    );
     state.pending.kicks.push({
       gladiatorId: gladiator.id,
       direction: order.kick,
       rule: '4.322 / 12.7',
       writtenActions: order.tokens.length,
-      hex: kickBeforeMove ? (start?.position ?? preview?.path?.[0] ?? gladiator.position) : (preview?.position ?? gladiator.position),
-      facing: kickBeforeMove ? (start?.facing ?? gladiator.facing) : gladiator.facing,
+      hex: kickPose.position,
+      facing: kickPose.facing,
     });
   }
   if (order.net) {
@@ -428,7 +430,7 @@ export const executeMovementStep = (state, options = {}) => {
     attackerId: gladiatorId,
     defenderId: gladiatorId,
   }));
-  resolveRecoveries(next, rng, traces);
+  resolveRecoveries(next, rng, applyStationaryStops(traces));
   resolveKicks(next, rng);
   next.pending.collisions = [];
 
@@ -539,7 +541,10 @@ export const advancePhaseStep = (state) => {
     case 'netAttacks':
       return resolveNetAttacksHook(current);
     case 'combat':
-      if (current.combat && current.combat.stage !== 'resolved') {
+      if (!current.combat) {
+        return resolveCombatHook(current);
+      }
+      if (current.combat.stage !== 'resolved') {
         return current;
       }
       return finishCombatAndAdvance(current, advanceAfterCombat);
@@ -587,6 +592,13 @@ export const dropItem = (state, item) => {
     kind: item.kind,
     position,
     ownerId: item.ownerId ?? null,
+    weaponKind: item.kind === 'weapon' ? (item.weaponKind ?? owner?.weapon?.kind ?? 'sword') : undefined,
+    damaged: item.kind === 'weapon' ? Boolean(item.damaged ?? owner?.weapon?.damaged) : undefined,
+    broken: item.kind === 'weapon' ? Boolean(item.broken ?? owner?.weapon?.broken) : undefined,
+    ruined: item.kind === 'shield' ? Boolean(item.ruined ?? owner?.shield?.ruined) : false,
+    shieldSize: item.kind === 'shield' ? (item.shieldSize ?? owner?.shield?.size ?? null) : undefined,
+    shieldIntegrity: item.kind === 'shield' ? (item.shieldIntegrity ?? owner?.shield?.integrity ?? 0) : undefined,
+    shieldChecked: item.kind === 'shield' ? (item.shieldChecked ?? owner?.shield?.checked ?? 0) : undefined,
   });
 
   if (owner && item.kind === 'weapon') {

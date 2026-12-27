@@ -66,7 +66,7 @@ export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     kind,
     position,
     ownerId: gladiator.id,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ...droppedItemProperties(gladiator, kind),
   };
   state.droppedItems.push(item);
   if (kind === 'weapon') {
@@ -161,22 +161,46 @@ export const recoveryModifiers = (state, gladiator, item, context = {}) => {
   return modifiers;
 };
 
+const droppedItemProperties = (gladiator, kind) => {
+  if (kind === 'weapon') {
+    return {
+      weaponKind: gladiator.weapon?.kind ?? 'sword',
+      damaged: Boolean(gladiator.weapon?.damaged),
+      broken: Boolean(gladiator.weapon?.broken),
+      ruined: false,
+    };
+  }
+  if (kind === 'shield') {
+    return {
+      ruined: Boolean(gladiator.shield?.ruined),
+      shieldSize: gladiator.shield?.size ?? null,
+      shieldIntegrity: gladiator.shield?.integrity ?? 0,
+      shieldChecked: gladiator.shield?.checked ?? 0,
+    };
+  }
+  return {ruined: false};
+};
+
 const grantRecoveredItem = (gladiator, item) => {
   if (item.kind === 'weapon') {
     gladiator.weapon = {
-      kind: gladiator.weapon?.kind ?? 'sword',
+      kind: item.weaponKind ?? gladiator.weapon?.kind ?? 'sword',
       held: true,
       dropped: false,
       recoveredThisPhase: true,
+      damaged: Boolean(item.damaged),
+      broken: Boolean(item.broken),
     };
   }
   if (item.kind === 'shield') {
     gladiator.shield = {
       ...(gladiator.shield ?? {}),
-      size: gladiator.shield?.size ?? 'small',
+      size: item.shieldSize ?? gladiator.shield?.size ?? 'small',
       present: true,
       dropped: false,
       ruined: Boolean(item.ruined),
+      integrity: item.shieldIntegrity ?? gladiator.shield?.integrity ?? 0,
+      checked: item.shieldChecked ?? gladiator.shield?.checked ?? 0,
     };
   }
   if (item.kind === 'net') {
@@ -562,11 +586,16 @@ export const throwHeldItem = (state, payload = {}) => {
     position,
     ownerId: gladiator.id,
     thrown: true,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ...droppedItemProperties(gladiator, kind),
   };
   next.droppedItems.push(item);
   if (kind === 'weapon') {
     gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
+    (next.combat?.attacks ?? []).forEach((attack) => {
+      if (attack.attackerId === gladiator.id && !attack.resolved) {
+        attack.cancelled = true;
+      }
+    });
   }
   if (kind === 'shield') {
     gladiator.shield = {...gladiator.shield, present: false, dropped: true};

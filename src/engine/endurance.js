@@ -1,3 +1,4 @@
+import {applyConsciousness} from './damage.js';
 import {rolld6} from './rng.js';
 
 const typeModifier = (type) => {
@@ -40,6 +41,7 @@ export const applyEnduranceAtTurnStart = (state, rng) => {
     if (lost) {
       gladiator.cf.current -= 1;
       gladiator.endurance.losses = (gladiator.endurance.losses ?? 0) + 1;
+      applyConsciousness(state, gladiator);
     }
     gladiator.endurance.exceededAllowance = false;
     const entry = {

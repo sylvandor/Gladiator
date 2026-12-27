@@ -25,7 +25,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   renderActionLog,
@@ -230,8 +230,9 @@ export const startApp = () => {
   };
 
   const syncSelectedToPlotter = () => {
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     const plotter = currentPlotter(game);
-    if (game.playMode === 'hotseat' && plotter) {
+    if (game.playMode === 'hotseat' && plotter && !combatResolving) {
       selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
@@ -331,7 +332,8 @@ export const startApp = () => {
       }
     });
     sandboxActions.hidden = hotseat;
-    gladiatorPicker.hidden = hotseat || combatAllocating;
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    gladiatorPicker.hidden = combatResolving ? false : (hotseat || combatAllocating);
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
     matchRoot.classList.toggle('is-resolving', resolving || Boolean(game.combat));
@@ -357,7 +359,8 @@ export const startApp = () => {
   };
 
   const selectGladiator = (index) => {
-    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution') {
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution' && !combatResolving) {
       return;
     }
     selectedIndex = index;
@@ -902,12 +905,7 @@ export const startApp = () => {
     renderMatch();
   });
 
-  const currentActorId = () => {
-    if (game.playMode === 'hotseat') {
-      return game.combat?.currentGladiatorId ?? game.plotting?.currentGladiatorId ?? selectedGladiator()?.id;
-    }
-    return selectedGladiator()?.id;
-  };
+  const currentActorId = () => combatResolutionActorId(game, selectedGladiator()?.id);
 
   document.getElementById('surrender-match')?.addEventListener('click', () => {
     const gladiatorId = currentActorId();

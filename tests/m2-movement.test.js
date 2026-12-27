@@ -12,9 +12,11 @@ import {
   deserializeGameState,
   neighborInDirection,
   parseOrder,
+  lockCombatAllocation,
   plotPhaseOrder,
   previewOrderGeometry,
   reduce,
+  resolveCombatPhase,
   remainingAllowance,
   serializeGameState,
   specialAllowedWith,
@@ -41,12 +43,30 @@ const withGladiator = (state, id, patch) => ({
   )),
 });
 
+const finishCombatWindow = (state) => {
+  let next = state;
+  if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+    if (!next.combat.revealed) {
+      next.gladiators.forEach((gladiator) => {
+        if (!next.combat.locked?.[gladiator.id]) {
+          next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+        }
+      });
+    }
+    next = resolveCombatPhase(next);
+  }
+  if (next.phaseStep === 'combat') {
+    next = advancePhase(next);
+  }
+  return next;
+};
+
 const executeNotation = (state, plots) => {
   let next = state;
   Object.entries(plots).forEach(([gladiatorId, notation]) => {
     next = plotPhaseOrder(next, gladiatorId, notation);
   });
-  return advancePhase(next);
+  return finishCombatWindow(advancePhase(next));
 };
 
 describe('1981 order notation', () => {
@@ -262,7 +282,7 @@ describe('turn and phase sequence', () => {
 
     for (let phase = 1; phase <= 8; phase += 1) {
       expect(state.phase).toBe(phase);
-      state = advancePhase(state);
+      state = finishCombatWindow(advancePhase(state));
     }
 
     expect(state.turn).toBe(2);
@@ -289,6 +309,10 @@ describe('turn and phase sequence', () => {
     expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
 
     state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+    expect(state.phaseStep).toBe('combat');
+    expect(state.combat?.revealed).toBe(true);
+    state = resolveCombatPhase(state);
+    state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
     expect(state.phase).toBe(2);
     expect(state.phaseStep).toBe('plot');
     expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
@@ -301,7 +325,7 @@ describe('turn and phase sequence', () => {
     expect(types.indexOf('movementExecuted')).toBeGreaterThan(types.indexOf('phaseOrderPlotted'));
     expect(types.indexOf('stunRecoveryHook')).toBeGreaterThan(types.indexOf('movementExecuted'));
     expect(types.indexOf('netAttacksHook')).toBeGreaterThan(types.indexOf('stunRecoveryHook'));
-    expect(types.indexOf('combatSkipped')).toBeGreaterThan(types.indexOf('netAttacksHook'));
+    expect(types.indexOf('combatThrowWindow')).toBeGreaterThan(types.indexOf('netAttacksHook'));
   });
 
   it.each([
@@ -351,7 +375,7 @@ describe('turn and phase sequence', () => {
 
   it('does not spend allowance on an unplotted phase or a stumble without a turn', () => {
     let state = startedMatch(['heavy', 'heavy']);
-    state = advancePhase(state);
+    state = finishCombatWindow(advancePhase(state));
     expect(state.gladiators[0].phasesMovedThisTurn).toBe(0);
 
     state = withGladiator(state, 'g1', {mustStumble: true});

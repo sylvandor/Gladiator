@@ -102,6 +102,16 @@ export const victoryBannerHtml = (state) => {
   `;
 };
 
+export const combatResolutionActorId = (state, selectedId) => {
+  if (state?.combat?.revealed && state.combat.stage !== 'resolved') {
+    return selectedId ?? state.gladiators?.[0]?.id ?? null;
+  }
+  if (state?.playMode === 'hotseat') {
+    return state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? selectedId ?? null;
+  }
+  return selectedId ?? null;
+};
+
 export const reactionTimerAction = ({
   timerActive,
   plotterId,

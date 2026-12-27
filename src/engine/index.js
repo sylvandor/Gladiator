@@ -62,6 +62,7 @@ export {
   applyTurn,
   findGladiator,
   previewOrderGeometry,
+  poseAtKick,
   executeOrderOnGladiator,
   movementDistance,
 } from './movement.js';

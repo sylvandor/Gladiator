@@ -240,7 +240,10 @@ describe('8.4 attack sequence and 8.463 CF-loss timing', () => {
       g2: {attacks: [{area: 1, cf: 2, order: 1}], defense: {1: 2}},
     });
     state = resolveCombatPhase(state);
-    expect(state.combat.results.map((entry) => entry.attackerId)).toEqual(['g1', 'g2']);
+    expect(state.combat.attacks.map((attack) => attack.attackerId)).toEqual(['g1', 'g2']);
+    expect(state.combat.results.map((entry) => entry.attackerId)).toEqual(['g1']);
+    expect(state.gladiators[1].weapon.held).toBe(false);
+    expect(state.combat.attacks.find((attack) => attack.attackerId === 'g2')?.cancelled).toBe(true);
     expect(state.combat.attacks.map((attack) => attack.subPhase)).toEqual([3, 3]);
   });
 

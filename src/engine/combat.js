@@ -17,6 +17,7 @@ import {
   swordCombatFront,
 } from './frontage.js';
 import {applyCrtDamage, finishMatch} from './damage.js';
+import {holdsWeapon} from './equipment.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
@@ -210,12 +211,34 @@ export const beginCombatPhase = (state) => {
   next.phaseStep = 'combat';
   const preview = detectEngagements(next);
   if (preview.length === 0) {
+    next.combat = {
+      stage: 'revealed',
+      engagements: [],
+      rotations: [],
+      allocations: {},
+      locked: {},
+      revealed: true,
+      currentGladiatorId: null,
+      results: [],
+      attacks: [],
+      cfLosses: [],
+      cancelledAttacks: {},
+      offBalance: {},
+      defense: {},
+    };
+    if (next.playMode === 'hotseat') {
+      next.plotting = {
+        ...(next.plotting ?? {}),
+        stage: 'resolution',
+        revealed: true,
+        currentGladiatorId: null,
+      };
+    }
     next.log = [
       ...(next.log ?? []),
-      {type: 'combatSkipped', rule: '8.11 / 8.1', reason: 'No engaged adjacent gladiators.'},
+      {type: 'combatThrowWindow', rule: '12.5', reason: 'No melee engagement; throws remain available during combat resolution.'},
     ];
-    next.combat = null;
-    return {state: next, skipped: true};
+    return {state: next, skipped: false};
   }
 
   const {engagements, rotations} = applyCombatRotations(next);
@@ -691,7 +714,8 @@ export const resolveNextCombatAttack = (state) => {
   const deferredMisses = [];
   group.forEach((attack) => {
     attack.simultaneous = simultaneous;
-    if (attack.cancelled || currentAttackCf(attack) <= 0) {
+    const attacker = findGladiator(next, attack.attackerId);
+    if (attack.cancelled || currentAttackCf(attack) <= 0 || !holdsWeapon(attacker)) {
       attack.cancelled = true;
       attack.resolved = true;
       next.log.push({
@@ -699,7 +723,7 @@ export const resolveNextCombatAttack = (state) => {
         attackerId: attack.attackerId,
         area: attack.area,
         subPhase: attack.subPhase,
-        rule: '8.461',
+        rule: holdsWeapon(attacker) ? '8.461' : '12.5 / 12.2',
       });
       return;
     }

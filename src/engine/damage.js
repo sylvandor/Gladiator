@@ -155,7 +155,7 @@ const killGladiator = (state, gladiator, reason, rule) => {
   });
 };
 
-const applyConsciousness = (state, gladiator) => {
+export const applyConsciousness = (state, gladiator) => {
   if (gladiator.alive === false) {
     return;
   }
