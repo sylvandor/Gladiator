@@ -146,12 +146,28 @@ export const actionExplanation = (action = {}) => {
     return 'Rotates one hexside to the right after the standard move.';
   }
   if (action.kick) {
-    return `Kicks a dropped item from the current hex toward the ${kickDirectionName(action.kick)}, and a kick cannot combine with a backward move or kneeling.`;
+    return `Kicks a dropped item in your own hex toward the ${kickDirectionName(action.kick)}, and a kick cannot combine with a backward move or kneeling.`;
   }
   if (action.lay) {
     return `Lays the held net in the ${layNetDirectionName(action.lay)} combat-front hex before any movement this phase, costing 2 combat factors.`;
   }
   return 'Choose a standard action, then add any allowed special actions.';
+};
+
+export const selectedActionExplanation = (action = {}) => {
+  const name = actionButtonLabel(action);
+  const meaning = actionExplanation(action);
+  return name ? `${name}: ${meaning}` : meaning;
+};
+
+export const shouldClearSelectedAction = (previous, next) => {
+  if (!previous || !next) {
+    return Boolean(previous || next);
+  }
+  return previous.plotterId !== next.plotterId
+    || Boolean(previous.locked) !== Boolean(next.locked)
+    || previous.matchKey !== next.matchKey
+    || previous.loadId !== next.loadId;
 };
 
 const tokenPlain = (token, beforeStandard) => {
@@ -210,11 +226,33 @@ export const formatOrderPlain = (notation) => {
   }
 };
 
+const SPECIAL_HINT_LABELS = {
+  '(Q)': 'Quick Move',
+  '(L)': 'left turn',
+  '(R)': 'right turn',
+  '(TN)': 'Toss net',
+  '(SN)': 'Swing net',
+  '(RN)': 'Repel net',
+  '(LN#)': 'Lay net',
+  '(LN1)': 'Lay net front-left',
+  '(LN2)': 'Lay net front',
+  '(LN3)': 'Lay net front-right',
+  '(K#)': 'kick',
+  '(K1)': 'Kick front',
+  '(K2)': 'Kick front-right',
+  '(K3)': 'Kick back-right',
+  '(K4)': 'Kick back',
+  '(K5)': 'Kick back-left',
+  '(K6)': 'Kick front-left',
+};
+
 const HINT_REPLACEMENTS = [
   [/A roll must be written as RO-FL, RO-FR, RO-BL, or RO-BR\./g, 'A roll needs a direction: forward left, forward right, backward left, or backward right.'],
   [/A prone gladiator must plot KN or RO/g, 'A prone gladiator must kneel or roll'],
+  [/must rewrite this phase as KN or RO/g, 'must rewrite this phase as kneel or roll'],
   [/must rewrite KN or RO/g, 'must rewrite the phase as kneel or roll'],
   [/rewrite Phase (\d+) as KN or RO/g, 'rewrite Phase $1 as kneel or roll'],
+  [/Rewrite only Phase (\d+) as KN or RO/g, 'Rewrite only Phase $1 as kneel or roll'],
   [/\(K#\) requires a dropped item/g, 'A kick requires a dropped item'],
   [/\(K#\) cannot combine/g, 'A kick cannot combine'],
   [/Only one \(K#\) kick/g, 'Only one kick'],
@@ -222,32 +260,27 @@ const HINT_REPLACEMENTS = [
   [/cancels R move/g, 'cancels a Recover move'],
   [/must be plotted as S this phase/g, 'must be plotted as Stumble this phase'],
   [/must plot S,/g, 'must plot Stumble,'],
+  [/No special actions are allowed with S /g, 'No special actions are allowed with Stumble '],
   [/Quick Move \(Q\)/g, 'Quick Move'],
-  [/standard action ([A-Z]+)/g, (_, code) => `standard action ${STANDARD_LABELS[code] ?? code}`],
-  [/\(Q\)/g, 'Quick Move'],
-  [/\(L\)/g, 'left turn'],
-  [/\(R\)/g, 'right turn'],
-  [/\(TN\)/g, 'Toss net'],
-  [/\(SN\)/g, 'Swing net'],
-  [/\(RN\)/g, 'Repel net'],
-  [/\(LN#\)/g, 'Lay net'],
-  [/\(LN1\)/g, 'Lay net front-left'],
-  [/\(LN2\)/g, 'Lay net front'],
-  [/\(LN3\)/g, 'Lay net front-right'],
-  [/\(K#\)/g, 'kick'],
-  [/\bKN\b/g, 'Kneel'],
-  [/\bRO\b/g, 'Roll'],
-  [/\bSFL\b/g, 'Sidestep forward left'],
-  [/\bSFR\b/g, 'Sidestep forward right'],
-  [/\bSBL\b/g, 'Sidestep backward left'],
-  [/\bSBR\b/g, 'Sidestep backward right'],
+  [/Unrecognized movement notation:/g, 'Unrecognized movement order:'],
 ];
+
+const replaceStandardCode = (code) => STANDARD_LABELS[code] ?? ROLL_LABELS[code] ?? code;
 
 export const plainOrderHint = (message) => {
   let text = String(message ?? '');
   HINT_REPLACEMENTS.forEach(([pattern, replacement]) => {
     text = text.replace(pattern, replacement);
   });
+  text = text.replace(/\((?:LN[123#]|K[1-6#]|TN|SN|RN|Q|L|R)\)/g, (token) => SPECIAL_HINT_LABELS[token] ?? token);
+  text = text.replace(/\bRO-(FL|FR|BL|BR)\b/g, (_, direction) => ROLL_LABELS[direction]);
+  text = text.replace(/\b(?:SFL|SFR|SBL|SBR|KN|RO)\b/g, (code) => replaceStandardCode(code));
+  text = text.replace(/\bstandard action ([A-Z]+)\b/g, (_, code) => `standard action ${replaceStandardCode(code)}`);
+  text = text.replace(/\b(combine with|allowed with|plotted as|must plot|with) ([BCFXSR])\b/g, (_, lead, code) =>
+    `${lead} ${replaceStandardCode(code)}`);
+  text = text.replace(/\b([BCFXSR]),/g, (_, code) => `${replaceStandardCode(code)},`);
+  text = text.replace(/, ([BCFXSR])\b/g, (_, code) => `, ${replaceStandardCode(code)}`);
+  text = text.replace(/\bor ([BCFXSR])\b/g, (_, code) => `or ${replaceStandardCode(code)}`);
   return text;
 };
 
@@ -273,6 +306,10 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
   const nets = canMakeNetAttack(state, gladiator);
   const repel = Boolean(state?.advancedGame) && !gladiator?.ensnared;
 
+  const selectedStandard = options.selectedStandard ?? null;
+  const rolling = selectedStandard === 'RO' || String(selectedStandard ?? '').startsWith('RO-');
+  const proneTurns = !rolling && !gladiator?.ensnared;
+
   if (replot) {
     return {
       standards: ['KN', 'RO'],
@@ -284,7 +321,7 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
       lay: false,
       repel: false,
       quick: true,
-      turns: false,
+      turns: proneTurns,
       specials: true,
     };
   }
@@ -316,7 +353,7 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
       lay: false,
       repel: false,
       quick: true,
-      turns: false,
+      turns: proneTurns,
       specials: true,
     };
   }

@@ -1,4 +1,5 @@
-import {COMBAT_LOG_FILTERS, combatLogEntries} from '../engine/combatLog.js';
+import {COMBAT_LOG_FILTERS, combatLogEntries, formatCombatLogEntry} from '../engine/combatLog.js';
+import {parseOrder} from '../engine/index.js';
 import {formatOrderPlain} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
@@ -22,15 +23,69 @@ export const nextCombatLogScroll = ({
   return Math.max(0, previousScrollTop);
 };
 
-const ORDER_TEXT = /\b(?:(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))+|(?:(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))*)(?:RO-(?:FL|FR|BL|BR)|SFL|SFR|SBL|SBR|KN|[FBCXSR])(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))*)\b/g;
+const ORDER_TOKEN = String.raw`(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\)|RO-(?:FL|FR|BL|BR)|SFL|SFR|SBL|SBR|KN|[FBCXSR])`;
+const ORDER_RUN = new RegExp(`${ORDER_TOKEN}(?:${ORDER_TOKEN})*`, 'g');
 
-export const plainCombatLogText = (formatted) => {
+const isOrderBoundary = (character) => character == null || !/[A-Za-z0-9]/.test(character);
+
+const translateCompleteOrders = (text) =>
+  String(text).replace(ORDER_RUN, (chunk, offset, source) => {
+    const before = source[offset - 1];
+    const after = source[offset + chunk.length];
+    if (!isOrderBoundary(before) || !isOrderBoundary(after)) {
+      return chunk;
+    }
+    try {
+      const order = parseOrder(chunk);
+      if (order.empty) {
+        return chunk;
+      }
+      return formatOrderPlain(chunk);
+    } catch {
+      return chunk;
+    }
+  });
+
+const replaceExactNotation = (text, notation) => {
+  if (!notation) {
+    return text;
+  }
+  const plain = formatOrderPlain(notation);
+  const escaped = String(notation).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(^|[^A-Za-z0-9])${escaped}(?=$|[^A-Za-z0-9])`, 'g');
+  return String(text).replace(pattern, (_, prefix) => `${prefix}${plain}`);
+};
+
+const notationsFromEntry = (entry) => {
+  if (!entry || entry.hidden) {
+    return [];
+  }
+  if (entry.notation) {
+    return [entry.notation];
+  }
+  if (entry.orders && typeof entry.orders === 'object') {
+    return Object.values(entry.orders).filter(Boolean);
+  }
+  if (entry.phases && typeof entry.phases === 'object') {
+    return Object.values(entry.phases).filter(Boolean);
+  }
+  return [];
+};
+
+export const plainCombatLogText = (formatted, entry = null) => {
   if (!formatted || (formatted.category !== 'orders' && formatted.category !== 'movement')) {
     return formatted;
   }
+  let text = String(formatted.text);
+  notationsFromEntry(entry)
+    .slice()
+    .sort((left, right) => String(right).length - String(left).length)
+    .forEach((notation) => {
+      text = replaceExactNotation(text, notation);
+    });
   return {
     ...formatted,
-    text: String(formatted.text).replace(ORDER_TEXT, (chunk) => formatOrderPlain(chunk)),
+    text: translateCompleteOrders(text),
   };
 };
 
@@ -46,7 +101,17 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
       previousClientHeight: previousList.clientHeight,
     }
     : null;
-  const entries = combatLogEntries(state, {filter, viewer: true}).map(plainCombatLogText);
+  const formattedEntries = combatLogEntries(state, {filter, viewer: true});
+  const rawEntries = (state?.log ?? [])
+    .map((entry) => ({entry, formatted: formatCombatLogEntry(entry, state)}))
+    .filter((item) => item.formatted);
+  const entries = formattedEntries.map((formatted) => {
+    const match = rawEntries.find((item) =>
+      item.formatted.category === formatted.category && item.formatted.text === formatted.text,
+    );
+    const redacted = match?.entry?.hidden ? null : match?.entry ?? null;
+    return plainCombatLogText(formatted, redacted);
+  });
   const filters = COMBAT_LOG_FILTERS.map((item) => `
     <button type="button" class="count-btn${filter === item.id ? ' is-selected' : ''}" data-log-filter="${item.id}" data-testid="log-filter-${item.id}">
       ${escapeHtml(item.label)}

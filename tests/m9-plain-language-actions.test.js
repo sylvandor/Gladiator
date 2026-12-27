@@ -1,11 +1,16 @@
 import {describe, expect, it} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {
   acknowledgeHandoff,
   createMatch,
   cubeEquals,
+  formatCombatLogEntry,
   layNetHex,
   neighborInDirection,
+  parseOrder,
   plotTurnPhaseOrder,
+  validateOrder,
+  validateTurnPlot,
 } from '../src/engine/index.js';
 import {
   ACTION_GUIDE,
@@ -15,8 +20,11 @@ import {
   kickDirectionName,
   layNetDirectionName,
   plainOrderHint,
+  selectedActionExplanation,
+  shouldClearSelectedAction,
   visibleActionControls,
 } from '../src/ui/actionCatalog.js';
+import {plainCombatLogText, renderCombatLog} from '../src/ui/combatLogView.js';
 import {guidedStepModel} from '../src/ui/guideView.js';
 import {renderPlotStrip, renderResolutionBar} from '../src/ui/plotView.js';
 import {renderRulesDrawer} from '../src/ui/rulesDrawerView.js';
@@ -187,6 +195,7 @@ describe('relevant action controls', () => {
     const prone = visibleActionControls(state, state.gladiators[0], {fullTurnPlot: false});
     expect(prone.roll).toBe(true);
     expect(prone.standards).toEqual(['KN', 'RO']);
+    expect(prone.turns).toBe(true);
 
     state.gladiators[0].posture = 'standing';
     state.droppedItems = [{id: 'item-1', kind: 'weapon', position: {...state.gladiators[0].position}}];
@@ -216,6 +225,27 @@ describe('relevant action controls', () => {
     expect(visible.standards).toEqual(['KN', 'RO']);
     expect(visible.kick).toBe(false);
     expect(visible.nets).toBe(false);
+    expect(visible.turns).toBe(true);
+  });
+
+  it('keeps kneel turns visible and hides turns only after Roll is chosen', () => {
+    const state = sandboxMatch(['medium', 'heavy']);
+    state.gladiators[0].posture = 'prone';
+    const undecided = visibleActionControls(state, state.gladiators[0], {fullTurnPlot: false});
+    expect(undecided.turns).toBe(true);
+
+    const kneeling = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      selectedStandard: 'KN',
+    });
+    expect(kneeling.turns).toBe(true);
+
+    const rolling = visibleActionControls(state, state.gladiators[0], {
+      fullTurnPlot: false,
+      selectedStandard: 'RO',
+    });
+    expect(rolling.turns).toBe(false);
+    expect(rolling.quick).toBe(true);
   });
 });
 
@@ -269,5 +299,206 @@ describe('action guide and helper text', () => {
     expect(plainOrderHint('A prone gladiator must plot KN or RO (13.1, 15.7).')).toMatch(/kneel or roll/i);
     expect(plainOrderHint('(K#) requires a dropped item in the hex at the moment of the kick (12.7).')).toMatch(/kick/i);
     expect(plainOrderHint('(K#) requires a dropped item in the hex at the moment of the kick (12.7).')).not.toMatch(/\(K#\)/);
+  });
+});
+
+describe('review fixes for plain-language controls', () => {
+  it('translates complete combat-log orders without mangling names or fragments', () => {
+    const state = sandboxMatch(['medium', 'retiarius'], {advancedGame: true});
+    const cases = [
+      {
+        entry: {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: '(R)F'},
+        plain: 'Turn right before moving, Forward',
+      },
+      {
+        entry: {type: 'phaseOrderPlotted', gladiatorId: 'g1', notation: 'F(R)'},
+        plain: 'Forward, Turn right after moving',
+      },
+      {
+        entry: {type: 'movementExecuted', gladiatorId: 'g1', notation: '(Q)RO-FR'},
+        plain: 'Quick Move, Roll forward right',
+      },
+      {
+        entry: {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 2, notation: '(R)SFR(K5)'},
+        plain: 'Turn right before moving, Sidestep forward right, Kick back-left',
+      },
+      {
+        entry: {type: 'illegalOrderTreatedAsNoMovement', gladiatorId: 'g1', notation: 'B(K2)'},
+        plain: 'Backward, Kick front-right',
+      },
+      {
+        entry: {type: 'phaseOrdersRevealed', phase: 1, orders: {g1: '(R)F', g2: '(TN)X'}},
+        plain: 'Turn right before moving, Forward',
+      },
+      {
+        entry: {
+          type: 'aiTurnPlotted',
+          gladiatorId: 'g2',
+          style: 'balanced',
+          phases: {1: '(Q)F', 2: 'X'},
+        },
+        plain: 'Quick Move, Forward',
+      },
+    ];
+
+    cases.forEach(({entry, plain}) => {
+      const formatted = formatCombatLogEntry(entry, state);
+      const translated = plainCombatLogText(formatted, entry);
+      expect(translated.text).toContain(plain);
+      expect(translated.text).not.toMatch(/\(Recover\)|\(Q\)|\(R\)|\(K[1-6]\)|\bSFR\b|\bRO-FR\b/);
+      expect(translated.text).toContain(entry.gladiatorId === 'g2' ? 'Crixus' : 'Spartacus');
+    });
+
+    const named = formatCombatLogEntry({
+      type: 'phaseOrderPlotted',
+      gladiatorId: 'g1',
+      notation: 'F',
+    }, {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) =>
+        index === 0 ? {...gladiator, name: 'Rex'} : gladiator,
+      ),
+    });
+    expect(plainCombatLogText(named, {type: 'phaseOrderPlotted', notation: 'F'}).text).toMatch(/^Rex plotted Forward/);
+
+    const root = fakeRoot();
+    state.log = [
+      {type: 'phaseOrdersRevealed', phase: 1, orders: {g1: '(R)F', g2: 'C'}},
+    ];
+    renderCombatLog(root, state, {filter: 'orders', open: true});
+    expect(root.innerHTML).toContain('Turn right before moving, Forward');
+    expect(root.innerHTML).toContain('Crixus: Charge');
+    expect(root.innerHTML).not.toContain('(R)F');
+  });
+
+  it('rewrites every order-validation message the engine can produce', () => {
+    const standing = sandboxMatch(['medium', 'heavy']);
+    const prone = sandboxMatch(['medium', 'heavy']);
+    prone.gladiators[0].posture = 'prone';
+    const messages = [];
+
+    const collect = (result) => {
+      messages.push(...(result.errors ?? []));
+    };
+
+    collect(validateOrder(standing, standing.gladiators[0], 'RO-FL'));
+    collect(validateOrder(prone, prone.gladiators[0], 'F'));
+    collect(validateOrder(standing, standing.gladiators[0], '(Q)C'));
+    collect(validateOrder(standing, standing.gladiators[0], '(Q)(Q)F'));
+    collect(validateOrder(standing, standing.gladiators[0], 'B(K1)'));
+    collect(validateOrder(standing, standing.gladiators[0], 'B(K2)'));
+    collect(validateOrder(standing, standing.gladiators[0], '(K1)F(K2)'));
+    collect(validateOrder(standing, standing.gladiators[0], 'S(Q)'));
+    collect(validateOrder(standing, standing.gladiators[0], '(L)S(R)'));
+    collect(validateOrder(standing, standing.gladiators[0], 'R'));
+    collect(validateOrder(standing, standing.gladiators[0], 'F(K1)'));
+    collect(validateOrder(standing, standing.gladiators[0], '(TN)F'));
+    collect(validateOrder(standing, standing.gladiators[0], 'FX'));
+    collect(validateOrder(standing, standing.gladiators[0], '(Q)'));
+    collect(validateOrder(standing, standing.gladiators[0], 'RO'));
+    collect(validateOrder(standing, standing.gladiators[0], 'C(L)'));
+    collect(validateOrder(standing, standing.gladiators[0], '(RN)(L)F'));
+    collect(validateOrder(standing, standing.gladiators[0], '(TN)(SN)F'));
+    collect(validateOrder(standing, standing.gladiators[0], '(LN)F'));
+    standing.gladiators[0].alive = false;
+    collect(validateOrder(standing, standing.gladiators[0], 'F'));
+    standing.gladiators[0].alive = true;
+    standing.gladiators[0].conscious = false;
+    collect(validateOrder(standing, standing.gladiators[0], 'F'));
+    standing.gladiators[0].conscious = true;
+    standing.gladiators[0].posture = 'kneeling';
+    collect(validateOrder(standing, standing.gladiators[0], 'RO-FL'));
+    standing.gladiators[0].posture = 'standing';
+
+    const advanced = sandboxMatch(['retiarius', 'medium'], {advancedGame: true});
+    collect(validateOrder(advanced, advanced.gladiators[0], '(RN)F'));
+    advanced.gladiators[0].net = {held: false, dropped: true};
+    collect(validateOrder(advanced, advanced.gladiators[0], '(TN)F'));
+    advanced.gladiators[0].net = {held: true, dropped: false};
+    advanced.gladiators[0].netLockUntilIndex = 99;
+    collect(validateOrder(advanced, advanced.gladiators[0], '(TN)F'));
+    advanced.gladiators[0].netLockUntilIndex = 0;
+    advanced.gladiators[0].cf = {current: 1};
+    collect(validateOrder(advanced, advanced.gladiators[0], '(TN)F'));
+
+    const ensnared = sandboxMatch(['medium', 'retiarius'], {advancedGame: true});
+    ensnared.gladiators[0].ensnared = true;
+    collect(validateOrder(ensnared, ensnared.gladiators[0], 'F(L)'));
+    ensnared.gladiators[0].posture = 'prone';
+    collect(validateOrder(ensnared, ensnared.gladiators[0], 'KN'));
+
+    try {
+      parseOrder('ZZ');
+    } catch (error) {
+      messages.push(error.message);
+    }
+    try {
+      plotTurnPhaseOrder(hotseatMatch(), 'g1', 1, 'F');
+    } catch (error) {
+      messages.push(error.message);
+    }
+
+    standing.gladiators[0].mustStumble = true;
+    collect(validateOrder(standing, standing.gladiators[0], 'F'));
+    standing.gladiators[0].mustStumble = false;
+    standing.gladiators[0].phasesMovedThisTurn = 6;
+    collect(validateOrder(standing, standing.gladiators[0], 'S(L)'));
+    collect(validateOrder(standing, standing.gladiators[0], 'F'));
+
+    const plot = hotseatMatch();
+    plot.plots.g1[1] = {notation: '(Q)KN'};
+    collect(validateTurnPlot(plot, 'g1'));
+
+    expect(messages.length).toBeGreaterThan(10);
+    messages.forEach((message) => {
+      const hinted = plainOrderHint(message);
+      expect(hinted, message).not.toMatch(/\((?:Q|L|R|TN|SN|RN|K[1-6]|LN[123]|K#|LN#)\)/);
+      expect(hinted, message).not.toMatch(/\b(?:SFL|SFR|SBL|SBR|KN|RO-FL|RO-FR|RO-BL|RO-BR)\b/);
+      expect(hinted, message).not.toMatch(/\b(?:combine with|allowed with|plotted as|must plot|with|standard action) [BCFXSR]\b/);
+      expect(hinted, message).not.toMatch(/\b[BCFXSR],|\bor [BCFXSR]\b/);
+    });
+
+    expect(plainOrderHint('Quick Move (Q) cannot combine with C, KN, or X (6.4).')).toMatch(/Charge/);
+    expect(plainOrderHint('Quick Move (Q) cannot combine with C, KN, or X (6.4).')).toMatch(/Pause/);
+    expect(plainOrderHint('(K1) is not allowed with standard action B.')).toMatch(/Kick front/);
+    expect(plainOrderHint('(K1) is not allowed with standard action B.')).toMatch(/Backward/);
+    expect(plainOrderHint('No special actions are allowed with S after the movement allowance is exhausted.')).toMatch(/Stumble/);
+    expect(plainOrderHint('Rex cannot plot')).toBe('Rex cannot plot');
+  });
+
+  it('clears the selected-action explanation when the plotting context changes', () => {
+    const plotting = {plotterId: 'g1', locked: false, matchKey: 'match-1', loadId: 0};
+    expect(shouldClearSelectedAction(plotting, plotting)).toBe(false);
+    expect(shouldClearSelectedAction(plotting, {...plotting, plotterId: 'g2'})).toBe(true);
+    expect(shouldClearSelectedAction(plotting, {...plotting, locked: true})).toBe(true);
+    expect(shouldClearSelectedAction(plotting, {...plotting, matchKey: 'match-2'})).toBe(true);
+    expect(shouldClearSelectedAction(plotting, {...plotting, loadId: 1})).toBe(true);
+  });
+
+  it('writes Rules drawer specials and Retiarius rows in plain words', () => {
+    const actions = fakeRoot();
+    renderRulesDrawer(actions, {open: true, sectionId: 'actions'});
+    expect(actions.innerHTML).toContain('Specials allowed');
+    expect(actions.innerHTML).toMatch(/No kick/);
+    expect(actions.innerHTML).toMatch(/Only Quick Move/);
+    expect(actions.innerHTML).not.toMatch(/No \(K#\)|Only \(Q\)|No \(Q\)/);
+
+    const retiarius = fakeRoot();
+    renderRulesDrawer(retiarius, {open: true, sectionId: 'retiarius'});
+    expect(retiarius.innerHTML).toContain('Toss net');
+    expect(retiarius.innerHTML).toContain('Swing net');
+    expect(retiarius.innerHTML).toContain('Lay net');
+    expect(retiarius.innerHTML).not.toMatch(/Toss \(TN\)|Swing \(SN\)|Lay \(LN\)/);
+  });
+
+  it('prefixes the selected explanation, names the kick hex, and shortens helper copy', () => {
+    expect(selectedActionExplanation({standard: 'SFL'})).toMatch(/^Sidestep forward left:/);
+    expect(actionExplanation({kick: 2})).toMatch(/own hex/i);
+    expect(RULES_REFERENCE.sections.find((section) => section.id === 'action-guide').body).not.toMatch(/engine/i);
+
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const helper = html.match(/id="plot-helper">([^<]+)</)?.[1] ?? '';
+    expect(helper.split(/[.!?]/).filter((part) => part.trim()).length).toBeLessThanOrEqual(2);
+    expect(helper).not.toMatch(/\bSFL\b|\(K#\)|KN or RO/);
   });
 });

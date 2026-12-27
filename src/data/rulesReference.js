@@ -20,7 +20,7 @@ export const RULES_REFERENCE = {
     section(
       'action-guide',
       'Action guide',
-      'Each movement control is listed with a plain-English name, what it does, and the original 1981 notation. Kick and lay-net directions follow the same facing numbers the engine uses: kick 1 is front and continues clockwise, while lay-net 1 is front-left, 2 is front, and 3 is front-right.',
+      'Each movement control is listed with a plain-English name, what it does, and the original 1981 notation. Kick 1 aims straight ahead, and later kick numbers continue clockwise around the gladiator. Lay-net 1 is front-left, 2 is front, and 3 is front-right.',
       ['sidestep', 'kick', 'lay net', 'quick move', 'kneel', 'roll', '1981 notation', 'SFL', 'K1', 'LN1'],
     ),
     section(

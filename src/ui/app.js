@@ -85,7 +85,8 @@ import {renderCombatLog} from './combatLogView.js';
 import {renderRulesDrawer} from './rulesDrawerView.js';
 import {
   actionButtonLabel,
-  actionExplanation,
+  selectedActionExplanation,
+  shouldClearSelectedAction,
   formatOrderPlain,
   plainOrderHint,
   visibleActionControls,
@@ -172,6 +173,9 @@ export const startApp = () => {
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let lastSelectedAction = null;
+  let lastExplanationContext = null;
+  let explanationMatchSerial = 0;
+  let explanationLoadId = 0;
   let selectedPhase = 1;
   let plotHistory = [];
   let autoPlayTimer = null;
@@ -437,7 +441,18 @@ export const startApp = () => {
     return visibleActionControls(game, actor, {
       fullTurnPlot,
       replot: Boolean(game.plotting?.replot),
+      selectedStandard: orderDraft.standard,
     });
+  };
+
+  const currentExplanationContext = () => {
+    const actor = plottingActor();
+    return {
+      plotterId: actor?.id ?? null,
+      locked: Boolean(actor?.id && game.plotting?.locked?.[actor.id]),
+      matchKey: `${explanationMatchSerial}:${view}:${game?.seed ?? ''}`,
+      loadId: explanationLoadId,
+    };
   };
 
   const syncActionExplanation = () => {
@@ -445,8 +460,13 @@ export const startApp = () => {
     if (!node) {
       return;
     }
+    const context = currentExplanationContext();
+    if (shouldClearSelectedAction(lastExplanationContext, context)) {
+      lastSelectedAction = null;
+    }
+    lastExplanationContext = context;
     node.textContent = lastSelectedAction
-      ? actionExplanation(lastSelectedAction)
+      ? selectedActionExplanation(lastSelectedAction)
       : 'Select an action to see what it does.';
   };
 
@@ -810,6 +830,9 @@ export const startApp = () => {
     selectedPhase = game.phase || 1;
     plotHistory = [];
     orderDraft = emptyDraftOrder();
+    lastSelectedAction = null;
+    lastExplanationContext = null;
+    explanationLoadId += 1;
     combatDraft = null;
     combatDraftOwner = null;
     view = envelope.view ?? (campaign && (!game || game.status === 'empty') ? 'campaign' : 'match');
@@ -1113,6 +1136,9 @@ export const startApp = () => {
       selectedPhase = 1;
       plotHistory = [];
       orderDraft = emptyDraftOrder();
+      lastSelectedAction = null;
+      lastExplanationContext = null;
+      explanationMatchSerial += 1;
       startPolling();
           render({scrollTop: true});
         }).catch((error) => {
@@ -1138,6 +1164,9 @@ export const startApp = () => {
       selectedPhase = 1;
       plotHistory = [];
       orderDraft = emptyDraftOrder();
+      lastSelectedAction = null;
+      lastExplanationContext = null;
+      explanationMatchSerial += 1;
       view = 'match';
       persistAutosave();
       render({scrollTop: true});
@@ -1196,6 +1225,9 @@ export const startApp = () => {
     selectedPhase = 1;
     plotHistory = [];
     orderDraft = emptyDraftOrder();
+    lastSelectedAction = null;
+    lastExplanationContext = null;
+    explanationMatchSerial += 1;
     view = 'setup';
     render({scrollTop: true});
   });
@@ -1993,6 +2025,9 @@ export const startApp = () => {
     selectedPhase = 1;
     plotHistory = [];
     orderDraft = emptyDraftOrder();
+    lastSelectedAction = null;
+    lastExplanationContext = null;
+    explanationMatchSerial += 1;
     view = 'match';
     persistAutosave();
     render({scrollTop: true});

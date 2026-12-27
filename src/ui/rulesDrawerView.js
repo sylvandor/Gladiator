@@ -4,7 +4,7 @@ import {
   rulesReferenceTables,
   searchRulesReference,
 } from '../data/rulesReference.js';
-import {ACTION_GUIDE} from './actionCatalog.js';
+import {ACTION_GUIDE, actionButtonLabel} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -25,13 +25,28 @@ const tableHtml = (caption, headers, rows) => `
   </div>
 `;
 
+const SPECIALS_ALLOWED_PLAIN = {
+  All: 'All special actions',
+  'No (K#)': 'No kick',
+  None: 'None',
+  'No (Q)': 'No Quick Move',
+  'Only one (L) or (R)': 'Only one left or right turn',
+  'Only (L) or (R)': 'Only left or right turns',
+  'No (Q) or (K#)': 'No Quick Move or kick',
+  'Only (Q)': 'Only Quick Move',
+};
+
 const tablesForSection = (sectionId) => {
   const data = rulesReferenceTables();
   if (sectionId === 'actions') {
     return tableHtml(
       'Standard actions',
       ['1981 notation', 'Action', 'Specials allowed'],
-      data.actions.rows.map((row) => [row.code, row.name, row.specialAllowed]),
+      data.actions.rows.map((row) => [
+        row.code,
+        actionButtonLabel({standard: row.code}) || row.name,
+        SPECIALS_ALLOWED_PLAIN[row.specialAllowed] ?? row.specialAllowed,
+      ]),
     );
   }
   if (sectionId === 'action-guide') {
@@ -67,9 +82,9 @@ const tablesForSection = (sectionId) => {
       'Net costs and checks',
       ['Action', 'Rule'],
       [
-        ['Toss (TN)', `${data.retiarius.netCosts.toss} CF`],
-        ['Swing (SN)', `${data.retiarius.netCosts.swing} CF`],
-        ['Lay (LN)', `${data.retiarius.netCosts.lay} CF`],
+        ['Toss net', `${data.retiarius.netCosts.toss} CF`],
+        ['Swing net', `${data.retiarius.netCosts.swing} CF`],
+        ['Lay net', `${data.retiarius.netCosts.lay} CF`],
         ['Escape', data.retiarius.escape],
         ['Drag prone', data.retiarius.drag],
       ],
