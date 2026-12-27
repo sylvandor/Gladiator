@@ -385,10 +385,10 @@ export const startApp = () => {
   const netHolder = () => {
     if (game.playMode === 'online') {
       const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
-      return self?.net?.held && !self.net?.dropped ? self : null;
+      return self?.net?.held && !self.net?.dropped && !self.net?.grabbed ? self : null;
     }
     return (game.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.net?.held && !gladiator.net?.dropped,
+      gladiator.alive !== false && gladiator.net?.held && !gladiator.net?.dropped && !gladiator.net?.grabbed,
     ) ?? null;
   };
 

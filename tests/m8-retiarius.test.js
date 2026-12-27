@@ -778,4 +778,33 @@ describe('1981 review regressions', () => {
     expect(state.gladiators[1].net.held).toBe(true);
     expect(state.droppedItems ?? []).toHaveLength(0);
   });
+
+  it('refuses abandonNet for a grabbed-net holder and keeps the net unkickable (17.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[1].net = {held: true, dropped: false, grabbed: true, ownerId: 'g1'};
+    state.gladiators[1].shield = {present: false, dropped: true, size: 'small'};
+    const ending = beginCombatPhase(state).state;
+    ending.combat.stage = 'resolved';
+    expect(() => abandonNet(ending, 'g2')).toThrow(/adjacent hex/);
+    expect(ending.gladiators[1].net.held).toBe(true);
+    expect(ending.gladiators[1].net.grabbed).toBe(true);
+    expect(ending.droppedItems ?? []).toHaveLength(0);
+
+    const dropped = dropGrabbedNet(ending, {gladiatorId: 'g2', direction: 1});
+    const item = dropped.droppedItems.find((entry) => entry.kind === 'net');
+    expect(item?.grabbed).toBe(true);
+    expect(item?.noKick).toBe(true);
+    dropped.gladiators[1].position = item.position;
+    dropped.pending = {
+      recoveries: [],
+      kicks: [{gladiatorId: 'g2', direction: 1, hex: item.position, writtenActions: 1}],
+      netActions: [],
+      collisions: [],
+    };
+    resolveKicks(dropped, diceRng([6]));
+    const kick = dropped.log.find((entry) => entry.type === 'itemKickResolved');
+    expect(kick?.missed).toBe(true);
+    expect(kick?.reason).toMatch(/grabbed nets may not be kicked/);
+  });
 });
