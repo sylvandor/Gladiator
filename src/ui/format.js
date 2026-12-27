@@ -102,6 +102,18 @@ export const victoryBannerHtml = (state) => {
   `;
 };
 
+export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false} = {}) => {
+  const list = sheets ?? [];
+  if (!pinSelected) {
+    return list;
+  }
+  const selected = list.find((sheet) => sheet.index === selectedIndex);
+  if (!selected) {
+    return list;
+  }
+  return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
+};
+
 export const combatResolutionActorId = (state, selectedId) => {
   if (state?.combat?.revealed && state.combat.stage !== 'resolved') {
     return selectedId ?? state.gladiators?.[0]?.id ?? null;

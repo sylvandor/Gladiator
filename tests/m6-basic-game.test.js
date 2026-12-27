@@ -39,7 +39,7 @@ import {
   voluntarySurrender,
 } from '../src/engine/index.js';
 import {createSeededRng, rolld6} from '../src/engine/rng.js';
-import {combatResolutionActorId} from '../src/ui/format.js';
+import {combatResolutionActorId, logSheetsForDisplay} from '../src/ui/format.js';
 
 const sequenceRng = (faces) => {
   let index = 0;
@@ -686,6 +686,21 @@ describe('throwing, recovery, and kicking', () => {
     };
     expect(combatResolutionActorId(state, 'g1')).toBe('g1');
     expect(combatResolutionActorId(state, 'g2')).toBe('g2');
+  });
+
+  it('shows the picker-selected gladiator first on the log sheet during combat resolution', () => {
+    const sheets = [
+      {index: 0, name: 'Spartacus'},
+      {index: 1, name: 'Crixus'},
+    ];
+    expect(logSheetsForDisplay(sheets, 1, {pinSelected: true}).map((sheet) => sheet.name)).toEqual([
+      'Crixus',
+      'Spartacus',
+    ]);
+    expect(logSheetsForDisplay(sheets, 1).map((sheet) => sheet.name)).toEqual([
+      'Spartacus',
+      'Crixus',
+    ]);
   });
 
   it('keeps a ruined shield ruined after it is dropped and recovered (10.3 / 12.6)', () => {

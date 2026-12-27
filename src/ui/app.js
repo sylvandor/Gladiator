@@ -278,9 +278,10 @@ export const startApp = () => {
     renderVictory(victoryRoot, game);
     renderGuidedStepBanner(guidedRoot, game, 'match');
 
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
-    renderLogSheets(logRoot, visible, selectedIndex);
+    renderLogSheets(logRoot, visible, selectedIndex, {pinSelected: combatResolving});
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
@@ -309,7 +310,6 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     arenaControls.hidden = handoff || ((resolving || combatAllocating) && !combatResolving);
     arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
       fieldset.hidden = combatResolving;

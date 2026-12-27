@@ -421,6 +421,7 @@ Each phase, in order:
 - 16.2 Each gladiator checks for endurance CF loss at the start of each game turn beginning with the second turn.
 - 16.3 Roll a die, add the current turn number, and subtract CON. Modify by −1 for light and +1 for heavy. A result of 6 or greater loses one CF. Update Display 9.
   - **16.3 Endurance Loss**: (die + Turn #) − CON ≥ 6. Light −1, heavy +1.
+  - An endurance CF loss rechecks 9.36 consciousness when the gladiator has stun factors.
 - 16.4 A gladiator may exceed movement allowance for a turn by one phase. When checking endurance, add one to the current turn number. Movement allowance for the next turn is reduced by two phases.
 
 ## 17. Use of the Net (Advanced)
