@@ -1,5 +1,6 @@
 import {
   BODY_AREAS,
+  classCountExceedsCounters,
   formatArmorPiece,
   previewSetupGladiator,
   typeLabel,
@@ -64,6 +65,10 @@ export const setupPreviewModel = (draft, index) => {
 };
 
 export const startMatchHint = (draft) => {
+  const exhaustedType = classCountExceedsCounters(draft);
+  if (exhaustedType) {
+    return `The 1981 counters include only three ${exhaustedType} gladiators. Change a class before starting.`;
+  }
   if (!draft.gladiators.every((entry) => entry.armorRoll != null && entry.characteristicRolls)) {
     return 'Roll armor and characteristics for every gladiator before starting.';
   }
@@ -79,4 +84,84 @@ export const startMatchHint = (draft) => {
   return draft.playMode === 'solo'
     ? 'Ready for solo play against the local AI opponent.'
     : 'Ready to enter the arena.';
+};
+
+export const gladiatorSelectOptions = (gladiators) =>
+  gladiators.map((gladiator, index) => ({
+    value: String(index),
+    label: `${index + 1} · ${gladiator.name}`,
+  }));
+
+export const setupChangeRequiresRender = (action) => action !== 'name';
+
+export const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+export const victoryBannerHtml = (state) => {
+  const winner = escapeHtml(state.victory?.winnerName ?? 'No winner');
+  const rows = (state.victory?.summary ?? []).map((entry) =>
+    `<li>${escapeHtml(entry.name)}: ${entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead'} · CF ${entry.cf} · stun ${entry.stun}</li>`,
+  ).join('');
+  return `
+    <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
+      <h2>Match Over</h2>
+      <p>${state.victory?.draw ? 'No living gladiator remains.' : `${winner} wins the match.`}</p>
+      <ul>${rows}</ul>
+      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
+    </section>
+  `;
+};
+
+export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false} = {}) => {
+  const list = sheets ?? [];
+  if (!pinSelected) {
+    return list;
+  }
+  const selected = list.find((sheet) => sheet.index === selectedIndex);
+  if (!selected) {
+    return list;
+  }
+  return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
+};
+
+export const selectionAfterBodyAreaFocus = (selectedIndex, nextIndex, {canSwitchFighter = true} = {}) => {
+  if (!canSwitchFighter) {
+    return {selectedIndex, switched: false};
+  }
+  const switched = Number(nextIndex) !== Number(selectedIndex);
+  return {
+    selectedIndex: Number(nextIndex),
+    switched,
+  };
+};
+
+export const combatResolutionActorId = (state, selectedId) => {
+  if (state?.combat?.revealed && state.combat.stage !== 'resolved') {
+    return selectedId ?? state.gladiators?.[0]?.id ?? null;
+  }
+  if (state?.playMode === 'hotseat') {
+    return state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? selectedId ?? null;
+  }
+  return selectedId ?? null;
+};
+
+export const reactionTimerAction = ({
+  timerActive,
+  plotterId,
+  currentGladiatorId,
+  stage,
+  playMode,
+  seconds,
+}) => {
+  if (!seconds || (playMode !== 'hotseat' && playMode !== 'solo') || stage !== 'plotting') {
+    return 'stop';
+  }
+  if (timerActive && plotterId === currentGladiatorId) {
+    return 'keep';
+  }
+  return 'start';
 };

@@ -161,6 +161,52 @@ export const previewOrderGeometry = (gladiator, orderInput) => {
   };
 };
 
+export const poseAtKick = (gladiator, orderInput) => {
+  const order = parseOrder(orderInput);
+  let facing = gladiator.facing;
+  let position = gladiator.position;
+  let standardResolved = false;
+
+  const applyStandard = () => {
+    if (!order.standard || standardResolved) {
+      return;
+    }
+    standardResolved = true;
+    const family = standardFamily(order.standard);
+    if (['X', 'S', 'R', 'KN'].includes(family)) {
+      return;
+    }
+    const offset = MOVE_DIRECTION_OFFSET[order.standard];
+    if (offset === undefined) {
+      return;
+    }
+    const direction = (facing + offset) % 6;
+    const distance = movementDistance(order);
+    for (let step = 0; step < distance; step += 1) {
+      position = neighborInDirection(position, direction, 1);
+    }
+  };
+
+  for (const token of order.tokens) {
+    if (/^\(K[1-6]\)$/.test(token)) {
+      return {facing, position, order};
+    }
+    if (token === '(L)') {
+      facing = (facing + 5) % 6;
+      continue;
+    }
+    if (token === '(R)') {
+      facing = (facing + 1) % 6;
+      continue;
+    }
+    if (token === order.standard) {
+      applyStandard();
+    }
+  }
+
+  return {facing, position, order};
+};
+
 export const executeOrderOnGladiator = (gladiator, orderInput) => {
   const preview = previewOrderGeometry(gladiator, orderInput);
   gladiator.position = preview.position;

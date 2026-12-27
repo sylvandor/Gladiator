@@ -63,7 +63,7 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     const canWriteMove = gladiator.conscious !== false
       && gladiator.alive !== false
       && (used < maxPhasesThisTurn(gladiator) || gladiator.mustStumble);
-    if (posture === 'prone' && canWriteMove) {
+    if (posture === 'prone' && canWriteMove && !gladiator.ensnared) {
       errors.push('A prone gladiator must plot KN or RO (13.1, 15.7).');
     }
     return {ok: errors.length === 0, errors, order, consumesAllowance: false};
@@ -119,7 +119,7 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
   }
   if (
     order.family === 'S'
-    && (gladiator.phasesMovedThisTurn ?? 0) >= (gladiator.moveAllowance ?? 0)
+    && remainingAllowance(gladiator) <= 0
     && order.specials.length > 0
   ) {
     errors.push('No special actions are allowed with S after the movement allowance is exhausted.');
@@ -150,7 +150,9 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     errors.push('Lay Net must specify hex 1, 2, or 3 as (LN1), (LN2), or (LN3).');
   }
 
-  if (gladiator.ensnared && order.specials.length > 0) {
+  if (gladiator.ensnared && (gladiator.posture ?? 'standing') === 'prone') {
+    errors.push('A prone ensnared gladiator may not plot movement (17.354).');
+  } else if (gladiator.ensnared && order.specials.length > 0) {
     errors.push('An ensnared gladiator may move but may not plot special actions (17.355).');
   }
 

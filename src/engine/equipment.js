@@ -5,6 +5,7 @@ import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt, lookupWoundStun} from './tables.js';
 import {applyCrtDamage, availableCf, evaluateMatchEnd, finishMatch} from './damage.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
+import {applyCombatCfLoss, prepareCombatSequence} from './combat.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -65,7 +66,7 @@ export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     kind,
     position,
     ownerId: gladiator.id,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ...droppedItemProperties(gladiator, kind),
   };
   state.droppedItems.push(item);
   if (kind === 'weapon') {
@@ -160,22 +161,46 @@ export const recoveryModifiers = (state, gladiator, item, context = {}) => {
   return modifiers;
 };
 
+const droppedItemProperties = (gladiator, kind) => {
+  if (kind === 'weapon') {
+    return {
+      weaponKind: gladiator.weapon?.kind ?? 'sword',
+      damaged: Boolean(gladiator.weapon?.damaged),
+      broken: Boolean(gladiator.weapon?.broken),
+      ruined: false,
+    };
+  }
+  if (kind === 'shield') {
+    return {
+      ruined: Boolean(gladiator.shield?.ruined),
+      shieldSize: gladiator.shield?.size ?? null,
+      shieldIntegrity: gladiator.shield?.integrity ?? 0,
+      shieldChecked: gladiator.shield?.checked ?? 0,
+    };
+  }
+  return {ruined: false};
+};
+
 const grantRecoveredItem = (gladiator, item) => {
   if (item.kind === 'weapon') {
     gladiator.weapon = {
-      kind: gladiator.weapon?.kind ?? 'sword',
+      kind: item.weaponKind ?? gladiator.weapon?.kind ?? 'sword',
       held: true,
       dropped: false,
       recoveredThisPhase: true,
+      damaged: Boolean(item.damaged),
+      broken: Boolean(item.broken),
     };
   }
   if (item.kind === 'shield') {
     gladiator.shield = {
       ...(gladiator.shield ?? {}),
-      size: gladiator.shield?.size ?? 'small',
+      size: item.shieldSize ?? gladiator.shield?.size ?? 'small',
       present: true,
       dropped: false,
       ruined: Boolean(item.ruined),
+      integrity: item.shieldIntegrity ?? gladiator.shield?.integrity ?? 0,
+      checked: item.shieldChecked ?? gladiator.shield?.checked ?? 0,
     };
   }
   if (item.kind === 'net') {
@@ -383,12 +408,40 @@ const defenseForArea = (state, defenderId, area) => {
   if (!allocation || allocation.hidden) {
     return 0;
   }
-  let defense = allocation.defense?.[area] ?? allocation.defense?.[String(area)] ?? 0;
+  const live = state.combat?.defense?.[defenderId];
+  let defense = live?.[area] ?? live?.[String(area)]
+    ?? allocation.defense?.[area]
+    ?? allocation.defense?.[String(area)]
+    ?? 0;
   const defender = findGladiator(state, defenderId);
   if (defender?.posture === 'prone') {
     defense = Math.floor(defense / 2);
   }
   return defense;
+};
+
+const combatStateFromMatch = (state) => {
+  if (!state.combat) {
+    return null;
+  }
+  return {
+    attacks: state.combat.attacks ?? [],
+    defense: state.combat.defense ?? {},
+    results: state.combat.results ?? [],
+    cfLosses: state.combat.cfLosses ?? [],
+    offBalance: state.combat.offBalance ?? {},
+  };
+};
+
+const writeCombatStateToMatch = (state, combatState) => {
+  if (!state.combat || !combatState) {
+    return;
+  }
+  state.combat.attacks = combatState.attacks;
+  state.combat.defense = combatState.defense;
+  state.combat.results = combatState.results;
+  state.combat.cfLosses = combatState.cfLosses;
+  state.combat.offBalance = combatState.offBalance;
 };
 
 const applyThrownShield = (state, thrower, target, rng, atHead) => {
@@ -402,14 +455,21 @@ const applyThrownShield = (state, thrower, target, rng, atHead) => {
     state.log.push(miss);
     return miss;
   }
+  const defenseCf = defenseForArea(state, target.id, 1);
   const rolls = rollDice(2, rng);
   const dice = rolls[0] + rolls[1];
-  const total = dice - 1;
+  const total = dice - 1 - defenseCf;
   const row = lookupWoundStun(total);
-  target.stun = (target.stun ?? 0) + (row.stun ?? 0);
+  const stun = row.stun ?? 0;
+  target.stun = (target.stun ?? 0) + stun;
   if ((target.stun ?? 0) > 0 && availableCf(target) <= 0) {
     target.conscious = false;
     target.posture = 'prone';
+  }
+  const combatState = combatStateFromMatch(state);
+  if (combatState && stun > 0) {
+    applyCombatCfLoss(combatState, target.id, stun, 'stun');
+    writeCombatStateToMatch(state, combatState);
   }
   const entry = {
     type: 'thrownShieldHit',
@@ -417,10 +477,11 @@ const applyThrownShield = (state, thrower, target, rng, atHead) => {
     targetId: target.id,
     rolls,
     dice,
+    defenseCf,
     total,
-    stun: row.stun,
+    stun,
     area: 1,
-    rule: '12.51',
+    rule: '12.51 / 12.53',
   };
   state.log.push(entry);
   return entry;
@@ -464,7 +525,15 @@ const applyThrownWeapon = (state, thrower, target, rng, area) => {
     rule: '12.52 / 12.53',
   };
   state.log.push(event);
-  const damage = applyCrtDamage(state, event, rng, state.combat, null);
+  const combatState = combatStateFromMatch(state);
+  const damage = applyCrtDamage(
+    state,
+    event,
+    rng,
+    combatState,
+    combatState ? applyCombatCfLoss : null,
+  );
+  writeCombatStateToMatch(state, combatState);
   if (damage) {
     event.damage = damage;
   }
@@ -472,9 +541,15 @@ const applyThrownWeapon = (state, thrower, target, rng, area) => {
 };
 
 export const throwHeldItem = (state, payload = {}) => {
-  const next = clone(state);
+  let next = clone(state);
   if (next.status === 'ended') {
     throw new Error('The match is already over.');
+  }
+  if (!next.combat || next.combat.revealed !== true) {
+    throw new Error('A weapon or shield may be thrown only during combat resolution (12.5).');
+  }
+  if (!next.combat.attacks) {
+    next = prepareCombatSequence(next);
   }
   const gladiator = findGladiator(next, payload.gladiatorId);
   if (!gladiator || gladiator.alive === false) {
@@ -485,9 +560,6 @@ export const throwHeldItem = (state, payload = {}) => {
   }
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');
-  }
-  if (!next.combat || next.combat.revealed !== true) {
-    throw new Error('A weapon or shield may be thrown only during combat resolution (12.5).');
   }
   const kind = payload.kind;
   if (kind !== 'weapon' && kind !== 'shield') {
@@ -514,11 +586,16 @@ export const throwHeldItem = (state, payload = {}) => {
     position,
     ownerId: gladiator.id,
     thrown: true,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ...droppedItemProperties(gladiator, kind),
   };
   next.droppedItems.push(item);
   if (kind === 'weapon') {
     gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
+    (next.combat?.attacks ?? []).forEach((attack) => {
+      if (attack.attackerId === gladiator.id && !attack.resolved) {
+        attack.cancelled = true;
+      }
+    });
   }
   if (kind === 'shield') {
     gladiator.shield = {...gladiator.shield, present: false, dropped: true};

@@ -726,6 +726,27 @@ export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
   if (next.plotting?.stage === 'handoff') {
     next = acknowledgeHandoff(next);
   }
+  if (next.plotting?.replot) {
+    const choice = chooseAiPhasePlot(next, gladiatorId, options);
+    next = plotTurnPhaseOrder(
+      next,
+      gladiatorId,
+      next.phase,
+      choice.recover ? {notation: choice.notation, recover: true} : choice.notation,
+    );
+    next = lockGladiatorPlot(next, gladiatorId);
+    next.log = [
+      ...(next.log ?? []),
+      {
+        type: 'aiTurnPlotted',
+        gladiatorId,
+        style: choice.style,
+        styleOnly: true,
+        rule: 'M7 / 15.7',
+      },
+    ];
+    return next;
+  }
   const plot = chooseAiTurnPlot(next, gladiatorId, options);
   Object.entries(plot.phases).forEach(([phase, notation]) => {
     const recover = Boolean(plot.recovers?.[phase] || plot.recovers?.[Number(phase)]);
