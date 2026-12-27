@@ -10,9 +10,13 @@ import {
   currentShieldThreshold,
   deserializeGameState,
   evaluateMatchEnd,
+  holdsShield,
+  acknowledgeHandoff,
   lockCombatAllocation,
+  lockGladiatorPlot,
   lookupCriticalHit,
   recoverStun,
+  resolveNextPhase,
   resolveArmorProtection,
   resolveCombatPhase,
   resolveCriticalHit,
@@ -368,6 +372,30 @@ describe('shield damage, stun, and victory', () => {
     expect(result.dropped).toBe(false);
   });
 
+  it('keeps an S* drop check on the struck shield when a spare is promoted (10.3 / 12.1)', () => {
+    const state = arena(fighter({
+      shield: {size: 'large', present: true, dropped: false, checked: 17, ruined: false},
+      spareShield: {size: 'small', present: true, dropped: false, checked: 0, ruined: false},
+    }));
+    const defender = state.gladiators[1];
+    expect(currentShieldThreshold(defender)).toBe(9);
+    const damage = applyCrtDamage(state, {
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 2,
+      attackCf: 1,
+      defenseCf: 1,
+      result: 'S*',
+    }, sequenceRng([2, 1, 1, 1, 1, 1, 1, 1]));
+    expect(damage.damaged).toBe(true);
+    expect(defender.shield.ruined).not.toBe(true);
+    expect(defender.shield.size).toBe('small');
+    expect(defender.shield.checked).toBe(0);
+    expect(defender.shield.present).toBe(true);
+    expect(holdsShield(defender)).toBe(true);
+    expect(damage.shieldDrop?.dropped).not.toBe(true);
+  });
+
   it('resolves Shield Display status boxes in printed check order when a hit ruins the shield', () => {
     const state = arena(fighter({
       shield: {size: 'large', present: true, dropped: false, checked: 17, ruined: false},
@@ -505,6 +533,62 @@ describe('shield damage, stun, and victory', () => {
     )).toBe(true);
   });
 
+  it('reveals an empty hotseat turn when no conscious plotter remains at rollover', () => {
+    let state = createMatch({
+      seed: 904,
+      playMode: 'hotseat',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = acknowledgeHandoff(state);
+    state = lockGladiatorPlot(state, 'g1');
+    state = acknowledgeHandoff(state);
+    state = lockGladiatorPlot(state, 'g2');
+    const resolveFullPhase = (current) => {
+      let next = resolveNextPhase(current);
+      if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+        if (!next.combat.revealed) {
+          next.gladiators.forEach((gladiator) => {
+            if (!next.combat.locked?.[gladiator.id]) {
+              next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+            }
+          });
+        }
+        next = resolveCombatPhase(next);
+      }
+      if (next.phaseStep === 'combat') {
+        next = resolveNextPhase(next);
+      }
+      return next;
+    };
+    for (let phase = 1; phase <= 7; phase += 1) {
+      state = resolveFullPhase(state);
+    }
+    expect(state.phase).toBe(8);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => ({
+        ...gladiator,
+        conscious: false,
+        posture: 'prone',
+        stun: 4,
+        cf: {current: 0, max: gladiator.cf.max},
+      })),
+    };
+    state = resolveFullPhase(state);
+    expect(state.status).not.toBe('ended');
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.plotting.revealed).toBe(true);
+    expect(state.plotting.stage).toBe('resolution');
+    expect(state.plotting.currentGladiatorId).toBeNull();
+    expect(() => acknowledgeHandoff(state)).toThrow(/no pending|resolution|handoff/i);
+    state = resolveFullPhase(state);
+    expect(state.log.some((entry) => entry.type === 'stunRecoveryHook' || entry.type === 'stunRecovered')).toBe(true);
+  });
+
   it('keeps an unconscious gladiator in the match and restores consciousness when stun clears at 0 CF', () => {
     const state = arena(fighter({cf: {current: 0, max: 11}, stun: 2, conscious: false, posture: 'prone', stunAtMovementStart: 2}));
     expect(evaluateMatchEnd(state)).toBeNull();
@@ -566,6 +650,33 @@ describe('shield damage, stun, and victory', () => {
     expect(positionalEnd.state.gladiators[1].facing).toBe(facingBefore);
     expect(positionalEnd.state.status).toBe('ended');
     expect(positionalEnd.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
+  it('excludes 9.33 attack-only positional CF from a 0-CF prone surrender defense', () => {
+    let state = createMatch({
+      seed: 21,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 5 : 3,
+        cf: {current: index === 0 ? 1 : 0, max: gladiator.cf.max},
+        conscious: true,
+        posture: index === 0 ? 'kneeling' : 'prone',
+        stun: 0,
+        allowedToWriteOrdersThisPhase: index === 1 ? false : true,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ended');
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
   });
 
   it('includes positional CF in halved prone defense before a 15.6 surrender check', () => {

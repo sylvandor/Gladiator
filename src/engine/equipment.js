@@ -6,6 +6,17 @@ import {lookupCrt, lookupWoundStun} from './tables.js';
 import {applyCrtDamage, availableCf, evaluateMatchEnd, finishMatch} from './damage.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {applyCombatCfLoss, prepareCombatSequence} from './combat.js';
+import {
+  clearGladiatorRecoveredWeaponFlags,
+  consumeHeldShield,
+  consumeHeldWeapon,
+  heldShieldItem,
+  heldWeaponItem,
+  holdsShield,
+  holdsWeapon,
+  shieldIsHeld,
+  weaponIsHeld,
+} from './possessions.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -21,21 +32,20 @@ const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladia
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
-const weaponHeld = (weapon) => Boolean(weapon?.held && !weapon?.dropped);
-const shieldHeld = (shield) => Boolean(shield?.present && !shield?.dropped);
+export {holdsShield, holdsWeapon};
 
 export const handsInUse = (gladiator) => {
   let count = 0;
-  if (weaponHeld(gladiator.weapon)) {
+  if (weaponIsHeld(gladiator.weapon)) {
     count += 1;
   }
-  if (weaponHeld(gladiator.spareWeapon)) {
+  if (weaponIsHeld(gladiator.spareWeapon)) {
     count += 1;
   }
-  if (shieldHeld(gladiator.shield)) {
+  if (shieldIsHeld(gladiator.shield)) {
     count += 1;
   }
-  if (shieldHeld(gladiator.spareShield)) {
+  if (shieldIsHeld(gladiator.spareShield)) {
     count += 1;
   }
   if (gladiator.net?.held && !gladiator.net?.dropped) {
@@ -43,12 +53,6 @@ export const handsInUse = (gladiator) => {
   }
   return count;
 };
-
-export const holdsWeapon = (gladiator) =>
-  weaponHeld(gladiator?.weapon) || weaponHeld(gladiator?.spareWeapon);
-
-export const holdsShield = (gladiator) =>
-  shieldHeld(gladiator?.shield) || shieldHeld(gladiator?.spareShield);
 
 const nextItemId = (state) => allocateDroppedItemId(state);
 
@@ -70,44 +74,28 @@ export const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     ? cloneHex(gladiator.position)
     : neighborInDirection(gladiator.position, facing, distance);
   state.droppedItems = state.droppedItems ?? [];
-  const droppingSpareWeapon = kind === 'weapon' && weaponHeld(gladiator.spareWeapon);
-  const droppingSpareShield = kind === 'shield' && shieldHeld(gladiator.spareShield);
+  const heldWeapon = heldWeaponItem(gladiator);
+  const heldShield = heldShieldItem(gladiator);
   const item = {
     id: nextItemId(state),
     kind,
     position,
     ownerId: gladiator.id,
     ...droppedItemProperties(
-      droppingSpareWeapon
-        ? {...gladiator, weapon: gladiator.spareWeapon}
-        : droppingSpareShield
-          ? {...gladiator, shield: gladiator.spareShield}
-          : gladiator,
+      {
+        ...gladiator,
+        weapon: heldWeapon ?? gladiator.weapon,
+        shield: heldShield ?? gladiator.shield,
+      },
       kind,
     ),
   };
   state.droppedItems.push(item);
   if (kind === 'weapon') {
-    if (weaponHeld(gladiator.spareWeapon)) {
-      gladiator.spareWeapon = {...gladiator.spareWeapon, held: false, dropped: true, recoveredThisPhase: false};
-    } else {
-      gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
-      if (weaponHeld(gladiator.spareWeapon)) {
-        gladiator.weapon = {...gladiator.spareWeapon};
-        gladiator.spareWeapon = null;
-      }
-    }
+    consumeHeldWeapon(gladiator);
   }
   if (kind === 'shield') {
-    if (shieldHeld(gladiator.spareShield)) {
-      gladiator.spareShield = {...gladiator.spareShield, present: false, dropped: true};
-    } else {
-      gladiator.shield = {...gladiator.shield, present: false, dropped: true};
-      if (shieldHeld(gladiator.spareShield)) {
-        gladiator.shield = {...gladiator.spareShield};
-        gladiator.spareShield = null;
-      }
-    }
+    consumeHeldShield(gladiator);
   }
   if (kind === 'net') {
     gladiator.net = {...gladiator.net, held: false, dropped: true};
@@ -236,14 +224,14 @@ const recoveredShield = (gladiator, item) => ({
 
 const grantRecoveredItem = (gladiator, item) => {
   if (item.kind === 'weapon') {
-    if (weaponHeld(gladiator.weapon)) {
+    if (weaponIsHeld(gladiator.weapon)) {
       gladiator.spareWeapon = recoveredWeapon(gladiator, item);
     } else {
       gladiator.weapon = recoveredWeapon(gladiator, item);
     }
   }
   if (item.kind === 'shield') {
-    if (shieldHeld(gladiator.shield)) {
+    if (shieldIsHeld(gladiator.shield)) {
       gladiator.spareShield = recoveredShield(gladiator, item);
     } else {
       gladiator.shield = recoveredShield(gladiator, item);
@@ -533,16 +521,16 @@ const applyThrownShield = (state, thrower, target, rng, atHead) => {
   return entry;
 };
 
-const thrownWeaponColumn = (thrower) => {
-  const kind = thrower.weapon?.kind;
-  const damaged = Boolean(thrower.weapon?.damaged || thrower.weapon?.broken);
+const thrownWeaponColumn = (weapon) => {
+  const kind = weapon?.kind;
+  const damaged = Boolean(weapon?.damaged || weapon?.broken);
   if (kind === 'trident' && !damaged) {
     return 5;
   }
   return 0;
 };
 
-const applyThrownWeapon = (state, thrower, target, rng, area) => {
+const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
   const executed = state.executed?.[target.id]?.[state.phase]
     ?? state.executed?.[target.id]?.[String(state.phase)];
   let stumbling = false;
@@ -551,16 +539,23 @@ const applyThrownWeapon = (state, thrower, target, rng, area) => {
   } catch {
     stumbling = executed?.notation === 'S';
   }
+  const engagement = (state.combat?.engagements ?? []).find((entry) =>
+    entry.gladiatorIds?.includes(thrower.id) && entry.gladiatorIds?.includes(target.id),
+  );
   const pa = positionalAdvantageForAttack(thrower, target, {
+    attackerRotated: Boolean(engagement?.rotated?.[thrower.id] ?? state.combat?.rotated?.[thrower.id]),
+    defenderFacing: engagement?.preRotationFacing?.[target.id] ?? target.facing,
     stumbling,
     rolling: false,
   });
   const defenseCf = defenseForArea(state, target.id, area);
-  const column = thrownWeaponColumn(thrower);
+  const column = thrownWeaponColumn(thrownWeapon ?? heldWeaponItem(thrower));
   const diceModifier = (pa.total ?? 0) - defenseCf;
+  const defenderCf = target.cf?.current ?? 0;
+  const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const modifiedRoll = dice + diceModifier;
+  const modifiedRoll = dice + diceModifier + negativeCfBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   const event = {
     type: 'thrownWeaponHit',
@@ -573,6 +568,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area) => {
     dice,
     column,
     diceModifier,
+    negativeCfBonus,
     modifiedRoll,
     result,
     positional: pa.total,
@@ -634,17 +630,26 @@ export const throwHeldItem = (state, payload = {}) => {
   const facing = ((gladiator.facing + (direction - 1)) % 6 + 6) % 6;
   const position = neighborInDirection(gladiator.position, facing, distanceRoll);
   next.droppedItems = next.droppedItems ?? [];
+  const heldWeapon = heldWeaponItem(gladiator);
+  const heldShield = heldShieldItem(gladiator);
   const item = {
     id: nextItemId(next),
     kind,
     position,
     ownerId: gladiator.id,
     thrown: true,
-    ...droppedItemProperties(gladiator, kind),
+    ...droppedItemProperties(
+      {
+        ...gladiator,
+        weapon: heldWeapon ?? gladiator.weapon,
+        shield: heldShield ?? gladiator.shield,
+      },
+      kind,
+    ),
   };
   next.droppedItems.push(item);
   if (kind === 'weapon') {
-    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true, recoveredThisPhase: false};
+    consumeHeldWeapon(gladiator);
     (next.combat?.attacks ?? []).forEach((attack) => {
       if (attack.attackerId === gladiator.id && !attack.resolved) {
         attack.cancelled = true;
@@ -652,7 +657,7 @@ export const throwHeldItem = (state, payload = {}) => {
     });
   }
   if (kind === 'shield') {
-    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+    consumeHeldShield(gladiator);
   }
 
   const target = next.gladiators.find((other) =>
@@ -680,7 +685,7 @@ export const throwHeldItem = (state, payload = {}) => {
       if (!Number.isInteger(area) || area < 1 || area > 5) {
         throw new Error('A thrown weapon attack must announce a body area 1–5 (8.5 / 12.52).');
       }
-      applyThrownWeapon(next, gladiator, target, rng, area);
+      applyThrownWeapon(next, gladiator, target, rng, area, heldWeapon);
     }
   }
 
@@ -694,9 +699,7 @@ export const voluntaryDropItem = (state, payload = {}) =>
 
 export const clearRecoveredWeaponFlags = (state) => {
   state.gladiators.forEach((gladiator) => {
-    if (gladiator.weapon?.recoveredThisPhase) {
-      gladiator.weapon = {...gladiator.weapon, recoveredThisPhase: false};
-    }
+    clearGladiatorRecoveredWeaponFlags(gladiator);
     gladiator.attemptedRecoveryThisPhase = false;
   });
 };

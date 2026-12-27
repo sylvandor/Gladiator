@@ -2,9 +2,21 @@ import {
   BODY_AREAS,
   classCountExceedsCounters,
   formatArmorPiece,
+  parseOrder,
   previewSetupGladiator,
   typeLabel,
 } from '../engine/index.js';
+
+export const recoverImpliedByNotation = (notation) => {
+  if (!notation) {
+    return false;
+  }
+  try {
+    return parseOrder(notation).family === 'R';
+  } catch {
+    return false;
+  }
+};
 
 export const PLAYER_COUNT_OPTIONS = [
   {value: 2, label: '2 Gladiators · Basic 1v1'},

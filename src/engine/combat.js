@@ -17,7 +17,7 @@ import {
   swordCombatFront,
 } from './frontage.js';
 import {applyCrtDamage, finishMatch} from './damage.js';
-import {holdsWeapon} from './equipment.js';
+import {holdsWeapon, weaponRecoveredThisPhase} from './possessions.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
@@ -105,7 +105,7 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (defender.posture === 'kneeling' && area === 5) {
     next = halfInFavorOfDefender(next);
   }
-  if (attacker.weapon?.recoveredThisPhase) {
+  if (weaponRecoveredThisPhase(attacker)) {
     next = halfInFavorOfDefender(next);
   }
   return next;
@@ -189,7 +189,7 @@ const applyHelplessProneSurrender = (state) => {
       gladiator.id !== defender.id
       && isCombatCapable(gladiator)
       && gladiator.posture !== 'prone'
-      && gladiator.weapon?.held
+      && holdsWeapon(gladiator)
       && gladiator.position
       && defender.position
       && cubeDistance(gladiator.position, defender.position) === 1
@@ -201,7 +201,7 @@ const applyHelplessProneSurrender = (state) => {
     if (opponent.posture === 'kneeling') {
       attackCf = halfInFavorOfDefender(attackCf);
     }
-    const defenseBase = availableCombatFactors(state, defender.id).available;
+    const defenseBase = availableCombatFactors(state, defender.id).defenseMax;
     const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
       state.log = [
