@@ -342,7 +342,7 @@ const dropNetAt = (state, owner, position, extra = {}) => {
     id: allocateDroppedItemId(state),
     kind: 'net',
     position: {q: position.q, r: position.r, s: position.s},
-    ownerId: owner?.id ?? extra.ownerId ?? null,
+    ownerId: extra.ownerId ?? owner?.id ?? null,
     grabbed: Boolean(extra.grabbed),
     noKick: Boolean(extra.noKick),
   };
@@ -391,7 +391,7 @@ const resolveGrabbedNet = (state, attacker, target, rng) => {
   }
   attacker.net = {held: false, dropped: true};
   if (handsInUse(target) < 2) {
-    target.net = {held: true, dropped: false, grabbed: true};
+    target.net = {held: true, dropped: false, grabbed: true, ownerId: attacker.id};
     state.pending = state.pending ?? {};
     state.pending.grabbedNet = {
       holderId: target.id,
@@ -931,11 +931,13 @@ export const dropGrabbedNet = (state, payload = {}) => {
     throw new Error('Only a grabbed net may be dropped this way (17.6).');
   }
   const direction = Number(payload.direction);
-  const position = Number.isInteger(direction) && direction >= 1 && direction <= 6
-    ? neighborInDirection(holder.position, ((holder.facing + (direction - 1)) % 6 + 6) % 6, 1)
-    : holder.position;
+  if (!Number.isInteger(direction) || direction < 1 || direction > 6) {
+    throw new Error('A grabbed net must be dropped in an adjacent hex (17.6).');
+  }
+  const position = neighborInDirection(holder.position, ((holder.facing + (direction - 1)) % 6 + 6) % 6, 1);
+  const ownerId = holder.net?.ownerId ?? next.pending?.grabbedNet?.ownerId ?? holder.id;
   holder.net = {held: false, dropped: false, grabbed: false};
-  dropNetAt(next, {id: holder.id, net: holder.net}, position, {grabbed: true, noKick: true});
+  dropNetAt(next, null, position, {grabbed: true, noKick: true, ownerId});
   if (next.pending) {
     next.pending.grabbedNet = null;
   }

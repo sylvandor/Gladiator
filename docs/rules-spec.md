@@ -489,7 +489,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
   - +1 Target is heavy
   - −1 Target is light
   - Retiarius net defense minus target net defense
-- 17.6 The Retiarius automatically retrieves the net after each net attack unless the result is M. In that case the target grabs the net and both players roll a die and add Strength. The higher result controls the net; the Retiarius keeps control on ties. A gladiator who controls a grabbed net may drop it in any adjacent hex. Grabbed nets may not be kicked or thrown, including after that voluntary drop, but may cause a stumble like a discarded shield or weapon (12.4).
+- 17.6 The Retiarius automatically retrieves the net after each net attack unless the result is M. In that case the target grabs the net and both players roll a die and add Strength. The higher result controls the net; the Retiarius keeps control on ties. A gladiator who controls a grabbed net may drop it in any adjacent hex. A drop with no adjacent direction is illegal. Grabbed nets may not be kicked or thrown, including after that voluntary drop, but may cause a stumble like a discarded shield or weapon (12.4). The original owner who later recovers that dropped net holds it as his own net, not as a grabbed net.
   - **17.6 Grabbed Net (M)**: die + ST compared with die + ST.
 - 17.7 Only one net attack is allowed per phase. A Retiarius with 6 remaining CFs may try a toss; with fewer than 6 CFs he may not.
 - 17.8 No net attack is allowed in a movement phase in which the Retiarius was involved in a collision.
@@ -505,7 +505,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
   - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.
 - 18.6 If the trident breaks, roll another die. A result of 4 or less allows recovery and use at one-hex range only. A result of 5 or 6 makes the weapon useless.
-- 18.7 A Retiarius who loses the net (17.6) or abandons it at the end of combat may use the trident two-handed in any later combat phase in which it is his only weapon and he holds neither net nor shield. Voluntary abandon is allowed only at the end of combat, so two-handed full CF applies in a following combat phase. Trident attacks are then made at full CF.
+- 18.7 A Retiarius who loses the net (17.6) or abandons it at the end of combat may use the trident two-handed in any later combat phase in which it is his only weapon and he holds neither net nor shield. Voluntary abandon is allowed only at the end of combat, including a skipped combat phase, so two-handed full CF applies in a following combat phase. While a shield is held, trident attacks stay halved. Trident attacks are at full CF only when neither net nor shield is held.
 
 ## 19. The Moment of Truth
 
