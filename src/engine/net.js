@@ -911,6 +911,9 @@ export const abandonNet = (state, gladiatorId) => {
   if (!gladiator || !holdsUsableNet(gladiator)) {
     throw new Error('Only a gladiator holding a net may abandon it (17.36, 18.7).');
   }
+  if (gladiator.net?.grabbed) {
+    throw new Error('A grabbed net must be dropped in an adjacent hex (17.6).');
+  }
   if (next.combat?.stage !== 'resolved') {
     throw new Error('A net may be abandoned only at the end of combat (18.7).');
   }
