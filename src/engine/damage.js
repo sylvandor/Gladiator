@@ -3,6 +3,14 @@ import {neighborInDirection} from './hex.js';
 import {rollDice, rolld6} from './rng.js';
 import {lookupCriticalHit, lookupWoundStun, netFactor, parseArmorCode} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
+import {
+  consumeHeldShield,
+  consumeHeldWeapon,
+  heldShieldItem,
+  heldWeaponItem,
+  holdsShield,
+  holdsWeapon,
+} from './possessions.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
@@ -63,35 +71,52 @@ const clampShieldChecked = (size, checked) => {
   return Math.max(0, Math.min(displayMax, checked ?? 0));
 };
 
+const activeShieldSlot = (gladiator) => {
+  if (gladiator?.shield?.present && !gladiator.shield.dropped) {
+    return 'shield';
+  }
+  if (gladiator?.spareShield?.present && !gladiator.spareShield.dropped) {
+    return 'spareShield';
+  }
+  return 'shield';
+};
+
 const throwAwayRuinedShield = (state, defender, rng) => {
-  if (!defender.shield) {
+  const slot = activeShieldSlot(defender);
+  const shield = defender[slot];
+  if (!shield) {
     return;
   }
-  defender.shield.ruined = true;
-  if (defender.shield.present) {
+  shield.ruined = true;
+  if (shield.present) {
     dropHeldItem(state, defender, 'shield', rng, '10.3 / 12.4');
   }
-  defender.shield.present = false;
-  defender.shield.dropped = true;
+  if (!holdsShield(defender) && defender.shield) {
+    defender.shield.present = false;
+    defender.shield.dropped = true;
+  }
 };
 
 const normalizeShieldState = (state, defender, rng) => {
-  if (!defender.shield) {
+  const slot = activeShieldSlot(defender);
+  const shield = defender[slot];
+  if (!shield) {
     return;
   }
-  const display = shieldDisplay(defender.shield.size);
-  defender.shield.checked = clampShieldChecked(defender.shield.size, defender.shield.checked);
-  if (defender.shield.ruined === true || defender.shield.checked >= display.numberedRightToLeft.length) {
+  const display = shieldDisplay(shield.size);
+  shield.checked = clampShieldChecked(shield.size, shield.checked);
+  if (shield.ruined === true || shield.checked >= display.numberedRightToLeft.length) {
     throwAwayRuinedShield(state, defender, rng);
   }
 };
 
 export const currentShieldThreshold = (gladiator) => {
-  if (!gladiator?.shield?.present || gladiator.shield.ruined) {
+  const shield = heldShieldItem(gladiator);
+  if (!shield || shield.ruined) {
     return null;
   }
-  const numbered = shieldDisplay(gladiator.shield.size).numberedRightToLeft;
-  const checked = clampShieldChecked(gladiator.shield.size, gladiator.shield.checked);
+  const numbered = shieldDisplay(shield.size).numberedRightToLeft;
+  const checked = clampShieldChecked(shield.size, shield.checked);
   return checked < numbered.length ? numbered[checked] : null;
 };
 
@@ -100,10 +125,10 @@ const pushLog = (state, entry) => {
 };
 
 const dropHeldItem = (state, gladiator, kind, rng, rule) => {
-  if (kind === 'weapon' && (!gladiator.weapon?.held || gladiator.weapon?.dropped)) {
+  if (kind === 'weapon' && !holdsWeapon(gladiator)) {
     return null;
   }
-  if (kind === 'shield' && (!gladiator.shield?.present || gladiator.shield?.dropped)) {
+  if (kind === 'shield' && !holdsShield(gladiator)) {
     return null;
   }
   const directionRoll = rolld6(rng);
@@ -113,19 +138,27 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
   const position = distance <= 0
     ? {...gladiator.position}
     : neighborInDirection(gladiator.position, facing, distance);
+  const heldShield = heldShieldItem(gladiator);
+  const heldWeapon = heldWeaponItem(gladiator);
   state.droppedItems = state.droppedItems ?? [];
   state.droppedItems.push({
     id: allocateDroppedItemId(state),
     kind,
     position,
     ownerId: gladiator.id,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ruined: kind === 'shield' ? Boolean(heldShield?.ruined) : false,
+    weaponKind: kind === 'weapon' ? (heldWeapon?.kind ?? 'sword') : undefined,
+    damaged: kind === 'weapon' ? Boolean(heldWeapon?.damaged) : undefined,
+    broken: kind === 'weapon' ? Boolean(heldWeapon?.broken) : undefined,
+    shieldSize: kind === 'shield' ? (heldShield?.size ?? null) : undefined,
+    shieldIntegrity: kind === 'shield' ? (heldShield?.integrity ?? 0) : undefined,
+    shieldChecked: kind === 'shield' ? (heldShield?.checked ?? 0) : undefined,
   });
   if (kind === 'weapon') {
-    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true};
+    consumeHeldWeapon(gladiator);
   }
   if (kind === 'shield') {
-    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+    consumeHeldShield(gladiator);
   }
   const entry = {
     type: 'itemDropped',
@@ -483,7 +516,7 @@ const netAttackerAdvantage = (attackCf, defenseCf, defender) =>
   ((attackCf ?? 0) + defenderWeakness(defender)) - (defenseCf ?? 0);
 
 export const resolveWeaponDropCheck = (state, {attacker, defender, attackCf, defenseCf, rng}) => {
-  if (!defender.weapon?.held) {
+  if (!holdsWeapon(defender)) {
     return {dropped: false, reason: 'no weapon'};
   }
   const rolls = rollDice(3, rng);
@@ -501,7 +534,7 @@ export const resolveWeaponDropCheck = (state, {attacker, defender, attackCf, def
 };
 
 export const resolveShieldDropCheck = (state, {attacker, defender, attackCf, defenseCf, rng}) => {
-  if (!defender.shield?.present) {
+  if (!holdsShield(defender)) {
     return {dropped: false, reason: 'no shield'};
   }
   const rolls = rollDice(3, rng);
@@ -524,8 +557,8 @@ const resolveStatusResult = (state, context, code) => {
   }
   if (code === 'P' || code === 'P*') {
     const defender = context.defender;
-    const lacksWeapon = !defender.weapon?.held;
-    const lacksShield = !defender.shield?.present;
+    const lacksWeapon = !holdsWeapon(defender);
+    const lacksShield = !holdsShield(defender);
     if (code === 'P' && lacksWeapon) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
@@ -549,7 +582,8 @@ export const resolveShieldDamage = (state, {
   applyCombatCfLoss = null,
 }) => {
   normalizeShieldState(state, defender, rng);
-  if (!defender.shield?.present || defender.shield.ruined) {
+  const shield = heldShieldItem(defender);
+  if (!shield || shield.ruined) {
     return resolveStatusResult(state, {attacker, defender, area, attackCf, defenseCf, rng, combatState, applyCombatCfLoss}, 'P');
   }
   const rolls = rollDice(3, rng);
@@ -575,18 +609,19 @@ export const resolveShieldDamage = (state, {
     return detail;
   }
   const boxes = total === threshold ? 1 : (total - threshold) + 1;
-  const display = shieldDisplay(defender.shield.size);
+  const slot = activeShieldSlot(defender);
+  const display = shieldDisplay(defender[slot].size);
   const numberedCount = display.numberedRightToLeft.length;
   const displayMax = numberedCount + display.statusRightToLeft.length;
-  const before = clampShieldChecked(defender.shield.size, defender.shield.checked);
+  const before = clampShieldChecked(defender[slot].size, defender[slot].checked);
   const after = Math.min(before + boxes, displayMax);
-  defender.shield.checked = after;
+  defender[slot].checked = after;
   detail.damaged = true;
   detail.boxesChecked = boxes;
   detail.checked = after;
 
   if (after >= numberedCount) {
-    defender.shield.ruined = true;
+    defender[slot].ruined = true;
     const statusAlready = Math.max(0, before - numberedCount);
     const statusNow = Math.max(0, after - numberedCount);
     const statusBoxes = display.statusRightToLeft.slice(statusAlready, statusNow);
@@ -607,11 +642,13 @@ export const resolveShieldDamage = (state, {
         applyCombatCfLoss,
       }, code);
     });
-    if (defender.shield.present) {
+    if (holdsShield(defender)) {
       dropHeldItem(state, defender, 'shield', rng, '10.3 / 12.4');
     }
-    defender.shield.present = false;
-    defender.shield.ruined = true;
+    if (!holdsShield(defender) && defender.shield) {
+      defender.shield.present = false;
+      defender.shield.ruined = true;
+    }
   }
   pushLog(state, detail);
   return detail;
@@ -646,11 +683,12 @@ export const applyCrtDamage = (state, event, rng, combatState, applyCombatCfLoss
   if (hitBonus != null) {
     damage = resolveWoundCheck(state, {...context, hitBonus});
   } else if (event.result === 'S' || event.result === 'S*') {
-    if (!defender.shield?.present) {
+    if (!holdsShield(defender)) {
       damage = resolveStatusResult(state, context, 'P');
     } else {
+      const struckShield = heldShieldItem(defender);
       damage = resolveShieldDamage(state, {...context, star: event.result === 'S*', area: event.area});
-      if (event.result === 'S*' && defender.shield?.present) {
+      if (event.result === 'S*' && struckShield && heldShieldItem(defender) === struckShield) {
         damage = {...damage, shieldDrop: resolveShieldDropCheck(state, context)};
       }
     }

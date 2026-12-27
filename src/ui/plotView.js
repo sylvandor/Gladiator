@@ -18,6 +18,15 @@ const playerNumber = (state, gladiatorId) =>
 
 export const isSecretPlay = (state) => state.playMode === 'hotseat' || state.playMode === 'solo';
 
+const combatAllocationActive = (state) =>
+  state.plotting?.stage === 'combatHandoff' || state.plotting?.stage === 'combatAllocating';
+
+const currentActorId = (state) => (
+  combatAllocationActive(state)
+    ? (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId)
+    : (state.plotting?.currentGladiatorId ?? state.combat?.currentGladiatorId)
+);
+
 const livingHumans = (state) =>
   (state.gladiators ?? []).filter((gladiator) =>
     gladiator.controller !== 'ai' && gladiator.alive !== false,
@@ -83,9 +92,7 @@ export const viewerState = (state) => {
   const combatHidden = Boolean(state.combat) && !state.combat.revealed;
   const viewerId = state.playMode === 'solo'
     ? soloViewerId(state)
-    : (state.combat?.currentGladiatorId
-      ?? state.plotting?.currentGladiatorId
-      ?? state.gladiators[0]?.id);
+    : (currentActorId(state) ?? state.gladiators[0]?.id);
   if (!isSecretPlay(state)) {
     return state;
   }
@@ -100,9 +107,7 @@ export const viewerState = (state) => {
 };
 
 export const currentPlotter = (state) =>
-  state.gladiators.find((gladiator) =>
-    gladiator.id === (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId),
-  ) ?? null;
+  state.gladiators.find((gladiator) => gladiator.id === currentActorId(state)) ?? null;
 
 export const renderPrivacyCurtain = (root, state) => {
   const plotHandoff = isSecretPlay(state) && state.plotting?.stage === 'handoff';

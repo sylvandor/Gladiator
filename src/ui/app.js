@@ -28,7 +28,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, reactionTimerAction, recoverImpliedByNotation, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -450,7 +450,7 @@ export const startApp = () => {
           gladiatorId: gladiator.id,
           phase: selectedPhase,
           notation,
-          recover: recoverDraft || notation === 'R' || notation.startsWith('R'),
+          recover: recoverDraft || recoverImpliedByNotation(notation),
         },
       }));
     } catch (error) {
@@ -985,7 +985,7 @@ export const startApp = () => {
         payload: {
           gladiatorId: gladiator.id,
           notation,
-          recover: recoverDraft || notation === 'R' || notation.startsWith('R'),
+          recover: recoverDraft || recoverImpliedByNotation(notation),
         },
       });
       showHint('');
