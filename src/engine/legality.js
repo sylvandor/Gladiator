@@ -6,6 +6,7 @@ import {
 } from './orders.js';
 import {handsInUse} from './equipment.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
+import {holdsShield, holdsWeapon} from './possessions.js';
 
 export const remainingAllowance = (gladiator) => {
   const used = gladiator.phasesMovedThisTurn ?? 0;
@@ -169,7 +170,7 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     if (!(gladiator.net?.held && !gladiator.net?.dropped)) {
       errors.push('The net must be held to make a net attack (17.1).');
     }
-    if (gladiator.type !== 'retiarius' && gladiator.weapon?.held && gladiator.shield?.present) {
+    if (gladiator.type !== 'retiarius' && holdsWeapon(gladiator) && holdsShield(gladiator)) {
       errors.push('A non-Retiarius may use a net only without both a shield and another weapon (17.9).');
     }
     const available = Math.max(0, (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));

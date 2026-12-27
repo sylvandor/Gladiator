@@ -24,6 +24,7 @@ import {
   plotPhaseOrder,
 } from './turn.js';
 import {throwHeldItem} from './equipment.js';
+import {parseOrder} from './orders.js';
 import {voluntarySurrender} from './surrender.js';
 import {
   acknowledgeMissusVerdict,
@@ -43,6 +44,16 @@ import {
 import {resolveCombatHook} from './turn.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
+
+const canonicalOrderNotation = (orderInput) => {
+  if (orderInput == null || orderInput === '') {
+    return '';
+  }
+  if (typeof orderInput === 'string') {
+    return orderInput;
+  }
+  return parseOrder(orderInput).notation;
+};
 
 export const reduce = (state, action) => {
   if (!action || typeof action.type !== 'string') {
@@ -81,7 +92,7 @@ export const reduce = (state, action) => {
         action.payload?.gladiatorId,
         action.payload?.phase,
         {
-          notation: action.payload?.order ?? action.payload?.notation ?? '',
+          notation: canonicalOrderNotation(action.payload?.order ?? action.payload?.notation ?? ''),
           recover: Boolean(action.payload?.recover),
         },
       );

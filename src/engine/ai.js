@@ -36,6 +36,7 @@ import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {PHASES_PER_TURN} from './turn.js';
 import {reduce} from './reducer.js';
 import {acknowledgeNetEscapeHandoff} from './net.js';
+import {holdsShield, holdsWeapon, weaponIsHeld} from './possessions.js';
 
 export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
 
@@ -119,11 +120,6 @@ const nearestOpponent = (state, gladiator) => {
       cubeDistance(gladiator.position, left.position) - cubeDistance(gladiator.position, right.position),
     )[0] ?? null;
 };
-
-const holdsWeapon = (gladiator) =>
-  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped && !gladiator.weapon?.useless);
-
-const holdsShield = (gladiator) => Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
 
 const missingEquipment = (gladiator) => {
   if (gladiator?.type === 'retiarius' && gladiator.net?.held && !gladiator.net?.dropped) {
@@ -447,7 +443,7 @@ const simulateOwnOrder = (gladiator, notation, {turn = 1, phase = 1} = {}) => {
 
 const grantSimulatedRecovery = (gladiator, item) => {
   if (item.kind === 'weapon') {
-    if (holdsWeapon(gladiator) && gladiator.weapon?.held && !gladiator.weapon?.dropped) {
+    if (weaponIsHeld(gladiator.weapon)) {
       gladiator.spareWeapon = {
         ...(gladiator.weapon ?? {}),
         held: true,
@@ -464,7 +460,7 @@ const grantSimulatedRecovery = (gladiator, item) => {
     }
   }
   if (item.kind === 'shield') {
-    if (holdsShield(gladiator) && gladiator.shield?.present && !gladiator.shield?.dropped) {
+    if (gladiator.shield?.present && !gladiator.shield?.dropped) {
       gladiator.spareShield = {
         ...(gladiator.shield ?? {}),
         present: true,
