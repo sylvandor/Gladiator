@@ -186,7 +186,7 @@ const applyHelplessProneSurrender = (state) => {
     if (opponent.posture === 'kneeling') {
       attackCf = halfInFavorOfDefender(attackCf);
     }
-    const defenseBase = availableCombatFactors(state, defender.id).available;
+    const defenseBase = availableCombatFactors(state, defender.id).defenseMax;
     const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
       state.log = [

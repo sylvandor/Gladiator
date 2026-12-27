@@ -2,6 +2,7 @@ import {collision} from '../data/index.js';
 import {positionalAdvantageForAttack} from './positional.js';
 import {
   cube,
+  cubeDistance,
   cubeEquals,
   cubeKey,
   facingToward,
@@ -500,6 +501,16 @@ const checkCollisionStumble = (state, gladiator, rng) => {
   return {roll, stun, total, stumbled};
 };
 
+const phaseBackwardMovement = (trace, forcedHexes = 0) => {
+  const voluntaryDistance = hexesMoved(trace?.originalPath ?? trace?.path);
+  const sidestepHexes = trace?.kind === 'sidestepBackward' ? voluntaryDistance : 0;
+  const voluntaryBackward = trace?.kind === 'backward' ? voluntaryDistance : 0;
+  return {
+    sidestepHexes,
+    backwardHexes: voluntaryBackward + (trace?.forcedBackwardHexes ?? 0) + forcedHexes,
+  };
+};
+
 const checkBackwardObjectStumble = (state, gladiator, hex, rng, {sidestepHexes = 0, backwardHexes = 1} = {}) => {
   if (!hexHasStumbleObject(state, hex, gladiator.id)) {
     return null;
@@ -770,11 +781,21 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
 
   const stumble = checkCollisionStumble(state, defender, rng);
   const defenderDisplaced = !cubeEquals(defender.position, contested);
+  const forcedHexes = defenderDisplaced
+    ? Math.max(1, cubeDistance(contested, defender.position))
+    : 0;
   const objectStumble = defenderDisplaced
-    ? checkBackwardObjectStumble(state, defender, defender.position, rng, {
-      backwardHexes: 1,
-    })
+    ? checkBackwardObjectStumble(
+      state,
+      defender,
+      defender.position,
+      rng,
+      phaseBackwardMovement(defenderTrace, forcedHexes),
+    )
     : null;
+  if (defenderDisplaced && defenderTrace) {
+    defenderTrace.forcedBackwardHexes = (defenderTrace.forcedBackwardHexes ?? 0) + forcedHexes;
+  }
   event.stumble = stumble;
   event.objectStumble = objectStumble;
   event.defenderDisplaced = defenderDisplaced;
