@@ -13,6 +13,7 @@ import {
   deserializeGameState,
   dropItem,
   executeOrderOnGladiator,
+  getRedactedStateForPlayer,
   handsInUse,
   impactModifiers,
   acknowledgeCombatHandoff,
@@ -42,7 +43,8 @@ import {
   voluntarySurrender,
 } from '../src/engine/index.js';
 import {createSeededRng, rolld6} from '../src/engine/rng.js';
-import {combatResolutionActorId, logSheetsForDisplay, recoverImpliedByNotation} from '../src/ui/format.js';
+import {combatResolutionActorId, logSheetsForDisplay, recoverImpliedByNotation, restoredPlotAssignment} from '../src/ui/format.js';
+import {renderActionLog} from '../src/ui/plotView.js';
 
 const sequenceRng = (faces) => {
   let index = 0;
@@ -1490,5 +1492,124 @@ describe('full Basic Game hotseat simulation', () => {
     expect(restored.status).toBe('ended');
     expect(restored.victory.winnerId).toBe(state.victory.winnerId);
     expect(createSeededRng(42).getState()).toBeTypeOf('number');
+  });
+});
+
+describe('fix-pass regressions', () => {
+  it('keeps unresolved melee attacks after throwing one of two held weapons (12.5 / 12.6)', () => {
+    let state = startedMatch();
+    state = withGladiator(state, 'g1', {
+      position: cube(0, 0, 0),
+      facing: 0,
+      weapon: {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false},
+      spareWeapon: {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false},
+      shield: {...state.gladiators[0].shield, present: false, dropped: true},
+    });
+    state = withGladiator(state, 'g2', {
+      position: neighborInDirection(cube(0, 0, 0), 0, 1),
+      facing: 3,
+    });
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 3, order: 1}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    expect(state.combat.revealed).toBe(true);
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 4, area: 2});
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(state.combat.attacks.find((attack) => attack.attackerId === 'g1')?.cancelled).toBeFalsy();
+  });
+
+  it('hides a locked prone rewrite from the remaining plotter until orders are revealed (4.31)', () => {
+    let state = null;
+    for (let seed = 1; seed < 800; seed += 1) {
+      let probe = createMatch({
+        seed,
+        playMode: 'hotseat',
+        gladiators: [
+          {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: -3, con: 4, w: 14}}},
+          {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: -3, con: 4, w: 14}}},
+        ],
+      });
+      probe = {
+        ...probe,
+        gladiators: probe.gladiators.map((gladiator, index) => ({
+          ...gladiator,
+          position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+          facing: index === 0 ? 0 : 3,
+          cf: {current: 12, max: 12},
+        })),
+      };
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g1', 1, 'S');
+      probe = plotTurnPhaseOrder(probe, 'g1', 2, 'X');
+      probe = lockGladiatorPlot(probe, 'g1');
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g2', 1, 'S');
+      probe = plotTurnPhaseOrder(probe, 'g2', 2, 'X');
+      probe = lockGladiatorPlot(probe, 'g2');
+      probe = resolveNextPhase(probe);
+      if (probe.phaseStep === 'combat' && probe.combat && !probe.combat.revealed) {
+        probe = defendHotseatCombat(probe);
+      }
+      if (probe.combat?.revealed && probe.combat.stage !== 'resolved') {
+        probe = resolveCombatPhase(probe);
+      }
+      if (probe.status !== 'ended' && probe.plotting?.stage === 'resolution') {
+        probe = resolveNextPhase(probe);
+      }
+      const ids = probe.plotting?.replot?.gladiatorIds ?? [];
+      if (ids.includes('g1') && ids.includes('g2') && probe.status !== 'ended') {
+        state = probe;
+        break;
+      }
+    }
+    expect(state).toBeTruthy();
+    const firstId = state.plotting.currentGladiatorId;
+    const secondId = firstId === 'g1' ? 'g2' : 'g1';
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, firstId, state.phase, 'RO-FL');
+    state = lockGladiatorPlot(state, firstId);
+    expect(state.plotting.currentGladiatorId).toBe(secondId);
+    state = acknowledgeHandoff(state);
+
+    const forSecond = getRedactedStateForPlayer(state, secondId);
+    const locked = forSecond.log.find((entry) => entry.type === 'proneReplotLocked' && entry.gladiatorId === firstId);
+    expect(locked?.hidden).toBe(true);
+    expect(locked?.notation).toBeNull();
+    expect(JSON.stringify(forSecond.log)).not.toMatch(/RO-FL/);
+
+    const forFirst = getRedactedStateForPlayer(state, firstId);
+    expect(forFirst.log.find((entry) => entry.type === 'proneReplotLocked' && entry.gladiatorId === firstId)?.notation).toBe('RO-FL');
+
+    const logRoot = {innerHTML: ''};
+    renderActionLog(logRoot, state);
+    expect(logRoot.innerHTML).not.toMatch(/RO-FL/);
+  });
+
+  it('restores the optional recovery choice when undoing a plotted order (12.61)', () => {
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'hotseat',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 1, {notation: 'X', recover: true});
+    expect(state.plots.g1[1]).toMatchObject({notation: 'X', recover: true});
+
+    const previous = state.plots.g1[1];
+    state = plotTurnPhaseOrder(state, 'g1', 1, {notation: 'F', recover: false});
+    expect(state.plots.g1[1].recover).toBe(false);
+
+    const restored = restoredPlotAssignment(previous);
+    state = plotTurnPhaseOrder(state, 'g1', 1, restored);
+    expect(state.plots.g1[1]).toMatchObject({notation: 'X', recover: true});
   });
 });

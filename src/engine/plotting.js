@@ -688,6 +688,7 @@ const SECRET_PLOT_LOG_TYPES = new Set([
   'phaseOrderPlotted',
   'turnPlotCleared',
   'turnPlotLocked',
+  'proneReplotLocked',
   'aiTurnPlotted',
 ]);
 
