@@ -2,6 +2,7 @@ import {collision} from '../data/index.js';
 import {positionalAdvantageForAttack} from './positional.js';
 import {
   cube,
+  cubeDistance,
   cubeEquals,
   cubeKey,
   facingToward,
@@ -16,6 +17,13 @@ import {isAdvancedGame} from './missus.js';
 import {isActiveFighter} from './teams.js';
 import {lookupWoundStun} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
+import {
+  consumeHeldShield,
+  consumeHeldWeapon,
+  heldShieldItem,
+  holdsShield,
+  holdsWeapon,
+} from './possessions.js';
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
@@ -274,10 +282,11 @@ const preContactHex = (trace) => {
 };
 
 const shieldDrm = (gladiator) => {
-  if (!gladiator.shield?.present || gladiator.shield?.dropped || gladiator.shield?.ruined) {
+  const shield = heldShieldItem(gladiator);
+  if (!shield || shield.ruined) {
     return {drm: numericDrm('noShield'), id: 'noShield'};
   }
-  if (gladiator.shield.size === 'large') {
+  if (shield.size === 'large') {
     return {drm: numericDrm('largeShield'), id: 'largeShield'};
   }
   return {drm: 0, id: null};
@@ -400,19 +409,20 @@ const dropCollisionItem = (state, gladiator, kind, rng) => {
     ? cloneHex(gladiator.position)
     : neighborInDirection(gladiator.position, facing, distance);
 
+  const heldShield = heldShieldItem(gladiator);
   state.droppedItems.push({
     id: allocateDroppedItemId(state),
     kind,
     position,
     ownerId: gladiator.id,
-    ruined: kind === 'shield' ? Boolean(gladiator.shield?.ruined) : false,
+    ruined: kind === 'shield' ? Boolean(heldShield?.ruined) : false,
   });
 
-  if (kind === 'weapon' && gladiator.weapon) {
-    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true};
+  if (kind === 'weapon') {
+    consumeHeldWeapon(gladiator);
   }
-  if (kind === 'shield' && gladiator.shield) {
-    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+  if (kind === 'shield') {
+    consumeHeldShield(gladiator);
   }
 
   state.log.push({
@@ -458,10 +468,10 @@ const applyStunResult = (state, defender, collisionDrm, rng) => {
     key: row.key,
   };
 
-  if (row.extra === 'weaponDrop' && defender.weapon?.held && !defender.weapon?.dropped) {
+  if (row.extra === 'weaponDrop' && holdsWeapon(defender)) {
     dropCollisionItem(state, defender, 'weapon', rng);
   }
-  if (row.extra === 'shieldDrop' && defender.shield?.present && !defender.shield?.dropped) {
+  if (row.extra === 'shieldDrop' && holdsShield(defender)) {
     dropCollisionItem(state, defender, 'shield', rng);
   }
   if (row.extra === 'prone' || availableCf(defender) <= 0) {
@@ -502,6 +512,16 @@ const checkCollisionStumble = (state, gladiator, rng) => {
   return {roll, stun, total, stumbled};
 };
 
+const phaseBackwardMovement = (trace, forcedHexes = 0) => {
+  const voluntaryDistance = hexesMoved(trace?.originalPath ?? trace?.path);
+  const sidestepHexes = trace?.kind === 'sidestepBackward' ? voluntaryDistance : 0;
+  const voluntaryBackward = trace?.kind === 'backward' ? voluntaryDistance : 0;
+  return {
+    sidestepHexes,
+    backwardHexes: voluntaryBackward + (trace?.forcedBackwardHexes ?? 0) + forcedHexes,
+  };
+};
+
 const checkBackwardObjectStumble = (state, gladiator, hex, rng, {sidestepHexes = 0, backwardHexes = 1} = {}) => {
   if (!hexHasStumbleObject(state, hex, gladiator.id)) {
     return null;
@@ -526,10 +546,7 @@ const checkBackwardObjectStumble = (state, gladiator, hex, rng, {sidestepHexes =
 };
 
 export const checkVoluntaryBackwardStumble = (state, trace, rng) => {
-  if (!trace?.leftHex) {
-    return null;
-  }
-  if (trace.kind !== 'backward' && trace.kind !== 'sidestepBackward') {
+  if (trace?.kind !== 'backward' && trace?.kind !== 'sidestepBackward') {
     return null;
   }
   const gladiator = findGladiator(state, trace.gladiatorId);
@@ -537,13 +554,18 @@ export const checkVoluntaryBackwardStumble = (state, trace, rng) => {
     return null;
   }
   const path = trace.originalPath ?? trace.path ?? [gladiator.position];
+  const start = trace.originalStart ?? trace.start ?? path[0];
+  const leftVoluntarily = Boolean(
+    start && path.some((hex, index) => index > 0 && !cubeEquals(hex, start)),
+  );
+  if (!leftVoluntarily) {
+    return null;
+  }
+  const movement = phaseBackwardMovement(trace);
   let last = null;
   for (let index = 1; index < path.length; index += 1) {
     const hex = path[index];
-    const result = checkBackwardObjectStumble(state, gladiator, hex, rng, {
-      sidestepHexes: trace.kind === 'sidestepBackward' ? index : 0,
-      backwardHexes: trace.kind === 'backward' ? index : 0,
-    });
+    const result = checkBackwardObjectStumble(state, gladiator, hex, rng, movement);
     if (result) {
       last = result;
     }
@@ -831,11 +853,21 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
 
   const stumble = checkCollisionStumble(state, defender, rng);
   const defenderDisplaced = !cubeEquals(defender.position, contested);
+  const forcedHexes = defenderDisplaced
+    ? Math.max(1, cubeDistance(contested, defender.position))
+    : 0;
   const objectStumble = defenderDisplaced
-    ? checkBackwardObjectStumble(state, defender, defender.position, rng, {
-      backwardHexes: 1,
-    })
+    ? checkBackwardObjectStumble(
+      state,
+      defender,
+      defender.position,
+      rng,
+      phaseBackwardMovement(defenderTrace, forcedHexes),
+    )
     : null;
+  if (defenderDisplaced && defenderTrace) {
+    defenderTrace.forcedBackwardHexes = (defenderTrace.forcedBackwardHexes ?? 0) + forcedHexes;
+  }
   event.stumble = stumble;
   event.objectStumble = objectStumble;
   event.defenderDisplaced = defenderDisplaced;

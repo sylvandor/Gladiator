@@ -11,6 +11,7 @@ import {
   livingEnemiesOf,
   livingFighters,
 } from './teams.js';
+import {heldWeaponItem, holdsWeapon} from './possessions.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -24,11 +25,8 @@ const rngFromState = (state) => {
   return rng;
 };
 
-const holdsWeapon = (gladiator) =>
-  Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped && !gladiator.weapon?.useless);
-
 const holdsMercyWeapon = (gladiator) => {
-  const kind = gladiator?.weapon?.kind ?? (gladiator?.type === 'retiarius' ? 'trident' : 'sword');
+  const kind = heldWeaponItem(gladiator)?.kind ?? (gladiator?.type === 'retiarius' ? 'trident' : 'sword');
   return holdsWeapon(gladiator) && (kind === 'trident' || kind === 'sword');
 };
 

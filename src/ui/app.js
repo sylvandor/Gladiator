@@ -45,7 +45,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {escapeHtml, onlineSelectedIndexAfterRender, reactionTimerAction, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
+import {escapeHtml, onlineSelectedIndexAfterRender, reactionTimerAction, recoverImpliedByNotation, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -838,7 +838,7 @@ export const startApp = () => {
       phase: selectedPhase,
       previous: game.plots?.[gladiator.id]?.[selectedPhase]?.notation ?? '',
     });
-    const recover = recoverDraft || notation === 'R' || notation.startsWith('R');
+    const recover = recoverDraft || recoverImpliedByNotation(notation);
     if (game.playMode === 'online') {
       submitOnline({
         type: 'plotPhase',
@@ -1585,7 +1585,7 @@ export const startApp = () => {
         payload: {
           gladiatorId: gladiator.id,
           notation,
-          recover: recoverDraft || notation === 'R' || notation.startsWith('R'),
+          recover: recoverDraft || recoverImpliedByNotation(notation),
         },
       });
       showHint('');
