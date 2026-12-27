@@ -26,28 +26,48 @@ export const loadSeatSession = (code) => {
   try {
     const raw = localStorage.getItem(storageKeyForRoom(code));
     return raw ? JSON.parse(raw) : null;
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'SEAT_SESSION_LOAD_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return null;
   }
 };
 
 export const saveSeatSession = (session) => {
   if (!session?.code || !session?.seatToken) {
-    return;
+    return false;
   }
-  localStorage.setItem(storageKeyForRoom(session.code), JSON.stringify({
-    code: session.code,
-    seatToken: session.seatToken,
-    gladiatorId: session.gladiatorId,
-    playerId: session.playerId,
-  }));
+  try {
+    localStorage.setItem(storageKeyForRoom(session.code), JSON.stringify({
+      code: session.code,
+      seatToken: session.seatToken,
+      gladiatorId: session.gladiatorId,
+      playerId: session.playerId,
+    }));
+    return true;
+  } catch (error) {
+    console.error({
+      code: 'SEAT_SESSION_SAVE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
+    return false;
+  }
 };
 
 export const clearSeatSession = (code) => {
   if (!code) {
     return;
   }
-  localStorage.removeItem(storageKeyForRoom(code));
+  try {
+    localStorage.removeItem(storageKeyForRoom(code));
+  } catch (error) {
+    console.error({
+      code: 'SEAT_SESSION_CLEAR_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
+  }
 };
 
 export const roomCodeFromLocation = (locationLike = globalThis.location) => {
@@ -55,7 +75,11 @@ export const roomCodeFromLocation = (locationLike = globalThis.location) => {
     const params = new URLSearchParams(locationLike.search ?? '');
     const code = params.get('room');
     return code ? String(code).trim().toUpperCase() : null;
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'ROOM_CODE_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return null;
   }
 };

@@ -72,11 +72,15 @@ const beginProneReplotIfNeeded = (state) => {
     gladiatorIds,
   };
   next.plotting.revealed = false;
-  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  next.plotting.stage = isSimultaneousSecretPlayMode(next)
+    ? PLOTTING_STAGES.PLOTTING
+    : PLOTTING_STAGES.HANDOFF;
   next.gladiators.forEach((gladiator) => {
     next.plotting.locked[gladiator.id] = !gladiatorIds.includes(gladiator.id);
   });
-  next.plotting.currentGladiatorId = gladiatorIds[0];
+  next.plotting.currentGladiatorId = isSimultaneousSecretPlayMode(next)
+    ? null
+    : gladiatorIds[0];
   next.log = [
     ...(next.log ?? []),
     {
@@ -613,8 +617,12 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   if (isProneReplot(next)) {
     const remainingId = (next.plotting.replot.gladiatorIds ?? []).find((id) => !next.plotting.locked[id]);
     if (remainingId) {
-      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
-      next.plotting.currentGladiatorId = remainingId;
+      next.plotting.stage = isSimultaneousSecretPlayMode(next)
+        ? PLOTTING_STAGES.PLOTTING
+        : PLOTTING_STAGES.HANDOFF;
+      next.plotting.currentGladiatorId = isSimultaneousSecretPlayMode(next)
+        ? null
+        : remainingId;
       return next;
     }
     return finishProneReplot(next);
