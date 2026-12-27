@@ -230,8 +230,15 @@ const recordDeferredSpecials = (state, gladiator, order, preview) => {
   void preview;
 };
 
+const assertHotseatPlotsRevealed = (state) => {
+  if (state.playMode === 'hotseat' && !state.plotting?.revealed) {
+    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+  }
+};
+
 export const executeMovementStep = (state) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(next);
   const rng = rngFromState(next);
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
@@ -372,6 +379,7 @@ const advanceAfterCombat = (state) => {
 
 export const advancePhaseStep = (state) => {
   const current = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(current);
   switch (current.phaseStep) {
     case 'plot':
       return executeMovementStep(current);
@@ -389,9 +397,7 @@ export const advancePhaseStep = (state) => {
 
 export const advancePhase = (state) => {
   let next = initializeMatchProgress(clone(state));
-  if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
-    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
-  }
+  assertHotseatPlotsRevealed(next);
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next);
   }

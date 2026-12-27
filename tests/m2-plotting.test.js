@@ -245,4 +245,39 @@ describe('plot serialization', () => {
     state = setPlayMode(state, 'hotseat');
     expect(state.plotting.stage).toBe('handoff');
   });
+
+  it('counts only unresolved plots after switching from sandbox to hotseat', () => {
+    let state = startedMatch(['heavy', 'heavy']);
+    state = plotPhaseOrder(state, 'g1', 'F');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    expect(state.phase).toBe(2);
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+
+    state = setPlayMode(state, 'hotseat');
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
+    state = plotTurnPhaseOrder(state, 'g1', 3, 'F');
+    state = plotTurnPhaseOrder(state, 'g1', 4, 'F');
+
+    expect(remainingTurnPlotAllowance(state, 'g1')).toMatchObject({
+      allowance: 4,
+      used: 4,
+      remaining: 0,
+    });
+    expect(validateTurnPlot(state, 'g1').ok).toBe(true);
+    expect(() => lockGladiatorPlot(state, 'g1')).not.toThrow();
+  });
+
+  it('blocks ADVANCE_PHASE_STEP until hotseat plots are locked and revealed', () => {
+    let state = acknowledgeHandoff(hotseatMatch());
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'F');
+    state = lockGladiatorPlot(state, 'g1');
+    const start = {...state.gladiators[0].position};
+
+    expect(() => reduce(state, {type: 'ADVANCE_PHASE_STEP'})).toThrow(/lock in secret plots/);
+    expect(state.gladiators[0].position).toEqual(start);
+    expect(state.plotting.revealed).toBe(false);
+    expect(state.executed?.g1?.[1]?.notation).toBeFalsy();
+  });
 });
