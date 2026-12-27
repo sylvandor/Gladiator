@@ -60,7 +60,7 @@ const stumblingThisPhase = (state, gladiator) => {
   return executedOrderIsStumble(executed);
 };
 
-const executedOrderIsStumble = (executed) => {
+export const executedOrderIsStumble = (executed) => {
   if (!executed?.notation) {
     return false;
   }

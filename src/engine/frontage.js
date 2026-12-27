@@ -132,7 +132,7 @@ export const canAttackTarget = (attacker, defender) => {
   if (attacker.posture === 'prone') {
     return false;
   }
-  if (attacker.ensnared) {
+  if (attacker.ensnared || attacker.cannotAttackThisPhase) {
     return false;
   }
   if (!holdsWeapon(attacker)) {
