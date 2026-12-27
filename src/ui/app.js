@@ -71,6 +71,7 @@ import {
   pollOnlineRoomRequest,
   roomCodeFromLocation,
   saveSeatSession,
+  onlineResponseIsCurrent,
   shouldApplyOnlinePayload,
   submitOnlineActionRequest,
   writeRoomQuery,
@@ -159,6 +160,7 @@ export const startApp = () => {
   };
   let selectedIndex = 0;
   let inspectingOtherSheet = false;
+  let onlineEpoch = 0;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -271,8 +273,12 @@ export const startApp = () => {
       return;
     }
     pollInFlight = true;
+    const startedEpoch = onlineEpoch;
     try {
       const payload = await pollOnlineRoomRequest(online.code, online.seatToken, online.version);
+      if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+        return;
+      }
       const previousVersion = online.version;
       applyOnlinePayload(payload);
       if (!payload.unchanged || payload.version !== previousVersion) {
@@ -281,7 +287,9 @@ export const startApp = () => {
         render();
       }
     } catch (error) {
-      showHint(error.message);
+      if (onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+        showHint(error.message);
+      }
     } finally {
       pollInFlight = false;
     }
@@ -296,6 +304,7 @@ export const startApp = () => {
     if (!online?.code || !online?.seatToken) {
       throw new Error('You are not seated in an online room.');
     }
+    const startedEpoch = onlineEpoch;
     const payload = await submitOnlineActionRequest(online.code, online.seatToken, {
       expectedVersion: online.version,
       actionId: newActionId(),
@@ -304,6 +313,9 @@ export const startApp = () => {
         gladiatorId: action.gladiatorId ?? online.gladiatorId,
       },
     });
+    if (!onlineResponseIsCurrent(startedEpoch, onlineEpoch)) {
+      return payload;
+    }
     applyOnlinePayload(payload, {enterMatch: true});
     orderDraft = emptyDraftOrder();
     recoverDraft = false;
@@ -696,6 +708,7 @@ export const startApp = () => {
     stopAutoPlay();
     stopReactionTimer();
     stopPolling();
+    onlineEpoch += 1;
     online = null;
     lobby = null;
     setOnlineViewerId(null);

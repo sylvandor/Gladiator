@@ -20,6 +20,8 @@ import {
   deserializeSaveEnvelope,
   serializeSaveEnvelope,
 } from '../src/engine/persistence.js';
+import {createBrowserSaveStorage} from '../src/ui/browserSaveStorage.js';
+import {onlineResponseIsCurrent} from '../src/ui/onlineClient.js';
 
 const PINNED_NOW = Date.parse('2026-12-27T02:50:00.000Z');
 
@@ -300,5 +302,33 @@ describe('campaign persistence after spending', () => {
     expect(loaded.envelope.campaign.gladiators[0].characteristics.tr)
       .toBe(campaign.gladiators[0].characteristics.tr);
     expect(loaded.envelope.campaign.gladiators[0].experience).toBe(0);
+  });
+
+  it('falls back to memory storage when reading localStorage throws', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        const error = new Error('blocked');
+        error.name = 'SecurityError';
+        throw error;
+      },
+    });
+    try {
+      const storage = createBrowserSaveStorage();
+      storage.setItem('gladiator.save.v1.autosave', '{"ok":true}');
+      expect(storage.getItem('gladiator.save.v1.autosave')).toBe('{"ok":true}');
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(globalThis, 'localStorage', descriptor);
+      } else {
+        delete globalThis.localStorage;
+      }
+    }
+  });
+
+  it('ignores an online response that arrives after a local save is restored', () => {
+    expect(onlineResponseIsCurrent(3, 3)).toBe(true);
+    expect(onlineResponseIsCurrent(3, 4)).toBe(false);
   });
 });

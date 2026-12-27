@@ -5,6 +5,7 @@ import {
   formatCombatLogEntry,
 } from '../src/engine/combatLog.js';
 import {createMatch} from '../src/engine/index.js';
+import {nextCombatLogScroll} from '../src/ui/combatLogView.js';
 
 const match = () => createMatch({
   seed: 1981,
@@ -219,5 +220,22 @@ describe('combat log formatting', () => {
     const lines = combatLogEntries(state, {filter: 'orders', viewer: true});
     expect(lines[0].text).not.toMatch(/\bC\b/);
     expect(lines[0].text).toMatch(/secret/i);
+  });
+
+  it('keeps the combat log scroll position unless the reader was already at the bottom', () => {
+    expect(nextCombatLogScroll({
+      previousScrollTop: 40,
+      previousScrollHeight: 400,
+      previousClientHeight: 120,
+      nextScrollHeight: 460,
+      nextClientHeight: 120,
+    })).toBe(40);
+    expect(nextCombatLogScroll({
+      previousScrollTop: 280,
+      previousScrollHeight: 400,
+      previousClientHeight: 120,
+      nextScrollHeight: 460,
+      nextClientHeight: 120,
+    })).toBe(340);
   });
 });

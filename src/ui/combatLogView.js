@@ -7,10 +7,32 @@ const escapeHtml = (value) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
+export const nextCombatLogScroll = ({
+  previousScrollTop = 0,
+  previousScrollHeight = 0,
+  previousClientHeight = 0,
+  nextScrollHeight = 0,
+  nextClientHeight = 0,
+} = {}) => {
+  const atBottom = previousScrollHeight - previousScrollTop - previousClientHeight <= 8;
+  if (atBottom) {
+    return Math.max(0, nextScrollHeight - nextClientHeight);
+  }
+  return Math.max(0, previousScrollTop);
+};
+
 export const renderCombatLog = (root, state, {filter = 'all', open = true} = {}) => {
   if (!root) {
     return;
   }
+  const previousList = root.querySelector?.('.combat-log__list');
+  const previousScroll = previousList
+    ? {
+      previousScrollTop: previousList.scrollTop,
+      previousScrollHeight: previousList.scrollHeight,
+      previousClientHeight: previousList.clientHeight,
+    }
+    : null;
   const entries = combatLogEntries(state, {filter, viewer: true});
   const filters = COMBAT_LOG_FILTERS.map((item) => `
     <button type="button" class="count-btn${filter === item.id ? ' is-selected' : ''}" data-log-filter="${item.id}" data-testid="log-filter-${item.id}">
@@ -41,4 +63,14 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
       </div>
     </section>
   `;
+  const nextList = root.querySelector?.('.combat-log__list');
+  if (nextList && previousScroll) {
+    nextList.scrollTop = nextCombatLogScroll({
+      ...previousScroll,
+      nextScrollHeight: nextList.scrollHeight,
+      nextClientHeight: nextList.clientHeight,
+    });
+  } else if (nextList) {
+    nextList.scrollTop = nextList.scrollHeight;
+  }
 };

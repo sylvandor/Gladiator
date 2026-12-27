@@ -1,6 +1,14 @@
 import {createMemoryStorage} from '../engine/persistence.js';
 
-export const createBrowserSaveStorage = (storageLike = globalThis.localStorage) => {
+export const defaultBrowserStorage = () => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return null;
+  }
+};
+
+export const createBrowserSaveStorage = (storageLike = defaultBrowserStorage()) => {
   if (!storageLike || typeof storageLike.getItem !== 'function') {
     return createMemoryStorage();
   }
