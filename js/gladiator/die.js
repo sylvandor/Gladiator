@@ -1,21 +1,7 @@
 import {writeText} from '../ui.js';
+import {createSeededRng, rollDice, rolld6} from '../../src/engine/rng.js';
 
-export const rolld6 = (rng = Math.random) => Math.floor(rng() * 6) + 1;
-
-export const rollDice = (count, rng = Math.random) =>
-  [...Array(count)].map(() => rolld6(rng));
-
-// Mulberry32: compact seeded PRNG for deterministic unit tests.
-export const createSeededRng = (seed) => {
-  let state = seed >>> 0;
-  return () => {
-    state += 0x6D2B79F5;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
+export {createSeededRng, rollDice, rolld6};
 
 const writeRoll = (dieNumber, count) => {
   const die = document.getElementById(`die-${dieNumber}`);

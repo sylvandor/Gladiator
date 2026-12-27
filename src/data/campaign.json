@@ -1,0 +1,34 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Campaign Game rules 21-22",
+  "experience": {
+    "formula": "floor((attack CFs - defense CFs) / 3); never negative for a survivor",
+    "missus": 5,
+    "kill": 10,
+    "grantedMissusToOpponent": 15,
+    "slowKillByTurn": { "1": 20, "2": 15, "3": 10, "4": 5, "later": 0 },
+    "fastKillByTurn": { "1": 12, "2": 9, "3": 6, "4": 3, "later": 0 }
+  },
+  "purchases": {
+    "training": 30,
+    "agility": 35,
+    "strength": 35,
+    "constitution": 50,
+    "woundFactors": 25
+  },
+  "healing": {
+    "roll": "2 dice - wounds healed in that area since last match",
+    "permanentLossWhen": "result <= 1",
+    "head": "Constitution reduced by the amount failed",
+    "chestOrGroin": "Wound rating reduced by the amount failed",
+    "arms": "Strength reduced by the amount failed",
+    "legs": "Agility reduced by the amount failed"
+  },
+  "ownership": {
+    "startingStable": 5,
+    "startingSesterces": 10000,
+    "minimumBet": 100,
+    "maximumForcedBet": 1600,
+    "championBonus": 10000,
+    "victoriesToWin": 10
+  }
+}

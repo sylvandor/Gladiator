@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import Cube from '../js/gladiator/cube.js';
-import {STARTING_POSITIONS} from '../js/gladiator/setup/starting_positions.js';
+import {STARTING_POSITIONS, startingPlacement} from '../js/gladiator/setup/starting_positions.js';
 
 const cubeDistance = (a, b) =>
   Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.s - b.s));
@@ -36,5 +36,12 @@ describe('starting positions', () => {
     const [first, second] = STARTING_POSITIONS[2].map((position) => new Cube(position));
 
     expect(cubeDistance(first, second)).toBe(4);
+  });
+
+  it('faces the two starting gladiators toward each other', () => {
+    const [first, second] = startingPlacement(2);
+
+    expect(first.facing).toBe(3);
+    expect(second.facing).toBe(0);
   });
 });

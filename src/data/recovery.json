@@ -1,0 +1,28 @@
+{
+  "source": "Avalon Hill Gladiator (1981) recovery DRMs 12.61 and related tables-card formulas",
+  "success": "Roll a die and add DRMs. A result of 0 or less succeeds (12.61).",
+  "drms": [
+    { "drm": 3, "condition": "Opponent in hex with item to be retrieved" },
+    { "drm": 2, "condition": "Opponent in hex adjacent to item to be retrieved" },
+    { "drm": 1, "condition": "Item is in adjacent hex" },
+    { "drm": 1, "condition": "Recovering gladiator is moving out of hex he began phase in" },
+    { "drm": 1, "condition": "Recovering gladiator is making a Quick (Q) move this phase" },
+    { "drm": 2, "condition": "Recovering gladiator is making a Charge move this phase" },
+    { "drm": 4, "condition": "Recovering gladiator is making a Stumble move this phase" },
+    { "drm": 4, "condition": "Gladiator collided before recovery attempt in this phase; cancels R move" },
+    { "drm": 6, "condition": "Gladiator is ensnared" },
+    { "drm": 1, "condition": "Per recovering gladiator's Stun factor currently in effect" },
+    { "drm": 1, "condition": "Recovering gladiator is heavy" },
+    { "drm": -1, "condition": "Recovering gladiator is light" },
+    { "drm": -2, "condition": "Recovering gladiator is kneeling" },
+    { "drm": -3, "condition": "Item to be recovered is a net" },
+    { "drm": -6, "condition": "Recovering gladiator is making \"R\" standard written move" },
+    { "drm": "-AG", "condition": "Recovering gladiator's current Agility rating" }
+  ],
+  "stumble": {
+    "14.1": "Die - Stun <= 0",
+    "14.2": "[(2 dice - Stun) - (1 x HSB) - (2 x HB)] <= 1",
+    "14.3": "2 dice + AG <= 7",
+    "16.3_endurance": "(die + T#) + (1 if H, -1 if L) - CON >= 6"
+  }
+}

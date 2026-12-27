@@ -1,0 +1,19 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Missus Chart, rulebook 19.2",
+  "columnsAttackCfMinusDefenseCf": [
+    "1 to 15",
+    "16 to 30",
+    "31 to 45",
+    "46 to 60",
+    "61 or more"
+  ],
+  "table": {
+    "1": ["Down", "Down", "Down", "Down", "Down"],
+    "2": ["Down", "Down", "Down", "Down", "Up"],
+    "3": ["Down", "Down", "Down", "Up", "Up"],
+    "4": ["Down", "Down", "Up", "Up", "Up"],
+    "5": ["Down", "Up", "Up", "Up", "Up"],
+    "6": ["Up", "Up", "Up", "Up", "Up"]
+  },
+  "zeroOrLess": "If net attack CFs minus defense CFs is 0 or less, the result is automatically Down (19.21)."
+}

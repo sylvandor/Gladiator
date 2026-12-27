@@ -1,0 +1,23 @@
+{
+  "source": "Avalon Hill Gladiator (1981) counters and tables card formulas",
+  "note": "The 1981 tables card has no separate weapon-statistics table. Equipment is by gladiator type.",
+  "counters": {
+    "1-3": { "type": "heavy", "equipment": "sword and shield" },
+    "4-6": { "type": "medium", "equipment": "sword and shield" },
+    "7-9": { "type": "light", "equipment": "sword and shield" },
+    "10-12": { "type": "retiarius", "equipment": "net and trident", "game": "advanced" }
+  },
+  "trident": {
+    "parryBreak": "2 dice + ST >= 12 breaks trident",
+    "brokenFragment": "die >= 5 = useless; die <= 4 = usable at one hex range (18.6)"
+  },
+  "weaponDrop": "[(3 dice - ST) - NAA] - Arm CF loss <= 0",
+  "shieldDrop": "(3 dice - ST) - NAA <= 0; NAA = Net Attacker Advantage",
+  "dropLocation": "Direction: 1 = Front; others clockwise. Distance: Die - 1",
+  "throwing": "To hit: Die = Distance",
+  "kicking": {
+    "distance": "Die - N (# of written actions)",
+    "success": "positive total moves the object that many hexes",
+    "miss": "0 or less: object remains in the same hex (12.72)"
+  }
+}

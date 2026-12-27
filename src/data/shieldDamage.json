@@ -1,0 +1,14 @@
+{
+  "source": "Avalon Hill Gladiator (1981) rules 10.1-10.3 and tables card formula 10.2",
+  "startingDamagePoints": 17,
+  "formula": "3 dice + ST + CF + 1 if (S*)",
+  "compareTo": "N = number in the rightmost unchecked shield box",
+  "equal": "If the total equals N, check off that rightmost unchecked box (10.2).",
+  "greater": "If the total is greater than N, check off a number of unchecked boxes equal to one plus the excess (10.21).",
+  "less": "If the total is less than N, there is no shield damage (10.22).",
+  "tablesCard": "3 dice + ST + CF + 1 if (S*) >= N",
+  "displays": {
+    "verified": false,
+    "note": "Per-box Shield Display numbers for large and small shields are printed on the 1981 log sheet. They were not included in the verified tables package and are listed here rather than guessed."
+  }
+}

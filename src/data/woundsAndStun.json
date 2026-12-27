@@ -1,0 +1,17 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Wound & Stun Severity Table, rulebook 9.1",
+  "note": "wounds column uses three dice; stun factors column uses two dice",
+  "rows": [
+    { "key": "8 or less", "min": null, "max": 8, "wounds": 0, "stun": 1, "extra": null },
+    { "key": "9 or 10", "min": 9, "max": 10, "wounds": 1, "stun": 2, "extra": null },
+    { "key": "11 or 12", "min": 11, "max": 12, "wounds": 2, "stun": 3, "extra": null },
+    { "key": "13 or 14", "min": 13, "max": 14, "wounds": 3, "stun": 4, "extra": null },
+    { "key": "15", "min": 15, "max": 15, "wounds": 4, "stun": 5, "extra": null },
+    { "key": "16", "min": 16, "max": 16, "wounds": 5, "stun": 6, "extra": null },
+    { "key": "17", "min": 17, "max": 17, "wounds": 6, "stun": 7, "extra": "weaponDrop" },
+    { "key": "18", "min": 18, "max": 18, "wounds": 7, "stun": 8, "extra": "shieldDrop" },
+    { "key": "19 or more", "min": 19, "max": null, "wounds": "kill", "stun": 9, "extra": "prone" }
+  ],
+  "armorDrms": { "A": -8, "B": -6, "C": -3 },
+  "recoveryFromStun": "CON - (die - 1) = Amount"
+}

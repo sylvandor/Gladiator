@@ -1,0 +1,14 @@
+{
+  "source": "Avalon Hill Gladiator (1981) rule 8.2 and cumulative bonuses 8.21-8.24",
+  "diagram": {
+    "verified": false,
+    "note": "Exact hex-by-hex values of the printed 8.2 positional-advantage diagram were not included in the verified tables package. Cumulative bonuses 8.21-8.24 are settled. The diagram itself remains listed rather than guessed."
+  },
+  "cumulative": {
+    "8.21_stumble": 2,
+    "8.22_prone": 4,
+    "8.23_ensnared": 4,
+    "8.24": "These bonuses are cumulative with the normal 8.2 diagram bonus."
+  },
+  "zeroCfAttackOnly": "CFs awarded for positional advantage at 0 CF must be used in attack and cannot be used to defend (9.33)."
+}

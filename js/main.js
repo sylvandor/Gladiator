@@ -1,4 +1,4 @@
-import {STARTING_POSITIONS} from "./gladiator/setup/starting_positions.js";
+import {startingPlacement} from "./gladiator/setup/starting_positions.js";
 import {ACTIONS, SA} from "./gladiator/game/movement.js";
 import {clear, drawGladiator, drawGrid} from "./gladiator/grid.js";
 import {bindDiceUi, roll} from "./gladiator/die.js";
@@ -81,7 +81,9 @@ const drawMap = () => {
 };
 
 const players = 4;
-const gladiators = STARTING_POSITIONS[players].map(pos => new Gladiator(pos, 0))
+const gladiators = startingPlacement(players).map(({position, facing}) =>
+  new Gladiator([position.q, position.r, position.s], facing),
+);
 drawMap();
 
 

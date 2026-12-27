@@ -1,0 +1,37 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Combat Results Table, rulebook 8.5 and Tables Back",
+  "columnsNetAttackerAdvantage": [0, 1, 2, 3, 4, 5],
+  "rows": [
+    { "key": "3 or less", "min": null, "max": 3, "results": ["M", "-", "-", "-", "-", "S"] },
+    { "key": "4", "min": 4, "max": 4, "results": ["-", "-", "-", "-", "S", "S"] },
+    { "key": "5", "min": 5, "max": 5, "results": ["-", "-", "-", "S", "S", "S"] },
+    { "key": "6", "min": 6, "max": 6, "results": ["-", "-", "S", "S", "S", "S*"] },
+    { "key": "7", "min": 7, "max": 7, "results": ["-", "S", "S", "S", "S*", "P"] },
+    { "key": "8", "min": 8, "max": 8, "results": ["S", "S", "S", "S*", "P", "P"] },
+    { "key": "9", "min": 9, "max": 9, "results": ["S", "S", "S*", "P", "P", "P*"] },
+    { "key": "10", "min": 10, "max": 10, "results": ["S", "S*", "P", "P", "P*", "H"] },
+    { "key": "11", "min": 11, "max": 11, "results": ["S*", "P", "P", "P*", "H", "H"] },
+    { "key": "12", "min": 12, "max": 12, "results": ["P", "P", "P*", "H", "H", "H+1"] },
+    { "key": "13", "min": 13, "max": 13, "results": ["P", "P*", "H", "H", "H+1", "H+2"] },
+    { "key": "14", "min": 14, "max": 14, "results": ["P*", "H", "H", "H+1", "H+2", "H+3"] },
+    { "key": "15", "min": 15, "max": 15, "results": ["H", "H", "H+1", "H+2", "H+3", "H+4"] },
+    { "key": "16", "min": 16, "max": 16, "results": ["H", "H+1", "H+2", "H+3", "H+4", "H+5"] },
+    { "key": "17", "min": 17, "max": 17, "results": ["H+1", "H+2", "H+3", "H+4", "H+5", "H+6"] },
+    { "key": "18", "min": 18, "max": 18, "results": ["H+2", "H+3", "H+4", "H+5", "H+6", "H+7"] }
+  ],
+  "columnRules": {
+    "equal": "When attacker CF equals defender CF, use column 0 with no dice adjustment.",
+    "8.51": "If the CF comparison is less than (<) zero, use the zero column and deduct one from the dice roll for each CF the comparison is less than 0.",
+    "8.52": "If the CF comparison is greater than (>) five, use the '5' column and add one to the dice roll for each additional CF greater than five. Modified roll 19 = H+8, 20 = H+9, etc."
+  },
+  "results": {
+    "M": "Missed badly",
+    "-": "No effect",
+    "S": "Shield hit",
+    "S*": "Shield edge hit",
+    "P": "Parried with weapon",
+    "P*": "Parried with weapon and shield",
+    "H": "Body hit",
+    "H+#": "Body hit with +# wound DRM"
+  }
+}
