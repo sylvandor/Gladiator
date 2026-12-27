@@ -120,6 +120,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -449,7 +450,11 @@ export const startApp = () => {
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex, {canvas, orderDraft});
-    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {pinSelected: combatResolving});
+    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {
+      pinSelected: combatResolving,
+      scrollSelected: scrollLogSheet,
+    });
+    scrollLogSheet = false;
     if (focusedArea) {
       combatRoot.querySelectorAll(`[data-combat-area="${focusedArea}"]`).forEach((row) => {
         row.classList.add('is-focused');
@@ -561,6 +566,7 @@ export const startApp = () => {
       return;
     }
     selectedIndex = index;
+    scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();

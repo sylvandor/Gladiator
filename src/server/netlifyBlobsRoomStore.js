@@ -62,7 +62,11 @@ export const createNetlifyBlobsRoomStore = async () => {
     const {getStore} = await import('@netlify/blobs');
     const store = getStore({name: STORE_NAME, consistency: 'strong'});
     return new NetlifyBlobsRoomStore(store);
-  } catch {
-    return null;
+  } catch (error) {
+    console.error({
+      code: 'NETLIFY_BLOBS_INIT_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
+    throw error;
   }
 };
