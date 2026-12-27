@@ -15,21 +15,26 @@ const escapeHtml = (value) =>
 const playerNumber = (state, gladiatorId) =>
   (state.gladiators ?? []).findIndex((gladiator) => gladiator.id === gladiatorId) + 1;
 
+const combatAllocationActive = (state) =>
+  state.plotting?.stage === 'combatHandoff' || state.plotting?.stage === 'combatAllocating';
+
+const currentActorId = (state) => (
+  combatAllocationActive(state)
+    ? (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId)
+    : (state.plotting?.currentGladiatorId ?? state.combat?.currentGladiatorId)
+);
+
 export const viewerState = (state) => {
   const combatHidden = Boolean(state.combat) && !state.combat.revealed;
   if (state.playMode !== 'hotseat' || (state.plotting?.revealed && !combatHidden)) {
     return state;
   }
-  const viewerId = state.combat?.currentGladiatorId
-    ?? state.plotting?.currentGladiatorId
-    ?? state.gladiators[0]?.id;
+  const viewerId = currentActorId(state) ?? state.gladiators[0]?.id;
   return viewerId ? getRedactedStateForPlayer(state, viewerId) : state;
 };
 
 export const currentPlotter = (state) =>
-  state.gladiators.find((gladiator) =>
-    gladiator.id === (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId),
-  ) ?? null;
+  state.gladiators.find((gladiator) => gladiator.id === currentActorId(state)) ?? null;
 
 export const renderPrivacyCurtain = (root, state) => {
   const plotHandoff = state.playMode === 'hotseat' && state.plotting?.stage === 'handoff';
