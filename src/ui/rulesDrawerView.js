@@ -4,6 +4,7 @@ import {
   rulesReferenceTables,
   searchRulesReference,
 } from '../data/rulesReference.js';
+import {ACTION_GUIDE} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -29,8 +30,15 @@ const tablesForSection = (sectionId) => {
   if (sectionId === 'actions') {
     return tableHtml(
       'Standard actions',
-      ['Code', 'Action', 'Specials allowed'],
+      ['1981 notation', 'Action', 'Specials allowed'],
       data.actions.rows.map((row) => [row.code, row.name, row.specialAllowed]),
+    );
+  }
+  if (sectionId === 'action-guide') {
+    return tableHtml(
+      'Movement actions',
+      ['Action', 'What it does', '1981 notation'],
+      ACTION_GUIDE.map((entry) => [entry.name, entry.meaning, entry.notation]),
     );
   }
   if (sectionId === 'crt') {

@@ -5,6 +5,7 @@ import {
   validateTurnPlot,
 } from '../engine/index.js';
 import {combatResolutionActorId} from './format.js';
+import {formatOrderPlain, plainOrderHint} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -180,7 +181,7 @@ export const renderPrivacyCurtain = (root, state) => {
       <p class="eyebrow">Pass the device</p>
       <h2>Pass device to Player ${number} (${escapeHtml(gladiator?.name ?? 'Gladiator')})</h2>
       <p>${replot
-        ? `Tap Ready to rewrite Phase ${state.phase} as KN or RO after falling prone (15.7).`
+        ? `Tap Ready to rewrite Phase ${state.phase} as kneel or roll after falling prone (15.7).`
         : `Tap Ready to plot Turn ${state.turn}. Previous orders stay hidden until every living gladiator has locked in.`}</p>
       <button type="button" class="primary-btn" id="handoff-ready" data-testid="handoff-ready">
         ${replot ? `Ready to rewrite Phase ${state.phase}` : `Ready to plot Turn ${state.turn}`}
@@ -204,11 +205,13 @@ export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = fal
   const phaseNumbers = replot ? [state.phase] : [1, 2, 3, 4, 5, 6, 7, 8];
   const phases = phaseNumbers.map((phase) => {
     const notation = state.plots?.[gladiator.id]?.[phase]?.notation ?? '';
+    const hidden = Boolean(state.plots?.[gladiator.id]?.[phase]?.hidden);
+    const label = hidden ? 'Hidden' : formatOrderPlain(notation);
     return `
       <button type="button" class="plot-cell${phase === selectedPhase ? ' is-selected' : ''}${notation ? ' is-filled' : ''}"
         data-plot-phase="${phase}" data-testid="plot-phase-${phase}">
         <span>Phase ${phase}</span>
-        <strong>${escapeHtml(notation || 'Wait')}</strong>
+        <strong>${escapeHtml(label)}</strong>
       </button>
     `;
   }).join('');
@@ -223,22 +226,22 @@ export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = fal
         <p class="allowance-chip" data-testid="plot-allowance">${escapeHtml(turnPlotAllowanceLabel(state, gladiator.id))}</p>
       </header>
       <p class="plot-strip__hint">${replot
-        ? `You fell prone and survived the fall phase. Rewrite Phase ${state.phase} as KN or RO with a direction, then lock in. The earlier order for this phase is replaced.`
-        : 'Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1). Recovery is optional: check Attempt recovery before assigning a phase, or plot R.'}</p>
+        ? `You fell prone and survived the fall phase. Rewrite Phase ${state.phase} as kneel or roll with a direction, then lock in. The earlier order for this phase is replaced.`
+        : 'Write phases 1–8 up to the movement allowance. Blank phases are Wait and do not spend a move (errata 6.1). Recovery is optional: check Attempt recovery before assigning a phase, or choose Recover.'}</p>
       ${replot ? '' : `<label class="recover-toggle">
         <input type="checkbox" id="attempt-recovery-plot" data-testid="attempt-recovery-plot"${recoverChecked ? ' checked' : ''} />
         Attempt recovery this phase (12.61)
       </label>`}
       <div class="plot-strip__grid">${phases}</div>
       <p class="plot-strip__status">${allowance.remaining} of ${allowance.allowance} movement phases left. Selected phase ${selectedPhase}.</p>
-      ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(validation.errors[0])}</p>`}
+      ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(plainOrderHint(validation.errors[0]))}</p>`}
       <div class="phase-actions">
         <button type="button" id="assign-phase" data-testid="assign-phase">Assign to Phase ${selectedPhase}</button>
         ${replot ? '' : '<button type="button" id="rest-phase" data-testid="rest-phase">Rest / Wait</button>'}
         <button type="button" id="clear-phase" data-testid="clear-phase">Clear Phase</button>
         <button type="button" id="undo-plot" data-testid="undo-plot">Undo</button>
         ${replot ? '' : '<button type="button" id="clear-plot" data-testid="clear-plot">Clear Plot</button>'}
-        <button type="button" class="primary-btn" id="lock-plot" data-testid="lock-plot">${replot ? 'Lock In KN / RO' : 'Lock In Plot'}</button>
+        <button type="button" class="primary-btn" id="lock-plot" data-testid="lock-plot">${replot ? 'Lock in kneel or roll' : 'Lock In Plot'}</button>
       </div>
     </section>
   `;
@@ -260,7 +263,8 @@ export const renderResolutionBar = (root, state) => {
   const revealed = state.gladiators
     .filter((gladiator) => gladiator.alive !== false && !gladiator.leftArena)
     .map((gladiator) => {
-      const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
+      const plot = state.plots?.[gladiator.id]?.[state.phase];
+      const notation = plot?.hidden ? 'Hidden' : formatOrderPlain(plot?.notation || '');
       return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
     }).join('');
 
@@ -301,13 +305,13 @@ const logLine = (entry, state) => {
     case 'turnPhasePlotted':
       return entry.hidden
         ? `${name ?? 'Opponent'} wrote a secret phase order.`
-        : `${name ?? 'Gladiator'} plotted phase ${entry.phase}: ${entry.notation || 'Wait'}.`;
+        : `${name ?? 'Gladiator'} plotted phase ${entry.phase}: ${formatOrderPlain(entry.notation || '')}.`;
     case 'turnPlotLocked':
       return `${name ?? 'Gladiator'} locked in a turn plot.`;
     case 'proneReplotStarted':
-      return `Phase ${entry.phase}: a prone gladiator must rewrite KN or RO (15.7).`;
+      return `Phase ${entry.phase}: a prone gladiator must rewrite the phase as kneel or roll (15.7).`;
     case 'proneReplotLocked':
-      return `${name ?? 'Gladiator'} rewrote phase ${entry.phase} as ${entry.notation || 'Wait'} (15.7).`;
+      return `${name ?? 'Gladiator'} rewrote phase ${entry.phase} as ${formatOrderPlain(entry.notation || '')} (15.7).`;
     case 'proneReplotCompleted':
       return `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`;
     case 'turnPlotsRevealed':
@@ -315,14 +319,14 @@ const logLine = (entry, state) => {
     case 'phaseOrdersRevealed': {
       const parts = Object.entries(entry.orders ?? {}).map(([id, notation]) => {
         const gladiator = state.gladiators.find((item) => item.id === id);
-        return `${gladiator?.name ?? id}: ${notation || 'Wait'}`;
+        return `${gladiator?.name ?? id}: ${formatOrderPlain(notation || '')}`;
       });
       return `Phase ${entry.phase} revealed — ${parts.join(' · ')}`;
     }
     case 'movementExecuted':
-      return `${name ?? 'Gladiator'} executed ${entry.notation || 'no movement'}.`;
+      return `${name ?? 'Gladiator'} executed ${entry.notation ? formatOrderPlain(entry.notation) : 'no movement'}.`;
     case 'illegalOrderTreatedAsNoMovement':
-      return `${name ?? 'Gladiator'} wrote an illegal order (${entry.notation}); treated as no movement (6.6).`;
+      return `${name ?? 'Gladiator'} wrote an illegal order (${formatOrderPlain(entry.notation || '')}); treated as no movement (6.6).`;
     case 'collisionsDetected': {
       const parts = (entry.collisions ?? []).map((collision) => {
         const names = (collision.gladiatorIds ?? []).map((id) =>
@@ -372,7 +376,7 @@ const logLine = (entry, state) => {
     case 'aiTurnPlotted': {
       const phases = Object.entries(entry.phases ?? {})
         .filter(([, notation]) => notation)
-        .map(([phase, notation]) => `P${phase} ${notation}`)
+        .map(([phase, notation]) => `Phase ${phase}: ${formatOrderPlain(notation)}`)
         .join(', ');
       return entry.hidden || !phases
         ? `${name ?? 'AI'} (${entry.style ?? 'balanced'} AI) locked a secret turn plot.`

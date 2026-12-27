@@ -83,6 +83,13 @@ import {createBrowserSaveStorage} from './browserSaveStorage.js';
 import {renderResumeBanner, renderSavePanel} from './saveLoadView.js';
 import {renderCombatLog} from './combatLogView.js';
 import {renderRulesDrawer} from './rulesDrawerView.js';
+import {
+  actionButtonLabel,
+  actionExplanation,
+  formatOrderPlain,
+  plainOrderHint,
+  visibleActionControls,
+} from './actionCatalog.js';
 
 let recoverDraft = false;
 let netEscapeDraft = {netFree: 0, cf: 0};
@@ -163,6 +170,7 @@ export const startApp = () => {
   let onlineEpoch = 0;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
+  let lastSelectedAction = null;
   let selectedPhase = 1;
   let plotHistory = [];
   let autoPlayTimer = null;
@@ -193,8 +201,9 @@ export const startApp = () => {
   };
 
   const showHint = (message) => {
-    hint.hidden = !message;
-    hint.textContent = message ?? '';
+    const text = plainOrderHint(message ?? '');
+    hint.hidden = !text;
+    hint.textContent = text;
   };
 
   const showView = () => {
@@ -388,36 +397,114 @@ export const startApp = () => {
     reactionTimer = setInterval(tickReactionClock, 250);
   };
 
-  const syncOrderButtons = () => {
+  const applyActionButtonLabels = () => {
     document.querySelectorAll('[data-standard]').forEach((button) => {
+      button.textContent = actionButtonLabel({standard: button.dataset.standard});
+    });
+    document.querySelectorAll('[data-roll]').forEach((button) => {
+      button.textContent = actionButtonLabel({roll: button.dataset.roll});
+    });
+    document.querySelectorAll('[data-special]').forEach((button) => {
+      button.textContent = actionButtonLabel({special: button.dataset.special});
+    });
+    document.querySelectorAll('[data-turn-before]').forEach((button) => {
+      button.textContent = actionButtonLabel({turnBefore: button.dataset.turnBefore});
+    });
+    document.querySelectorAll('[data-turn-after]').forEach((button) => {
+      button.textContent = actionButtonLabel({turnAfter: button.dataset.turnAfter});
+    });
+    document.querySelectorAll('[data-kick]').forEach((button) => {
+      button.textContent = actionButtonLabel({kick: Number(button.dataset.kick)});
+    });
+    document.querySelectorAll('[data-lay]').forEach((button) => {
+      button.textContent = actionButtonLabel({lay: Number(button.dataset.lay)});
+    });
+  };
+
+  const plottingActor = () => {
+    if (isSecretPlay(game) && game.plotting?.stage === 'plotting') {
+      return currentPlotter(game) ?? selectedGladiator();
+    }
+    return selectedGladiator();
+  };
+
+  const currentActionVisibility = () => {
+    const actor = plottingActor();
+    const fullTurnPlot = isSecretPlay(game)
+      && game.plotting?.stage === 'plotting'
+      && !game.plotting?.replot;
+    return visibleActionControls(game, actor, {
+      fullTurnPlot,
+      replot: Boolean(game.plotting?.replot),
+    });
+  };
+
+  const syncActionExplanation = () => {
+    const node = document.getElementById('action-explanation');
+    if (!node) {
+      return;
+    }
+    node.textContent = lastSelectedAction
+      ? actionExplanation(lastSelectedAction)
+      : 'Select an action to see what it does.';
+  };
+
+  const syncChromeOffset = () => {
+    const chrome = document.querySelector('.app-chrome');
+    if (chrome) {
+      document.documentElement.style.setProperty('--app-chrome-height', `${chrome.offsetHeight}px`);
+    }
+  };
+
+  const syncOrderButtons = () => {
+    applyActionButtonLabels();
+    const visible = currentActionVisibility();
+    document.querySelectorAll('[data-standard]').forEach((button) => {
+      const allowed = visible.standards.includes(button.dataset.standard);
+      button.hidden = !allowed;
       button.classList.toggle('is-selected', button.dataset.standard === orderDraft.standard);
     });
     document.querySelectorAll('[data-roll]').forEach((button) => {
+      button.hidden = !visible.roll;
       button.classList.toggle('is-selected', button.dataset.roll === orderDraft.rollDirection);
     });
-    document.getElementById('roll-directions').hidden = orderDraft.standard !== 'RO';
-    document.getElementById('quick-move').classList.toggle('is-selected', orderDraft.quick);
+    document.getElementById('roll-directions').hidden = !visible.roll || orderDraft.standard !== 'RO';
+    const quickMove = document.getElementById('quick-move');
+    if (quickMove) {
+      quickMove.hidden = !visible.quick;
+      quickMove.classList.toggle('is-selected', orderDraft.quick);
+    }
     document.querySelectorAll('[data-turn-before]').forEach((button) => {
+      button.hidden = !visible.turns;
       const count = orderDraft.turnsBefore.filter((turn) => turn === button.dataset.turnBefore).length;
       button.classList.toggle('is-selected', count > 0);
     });
     document.querySelectorAll('[data-turn-after]').forEach((button) => {
+      button.hidden = !visible.turns;
       const count = orderDraft.turnsAfter.filter((turn) => turn === button.dataset.turnAfter).length;
       button.classList.toggle('is-selected', count > 0);
     });
+    const kickDirections = document.getElementById('kick-directions');
+    if (kickDirections) {
+      kickDirections.hidden = !visible.kick;
+    }
     document.querySelectorAll('[data-kick]').forEach((button) => {
+      button.hidden = !visible.kick;
       button.classList.toggle('is-selected', Number(button.dataset.kick) === orderDraft.kick);
     });
     document.querySelectorAll('[data-special]').forEach((button) => {
       if (button.dataset.special === 'Q') {
         return;
       }
+      const show = button.dataset.special === 'RN' ? visible.repel : visible.nets;
+      button.hidden = !show;
       button.classList.toggle('is-selected', button.dataset.special === orderDraft.net);
     });
     document.querySelectorAll('[data-lay]').forEach((button) => {
+      button.hidden = !visible.lay;
       button.classList.toggle('is-selected', orderDraft.net === 'LN' && Number(button.dataset.lay) === orderDraft.layHex);
     });
-    const actor = selectedGladiator();
+    const actor = plottingActor();
     const canNet = Boolean(actor?.net?.held && !actor.net?.dropped && !actor.ensnared);
     document.querySelectorAll('[data-special="TN"], [data-special="SN"], [data-lay]').forEach((button) => {
       button.disabled = !canNet;
@@ -426,7 +513,9 @@ export const startApp = () => {
     if (rn) {
       rn.disabled = Boolean(actor?.ensnared);
     }
-    preview.textContent = `Draft: ${notationFromDraft(orderDraft) || '—'}`;
+    const draftNotation = notationFromDraft(orderDraft);
+    preview.textContent = `Draft: ${draftNotation ? formatOrderPlain(draftNotation) : '—'}`;
+    syncActionExplanation();
   };
 
   const refreshDraftHint = () => {
@@ -591,7 +680,7 @@ export const startApp = () => {
       document.getElementById('allowance-label').textContent =
         `${gladiator.name}: ${allowance.remaining}/${allowance.allowance} ${gladiator.type}`;
       const plotted = game.plots?.[gladiator.id]?.[selectedPhase]?.notation;
-      document.getElementById('plot-label').textContent = `Phase ${selectedPhase}: ${plotted || 'Wait'}`;
+      document.getElementById('plot-label').textContent = `Phase ${selectedPhase}: ${formatOrderPlain(plotted || '')}`;
     } else {
       document.getElementById('allowance-label').textContent = gladiator
         ? `${gladiator.name}: ${remainingAllowance(gladiator)} of ${gladiator.moveAllowance} phases left`
@@ -599,7 +688,7 @@ export const startApp = () => {
       const plotted = visible.plots?.[gladiator?.id]?.[game.phase];
       document.getElementById('plot-label').textContent = plotted?.hidden
         ? 'Order: hidden'
-        : `Order: ${plotted?.notation || 'none'}`;
+        : `Order: ${plotted?.notation ? formatOrderPlain(plotted.notation) : 'none'}`;
     }
 
     document.getElementById('advance-phase').textContent =
@@ -618,7 +707,7 @@ export const startApp = () => {
     arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
       fieldset.hidden = combatResolving;
     });
-    ['plot-helper', 'order-preview'].forEach((id) => {
+    ['plot-helper', 'order-preview', 'action-explanation', 'open-action-guide'].forEach((id) => {
       const node = document.getElementById(id);
       if (node) {
         node.hidden = combatResolving;
@@ -674,6 +763,7 @@ export const startApp = () => {
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
     matchRoot.classList.toggle('is-resolving', resolving || Boolean(game.combat));
+    syncChromeOffset();
     syncOrderButtons();
     if (plotting) {
       startReactionTimer();
@@ -742,6 +832,7 @@ export const startApp = () => {
       query: rulesQuery,
       sectionId: rulesSection,
     });
+    syncChromeOffset();
   };
 
   const render = ({scrollTop = false} = {}) => {
@@ -1497,8 +1588,18 @@ export const startApp = () => {
       return;
     }
 
+    if (button.id === 'open-action-guide') {
+      rulesOpen = true;
+      savePanelOpen = false;
+      rulesSection = 'action-guide';
+      rulesQuery = '';
+      renderChrome();
+      rulesRoot?.querySelector('.rules-section')?.scrollIntoView({block: 'start'});
+      return;
+    }
     if (button.dataset.standard) {
       orderDraft.standard = button.dataset.standard;
+      lastSelectedAction = {standard: button.dataset.standard};
       if (orderDraft.standard !== 'RO') {
         orderDraft.rollDirection = null;
       }
@@ -1510,6 +1611,7 @@ export const startApp = () => {
     if (button.dataset.roll) {
       orderDraft.standard = 'RO';
       orderDraft.rollDirection = button.dataset.roll;
+      lastSelectedAction = {roll: button.dataset.roll};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1517,6 +1619,7 @@ export const startApp = () => {
     }
     if (button.dataset.special === 'Q') {
       orderDraft.quick = !orderDraft.quick;
+      lastSelectedAction = {special: 'Q'};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1524,6 +1627,7 @@ export const startApp = () => {
     }
     if (button.dataset.turnBefore) {
       orderDraft.turnsBefore = [...orderDraft.turnsBefore, button.dataset.turnBefore];
+      lastSelectedAction = {turnBefore: button.dataset.turnBefore};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1531,6 +1635,7 @@ export const startApp = () => {
     }
     if (button.dataset.turnAfter) {
       orderDraft.turnsAfter = [...orderDraft.turnsAfter, button.dataset.turnAfter];
+      lastSelectedAction = {turnAfter: button.dataset.turnAfter};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1539,6 +1644,7 @@ export const startApp = () => {
     if (button.dataset.kick) {
       const kick = Number(button.dataset.kick);
       orderDraft.kick = orderDraft.kick === kick ? null : kick;
+      lastSelectedAction = {kick};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1547,6 +1653,7 @@ export const startApp = () => {
     if (button.dataset.lay) {
       orderDraft.net = 'LN';
       orderDraft.layHex = Number(button.dataset.lay);
+      lastSelectedAction = {lay: Number(button.dataset.lay)};
       syncOrderButtons();
       refreshDraftHint();
       refreshArenaPreview();
@@ -1554,6 +1661,7 @@ export const startApp = () => {
     }
     if (button.dataset.special) {
       orderDraft.net = orderDraft.net === button.dataset.special ? null : button.dataset.special;
+      lastSelectedAction = {special: button.dataset.special};
       if (orderDraft.net !== 'LN') {
         orderDraft.layHex = null;
       }
@@ -2015,6 +2123,14 @@ export const startApp = () => {
     savePanelOpen = false;
     renderChrome();
   });
+  document.getElementById('open-action-guide')?.addEventListener('click', () => {
+    rulesOpen = true;
+    savePanelOpen = false;
+    rulesSection = 'action-guide';
+    rulesQuery = '';
+    renderChrome();
+    rulesRoot?.querySelector('.rules-section')?.scrollIntoView({block: 'start'});
+  });
 
   document.addEventListener('click', (event) => {
     const saveButton = event.target.closest('[data-save-action]');
@@ -2073,6 +2189,8 @@ export const startApp = () => {
       next.setSelectionRange(cursor, cursor);
     }
   });
+
+  window.addEventListener('resize', syncChromeOffset);
 
   const bootRoom = roomCodeFromLocation();
   if (bootRoom) {

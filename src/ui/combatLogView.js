@@ -1,4 +1,5 @@
 import {COMBAT_LOG_FILTERS, combatLogEntries} from '../engine/combatLog.js';
+import {formatOrderPlain} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -21,6 +22,18 @@ export const nextCombatLogScroll = ({
   return Math.max(0, previousScrollTop);
 };
 
+const ORDER_TEXT = /\b(?:(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))+|(?:(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))*)(?:RO-(?:FL|FR|BL|BR)|SFL|SFR|SBL|SBR|KN|[FBCXSR])(?:\((?:LN[123]|K[1-6]|TN|SN|RN|Q|L|R)\))*)\b/g;
+
+export const plainCombatLogText = (formatted) => {
+  if (!formatted || (formatted.category !== 'orders' && formatted.category !== 'movement')) {
+    return formatted;
+  }
+  return {
+    ...formatted,
+    text: String(formatted.text).replace(ORDER_TEXT, (chunk) => formatOrderPlain(chunk)),
+  };
+};
+
 export const renderCombatLog = (root, state, {filter = 'all', open = true} = {}) => {
   if (!root) {
     return;
@@ -33,7 +46,7 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
       previousClientHeight: previousList.clientHeight,
     }
     : null;
-  const entries = combatLogEntries(state, {filter, viewer: true});
+  const entries = combatLogEntries(state, {filter, viewer: true}).map(plainCombatLogText);
   const filters = COMBAT_LOG_FILTERS.map((item) => `
     <button type="button" class="count-btn${filter === item.id ? ' is-selected' : ''}" data-log-filter="${item.id}" data-testid="log-filter-${item.id}">
       ${escapeHtml(item.label)}

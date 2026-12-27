@@ -2,6 +2,7 @@ import {matchLogSheets} from '../engine/index.js';
 import {renderBodySilhouette} from './silhouetteView.js';
 import {display8Categories} from './visualMap.js';
 import {logSheetsForDisplay} from './format.js';
+import {formatOrderPlain} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -101,9 +102,12 @@ const logSheetCard = (sheet, selected, focusedArea) => `
     </section>
     <section class="plot-block">
       <h3>Turn Plot</h3>
-      <div class="plot-row">${(sheet.turnPlot ?? [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({phase: n, notation: ''}))).map((entry) => `
-        <i class="${entry.current ? 'is-current' : ''}${entry.hidden ? ' is-hidden' : ''}" title="Phase ${entry.phase}">${escapeHtml(entry.hidden ? '?' : (entry.notation || entry.phase))}</i>
-      `).join('')}</div>
+      <div class="plot-row">${(sheet.turnPlot ?? [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({phase: n, notation: ''}))).map((entry) => {
+        const plain = entry.hidden ? 'Hidden' : (entry.notation ? formatOrderPlain(entry.notation) : String(entry.phase));
+        return `
+        <i class="${entry.current ? 'is-current' : ''}${entry.hidden ? ' is-hidden' : ''}" title="Phase ${entry.phase}: ${escapeHtml(plain)}">${escapeHtml(plain)}</i>
+      `;
+      }).join('')}</div>
     </section>
   </article>
 `;
