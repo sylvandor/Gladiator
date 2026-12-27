@@ -1,5 +1,12 @@
 import {silhouetteModel} from './visualMap.js';
 
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
 const REGION_SHAPES = {
   head: '<ellipse cx="60" cy="28" rx="16" ry="18" />',
   chest: '<path d="M38 50 h44 l6 28 h-56 z" />',
@@ -49,14 +56,14 @@ export const renderBodySilhouette = (sheet, focusedArea = null) => {
           ${REGION_SHAPES[region.id]}
         </g>
         <g class="silhouette-tap" fill="transparent">${REGION_HITS[region.id]}</g>
-        ${region.armor.present ? ARMOR_SHAPES[region.id] : ''}
+        ${(region.id === 'head' ? region.armor.helmet : region.armor.present) ? ARMOR_SHAPES[region.id] : ''}
       </g>
     `;
   }).join('');
 
   return `
     <figure class="body-silhouette" data-gladiator-index="${sheet.index}">
-      <svg viewBox="0 0 120 180" role="img" aria-label="${sheet.name} body-area silhouette">
+      <svg viewBox="0 0 120 180" role="img" aria-label="${escapeHtml(sheet.name)} body-area silhouette">
         <ellipse class="silhouette-shadow" cx="60" cy="168" rx="28" ry="6" />
         ${parts}
       </svg>

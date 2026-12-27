@@ -28,8 +28,11 @@ export const WOUND_SEVERITY_COLORS = {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-export const playerPalette = (index = 0) =>
-  PLAYER_PALETTES[((Number(index) % PLAYER_PALETTES.length) + PLAYER_PALETTES.length) % PLAYER_PALETTES.length];
+export const playerPalette = (index = 0) => {
+  const numeric = Number(index);
+  const safeIndex = Number.isFinite(numeric) ? numeric : 0;
+  return PLAYER_PALETTES[((safeIndex % PLAYER_PALETTES.length) + PLAYER_PALETTES.length) % PLAYER_PALETTES.length];
+};
 
 export const gladiatorInitials = (name, fallback = '?') => {
   const parts = String(name ?? '')
@@ -46,7 +49,8 @@ export const gladiatorInitials = (name, fallback = '?') => {
 };
 
 export const facingAngle = (facing = 0) => {
-  const index = ((Number(facing) % 6) + 6) % 6;
+  const numeric = Number(facing);
+  const index = Number.isFinite(numeric) ? ((numeric % 6) + 6) % 6 : 0;
   return -Math.PI / 2 + index * (Math.PI / 3);
 };
 
@@ -97,7 +101,9 @@ export const tokenState = (gladiator = {}, index = 0) => {
     initials: gladiatorInitials(gladiator.name, String(index + 1)),
     name: gladiator.name ?? `Gladiator ${index + 1}`,
     cf: gladiator.cf?.current ?? gladiator.cfCurrent ?? 0,
-    facing: ((Number(gladiator.facing ?? 0) % 6) + 6) % 6,
+    facing: Number.isFinite(Number(gladiator.facing))
+      ? ((Number(gladiator.facing) % 6) + 6) % 6
+      : 0,
     facingAngle: facingAngle(gladiator.facing ?? 0),
     posture,
     stunned: stun > 0 && posture !== 'dead' && posture !== 'unconscious',
@@ -110,10 +116,15 @@ export const tokenState = (gladiator = {}, index = 0) => {
   };
 };
 
-export const droppedItemVisual = (item = {}) => {
+export const droppedItemVisual = (item = {}, owner = null) => {
   const kind = item.kind === 'shield' || item.kind === 'net' ? item.kind : 'weapon';
+  const weaponKind = item.weaponKind ?? owner?.weapon?.kind ?? 'sword';
+  const shieldSize = item.size ?? owner?.shield?.size ?? 'large';
   return {
     kind,
+    weaponKind: weaponKind === 'trident' || weaponKind === 'spear' ? weaponKind : 'sword',
+    shieldSize: shieldSize === 'small' ? 'small' : 'large',
+    ruined: Boolean(item.ruined),
     label: kind === 'shield' ? 'Dropped shield' : kind === 'net' ? 'Dropped net' : 'Dropped weapon',
   };
 };
@@ -212,7 +223,7 @@ export const combatFrontage = (facing = 0) => {
 };
 
 export const hexHoverLabel = (hex, {compact = false} = {}) => {
-  if (!hex) {
+  if (!hex || ![hex.q, hex.r, hex.s].every((value) => Number.isFinite(Number(value)))) {
     return '';
   }
   return compact ? `${hex.q},${hex.r}` : `${hex.q},${hex.r},${hex.s}`;

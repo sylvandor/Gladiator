@@ -189,15 +189,6 @@ const drawHexFill = (ctx, hex, fill, stroke) => {
 };
 
 const drawOverlays = (ctx, overlays = {}) => {
-  (overlays.path ?? []).forEach((hex, index) => {
-    drawHexFill(
-      ctx,
-      hex,
-      index === 0 ? 'rgba(196, 163, 90, 0.18)' : 'rgba(196, 163, 90, 0.38)',
-      '#8b1e1e',
-    );
-  });
-
   const selected = overlays.selected;
   if (selected?.position) {
     const frontage = combatFrontage(selected.facing ?? 0);
@@ -212,6 +203,15 @@ const drawOverlays = (ctx, overlays = {}) => {
     });
     drawHexFill(ctx, selected.position, 'rgba(196, 163, 90, 0.16)', selected.color ?? '#8b1e1e');
   }
+
+  (overlays.path ?? []).forEach((hex, index) => {
+    drawHexFill(
+      ctx,
+      hex,
+      index === 0 ? 'rgba(196, 163, 90, 0.22)' : 'rgba(232, 196, 74, 0.55)',
+      '#8b1e1e',
+    );
+  });
 
   if (hoverHex) {
     drawHexFill(ctx, hoverHex, 'rgba(255, 255, 255, 0.12)', '#5c4328');
@@ -328,35 +328,50 @@ const drawShield = (ctx, shield, scale) => {
   ctx.restore();
 };
 
-const drawDroppedItem = (ctx, item) => {
+const drawDroppedItem = (ctx, item, state = {}) => {
   if (!item.position) {
     return;
   }
-  const visual = droppedItemVisual(item);
+  const owner = (state.gladiators ?? []).find((gladiator) => gladiator.id === item.ownerId) ?? null;
+  const visual = droppedItemVisual(item, owner);
+  const occupied = (state.gladiators ?? []).some((gladiator) =>
+    gladiator.position
+    && gladiator.position.q === item.position.q
+    && gladiator.position.r === item.position.r
+    && gladiator.position.s === item.position.s,
+  );
   const [x, y] = cubeToCart(item.position);
+  const offset = occupied ? ARENA_HEX_SIDE * 0.38 : 0;
   ctx.save();
-  ctx.translate(x + ARENA_HEX_SIDE * 0.42, y + ARENA_HEX_SIDE * 0.38);
+  ctx.translate(x + offset, y + offset);
+  ctx.beginPath();
+  ctx.arc(0, 0, 11, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(251, 246, 236, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = '#5c4328';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
   ctx.shadowColor = 'rgba(42, 33, 24, 0.28)';
   ctx.shadowBlur = 3;
   ctx.shadowOffsetY = 1;
   if (visual.kind === 'shield') {
-    drawShield(ctx, {size: 'small', ruined: false}, 0.72);
+    drawShield(ctx, {size: visual.shieldSize, ruined: visual.ruined}, 1.15);
   } else if (visual.kind === 'net') {
     ctx.strokeStyle = '#5c4328';
-    ctx.lineWidth = 1;
-    for (let i = -4; i <= 4; i += 2) {
+    ctx.lineWidth = 1.4;
+    for (let i = -6; i <= 6; i += 3) {
       ctx.beginPath();
-      ctx.moveTo(i, -5);
-      ctx.lineTo(i, 5);
+      ctx.moveTo(i, -7);
+      ctx.lineTo(i, 7);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(-5, i);
-      ctx.lineTo(5, i);
+      ctx.moveTo(-7, i);
+      ctx.lineTo(7, i);
       ctx.stroke();
     }
   } else {
     ctx.rotate(-Math.PI / 5);
-    drawWeapon(ctx, item.weaponKind === 'trident' ? 'trident' : 'sword', 0.7);
+    drawWeapon(ctx, visual.weaponKind, 1.15);
   }
   ctx.restore();
 };
@@ -586,7 +601,7 @@ export const renderArenaCanvas = (canvas, state, selectedIndex, overlays = {}) =
     ? [selected.position, ...[0, 1, 2, 3, 4, 5].map((direction) => neighborHex(selected.position, direction))]
     : [];
   drawCoords(ctx, occupiedKeys, focusHexes);
-  (state.droppedItems ?? []).forEach((item) => drawDroppedItem(ctx, item));
+  (state.droppedItems ?? []).forEach((item) => drawDroppedItem(ctx, item, state));
   (state.gladiators ?? []).forEach((gladiator, index) => {
     drawGladiatorToken(ctx, gladiator, index, index === selectedIndex);
   });

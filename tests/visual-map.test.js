@@ -83,6 +83,19 @@ describe('visual token mapping', () => {
     expect(droppedItemVisual({kind: 'weapon'}).kind).toBe('weapon');
     expect(droppedItemVisual({kind: 'shield'}).label).toContain('shield');
     expect(droppedItemVisual({kind: 'net'}).kind).toBe('net');
+    expect(droppedItemVisual({kind: 'shield', ruined: true}, {shield: {size: 'large'}})).toMatchObject({
+      shieldSize: 'large',
+      ruined: true,
+    });
+    expect(droppedItemVisual({kind: 'weapon'}, {weapon: {kind: 'trident'}}).weaponKind).toBe('trident');
+  });
+
+  it('fails safe on missing visual-mapping inputs', () => {
+    expect(playerPalette(Number.NaN).name).toBe('crimson');
+    expect(facingAngle('nope')).toBeCloseTo(-Math.PI / 2);
+    expect(hexHoverLabel({})).toBe('');
+    expect(tokenState({}, 0).weapon.held).toBe(false);
+    expect(tokenState({}, 0).shield.held).toBe(false);
   });
 });
 
@@ -117,6 +130,11 @@ describe('wound silhouette mapping', () => {
     expect(model.find((region) => region.id === 'groin').severity).toBe('critical');
     expect(model.find((region) => region.id === 'left-arm').armor.complete).toBe(true);
     expect(armorOverlayState({id: 1, armor: {code: 'A', rating: 'A complete'}}, {helmetLost: true}).helmet).toBe(false);
+    expect(silhouetteModel({
+      woundCapacity: 10,
+      helmetLost: true,
+      areas: [{id: 1, name: 'Head', wounds: 0, armor: {code: 'A7', rating: 'A partial ≤7'}}],
+    }).find((region) => region.id === 'head').armor.helmet).toBe(false);
   });
 
   it('marks Display 8 categories from the highest wound boxes downward', () => {
