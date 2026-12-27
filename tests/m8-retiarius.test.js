@@ -24,6 +24,7 @@ import {
   getRedactedStateForPlayer,
   lockCombatAllocation,
   lockNetFree,
+  resolveNextPhase,
   lookupCrt,
   matchOptionsFromDraft,
   neighborInDirection,
@@ -808,3 +809,163 @@ describe('1981 review regressions', () => {
     expect(kick?.reason).toMatch(/grabbed nets may not be kicked/);
   });
 });
+
+describe('M8 Codex review regressions', () => {
+  it('restores the resolution stage after an online net escape with no engagement', () => {
+    let state = startedMatch(['retiarius', 'medium'], 'online');
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', threeNorth, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state.plotting = {...state.plotting, revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    state = lockNetFree(state, 'g2', 12);
+    expect(state.gladiators[1].ensnared).toBe(false);
+    expect(state.phaseStep).toBe('combat');
+    expect(state.plotting.stage).toBe('resolution');
+    expect(() => resolveNextPhase(state)).not.toThrow(/secret plots/);
+  });
+
+  it('rejects a second Net Free lock after the escape window advances to drag', () => {
+    let state = adjacentRetiarius();
+    state.playMode = 'online';
+    state.gladiators[1].ensnared = true;
+    state.gladiators[1].ensnaredBy = 'g1';
+    state = beginNetEscapeWindow(state);
+    state = lockNetFree(state, 'g2', 0);
+    expect(state.netEscape?.stage).toBe('drag');
+    expect(() => lockNetFree(state, 'g2', 0)).toThrow(/freeing|already locked|drag/i);
+  });
+
+  it('trips the leftmost swing target across both ranges (17.43)', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'retiarius', name: 'Retiarius', overrides: {armorRoll: 4, characteristics}},
+        {type: 'medium', name: 'Right', overrides: {armorRoll: 4, characteristics}},
+        {type: 'medium', name: 'Left', overrides: {armorRoll: 4, characteristics}},
+      ],
+    });
+    const farLeft = cube(-2, 0, 2);
+    const adjacentRight = cube(1, -1, 0);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', adjacentRight, 3);
+    state = placeFacing(state, 'g3', farLeft, 3);
+    state = pendingNet(state, '(SN)', {
+      executed: {
+        g1: {1: {notation: 'X(SN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+        g2: {1: {notation: 'X', startPosition: adjacentRight, position: adjacentRight, startFacing: 3, facing: 3, path: [adjacentRight]}},
+        g3: {1: {notation: 'X', startPosition: farLeft, position: farLeft, startFacing: 3, facing: 3, path: [farLeft]}},
+      },
+    });
+    resolvePendingNetAttacks(state, diceRng([1, 1, 1]));
+    const attack = state.log.find((entry) => entry.type === 'netAttackResolved' || entry.type === 'netAttackMissed');
+    expect(attack?.targetId ?? attack?.gladiatorId).toBe('g3');
+  });
+
+  it('deducts spent net CFs from the escape allocation limit (17.351)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[1].ensnared = true;
+    state.gladiators[1].ensnaredBy = 'g1';
+    state.gladiators[1].cf = {current: 12, max: 12};
+    state.gladiators[1].stun = 0;
+    state.gladiators[1].netCfSpent = 6;
+    state = beginNetEscapeWindow(state);
+    expect(() => lockNetFree(state, 'g2', 12)).toThrow(/exceed/i);
+    const locked = lockNetFree(state, 'g2', 6);
+    expect(locked.netEscape?.allocations?.g2?.netFree ?? locked.gladiators[1].netFree).toBe(6);
+  });
+
+  it('does not let the solo AI lock a net escape while the human is the current actor', () => {
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'solo',
+      gladiators: [
+        {type: 'medium', name: 'Human', controller: 'human', overrides: {armorRoll: 4, characteristics}},
+        {type: 'retiarius', name: 'AI Retiarius', controller: 'ai', overrides: {armorRoll: 4, characteristics}},
+        {type: 'medium', name: 'AI Medium', controller: 'ai', overrides: {armorRoll: 4, characteristics}},
+      ],
+    });
+    state.gladiators[0].ensnared = true;
+    state.gladiators[0].ensnaredBy = 'g2';
+    state.gladiators[2].ensnared = true;
+    state.gladiators[2].ensnaredBy = 'g2';
+    state.plotting = {...state.plotting, revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    if (state.netEscape?.handoff) {
+      state = acknowledgeNetEscapeHandoff(state);
+    }
+    expect(state.netEscape.currentGladiatorId).toBe('g1');
+    expect(() => advanceAiControllers(state)).not.toThrow();
+    const next = advanceAiControllers(state);
+    expect(next.netEscape?.locked?.g1).not.toBe(true);
+    expect(next.netEscape?.currentGladiatorId).toBe('g1');
+  });
+
+  it('does not let the AI plot a second toss while the net cooldown is active', () => {
+    let state = startedMatch(['retiarius', 'medium'], 'solo');
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', threeNorth, 3);
+    state.gladiators[0].controller = 'ai';
+    const plot = chooseAiTurnPlot(state, 'g1');
+    const notations = Object.values(plot.phases);
+    let lastToss = -10;
+    notations.forEach((notation, index) => {
+      if (String(notation).includes('(TN)')) {
+        expect(index - lastToss).toBeGreaterThanOrEqual(3);
+        lastToss = index;
+      }
+    });
+  });
+
+  it('keeps a broken trident broken after it is thrown and recovered', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].weapon = {
+      ...state.gladiators[0].weapon,
+      kind: 'trident',
+      held: true,
+      dropped: false,
+      broken: true,
+      damaged: true,
+      useless: false,
+    };
+    state.gladiators[0].net = {held: false, dropped: true};
+    state = beginCombatPhase(state).state;
+    state.combat.revealed = true;
+    state.combat.stage = 'revealed';
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const item = state.droppedItems.find((entry) => entry.kind === 'weapon');
+    expect(item?.broken).toBe(true);
+    expect(item?.weaponKind).toBe('trident');
+    state.gladiators[0].position = item.position;
+    const recovered = attemptRecovery(
+      state,
+      state.gladiators[0],
+      item,
+      diceRng([1]),
+      {recoverHex: item.position, recoverMove: true},
+    );
+    expect(recovered.recovered).toBe(true);
+    expect(state.gladiators[0].weapon.broken).toBe(true);
+    expect(state.gladiators[0].weapon.kind).toBe('trident');
+  });
+
+  it('uses resolved travel, not plotted charge distance, for swing movement modifiers (17.45)', () => {
+    let state = adjacentRetiarius();
+    state.executed = {
+      g1: {1: {notation: 'X(SN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+      g2: {
+        1: {
+          notation: 'C',
+          startPosition: twoNorth,
+          position: north,
+          startFacing: 3,
+          facing: 3,
+          path: [twoNorth, north],
+        },
+      },
+    };
+    const modifiers = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'SN');
+    const forward = modifiers.find((entry) => /forwards/.test(entry.reason));
+    expect(forward?.drm).toBe(1);
+  });
+});
+

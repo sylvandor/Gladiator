@@ -5,8 +5,10 @@ import {
   createMatch,
   deserializeGameState,
   getRedactedStateForPlayer,
+  lockCombatAllocation,
   lockGladiatorPlot,
   plotPhaseOrder,
+  resolveCombatPhase,
   plotTurnPhaseOrder,
   reduce,
   remainingTurnPlotAllowance,
@@ -31,6 +33,24 @@ const startedMatch = (types = ['medium', 'heavy'], playMode = 'sandbox') => crea
 });
 
 const hotseatMatch = (types) => startedMatch(types, 'hotseat');
+
+const finishCombatWindow = (state, stepper) => {
+  let next = state;
+  if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+    if (!next.combat.revealed) {
+      next.gladiators.forEach((gladiator) => {
+        if (!next.combat.locked?.[gladiator.id]) {
+          next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+        }
+      });
+    }
+    next = resolveCombatPhase(next);
+  }
+  if (next.phaseStep === 'combat') {
+    next = stepper(next);
+  }
+  return next;
+};
 
 const plotPhases = (state, gladiatorId, notations) => {
   let next = state;
@@ -172,7 +192,7 @@ describe('simultaneous resolution', () => {
     for (let phase = 1; phase <= 8; phase += 1) {
       expect(state.phase).toBe(phase);
       expect(state.plotting.stage).toBe('resolution');
-      state = resolveNextPhase(state);
+      state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     }
 
     expect(state.turn).toBe(2);
@@ -193,10 +213,10 @@ describe('simultaneous resolution', () => {
   it('treats a later-phase order that became illegal as no movement (6.6)', () => {
     let state = plotAndLock(hotseatMatch(), {1: 'KN', 2: 'RO-FL'});
     state = plotAndLock(state, {1: 'X'});
-    state = resolveNextPhase(state);
+    state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     expect(state.gladiators[0].posture).toBe('kneeling');
     const hex = {...state.gladiators[0].position};
-    state = resolveNextPhase(state);
+    state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     expect(state.gladiators[0].position).toEqual(hex);
     expect(state.gladiators[0].posture).toBe('kneeling');
     expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement')).toBe(true);
@@ -220,14 +240,14 @@ describe('plot serialization', () => {
   it('round-trips mid-resolution state and continues stepping phases', () => {
     let state = plotAndLock(hotseatMatch(['medium', 'medium']), {1: 'F', 2: 'F'});
     state = plotAndLock(state, {1: 'X', 2: 'B'});
-    state = resolveNextPhase(state);
+    state = finishCombatWindow(resolveNextPhase(state), resolveNextPhase);
     expect(state.phase).toBe(2);
 
     const restored = deserializeGameState(serializeGameState(state));
     expect(restored.plotting.stage).toBe('resolution');
     expect(restored.plotting.revealed).toBe(true);
     expect(restored.plots.g1[2].notation).toBe('F');
-    const continued = resolveNextPhase(restored);
+    const continued = finishCombatWindow(resolveNextPhase(restored), resolveNextPhase);
     expect(continued.phase).toBe(3);
     expect(continued.executed.g1[2].notation).toBe('F');
   });
@@ -240,9 +260,44 @@ describe('plot serialization', () => {
     state = reduce(state, {type: 'SET_PLAY_MODE', payload: {playMode: 'sandbox'}});
     expect(state.playMode).toBe('sandbox');
     state = plotPhaseOrder(state, 'g1', 'F');
-    state = advancePhase(state);
+    state = finishCombatWindow(advancePhase(state), advancePhase);
     expect(state.phase).toBe(2);
     state = setPlayMode(state, 'hotseat');
     expect(state.plotting.stage).toBe('handoff');
+  });
+
+  it('counts only unresolved plots after switching from sandbox to hotseat', () => {
+    let state = startedMatch(['heavy', 'heavy']);
+    state = plotPhaseOrder(state, 'g1', 'F');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = finishCombatWindow(advancePhase(state), advancePhase);
+    expect(state.phase).toBe(2);
+    expect(state.gladiators[0].phasesMovedThisTurn).toBe(1);
+
+    state = setPlayMode(state, 'hotseat');
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
+    state = plotTurnPhaseOrder(state, 'g1', 3, 'F');
+    state = plotTurnPhaseOrder(state, 'g1', 4, 'F');
+
+    expect(remainingTurnPlotAllowance(state, 'g1')).toMatchObject({
+      allowance: 4,
+      used: 4,
+      remaining: 0,
+    });
+    expect(validateTurnPlot(state, 'g1').ok).toBe(true);
+    expect(() => lockGladiatorPlot(state, 'g1')).not.toThrow();
+  });
+
+  it('blocks ADVANCE_PHASE_STEP until hotseat plots are locked and revealed', () => {
+    let state = acknowledgeHandoff(hotseatMatch());
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'F');
+    state = lockGladiatorPlot(state, 'g1');
+    const start = {...state.gladiators[0].position};
+
+    expect(() => reduce(state, {type: 'ADVANCE_PHASE_STEP'})).toThrow(/lock in secret plots/);
+    expect(state.gladiators[0].position).toEqual(start);
+    expect(state.plotting.revealed).toBe(false);
+    expect(state.executed?.g1?.[1]?.notation).toBeFalsy();
   });
 });

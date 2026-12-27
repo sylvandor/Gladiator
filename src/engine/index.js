@@ -60,6 +60,7 @@ export {
   applyAssignedSetupShield,
   previewSetupGladiator,
   canStartMatch,
+  classCountExceedsCounters,
   matchOptionsFromDraft,
 } from './setupDraft.js';
 export {
@@ -68,6 +69,7 @@ export {
   applyTurn,
   findGladiator,
   previewOrderGeometry,
+  poseAtKick,
   executeOrderOnGladiator,
   movementDistance,
 } from './movement.js';
@@ -130,6 +132,8 @@ export {
   resolveNextPhase,
   continueAfterMissus,
   getRedactedStateForPlayer,
+  allowedToWriteOrdersNow,
+  gladiatorsNeedingProneReplot,
 } from './plotting.js';
 export {
   GLADIATOR_COLORS,
@@ -197,6 +201,7 @@ export {
   acknowledgeCombatHandoff,
   resolveCombatPhase,
   resolveNextCombatAttack,
+  prepareCombatSequence,
   applyCombatCfLoss,
   applyCombatCfLossDuringPhase,
   attackSubPhases,

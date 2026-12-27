@@ -380,17 +380,21 @@ export const previewSetupGladiator = (draft, index) => {
   };
 };
 
-const counterIdsAvailable = (draft) => {
+export const classCountExceedsCounters = (draft) => {
   const counts = {};
-  (draft.gladiators ?? []).forEach((entry) => {
+  for (const entry of draft.gladiators ?? []) {
     counts[entry.type] = (counts[entry.type] ?? 0) + 1;
-  });
-  return Object.entries(counts).every(([type, count]) => count <= (COUNTER_IDS[type]?.length ?? 0));
+    const available = COUNTER_IDS[entry.type]?.length ?? 0;
+    if (counts[entry.type] > available) {
+      return entry.type;
+    }
+  }
+  return null;
 };
 
 export const canStartMatch = (draft) =>
   draft.gladiators.length === draft.playerCount
-  && counterIdsAvailable(draft)
+  && classCountExceedsCounters(draft) == null
   && draft.gladiators.every((entry) =>
     allowedTypes(draft).includes(entry.type)
     && entry.armorRoll != null
