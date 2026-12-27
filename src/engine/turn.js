@@ -46,6 +46,14 @@ import {
   needsNetEscapeWindow,
   resolvePendingNetAttacks,
 } from './net.js';
+import {
+  consumeHeldShield,
+  consumeHeldWeapon,
+  heldShieldItem,
+  heldWeaponItem,
+  holdsShield,
+  holdsWeapon,
+} from './possessions.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
 export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'netEscape', 'combat'];
@@ -83,13 +91,22 @@ export const initializeMatchProgress = (state) => {
   next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
   next.playMode = next.playMode ?? 'sandbox';
+  const consciousPlotter = (next.gladiators ?? []).find((gladiator) => (
+    gladiator.alive !== false && gladiator.conscious !== false
+  ));
+  const secretPlay = next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online';
+  const emptySecretTurn = secretPlay && !consciousPlotter;
   next.plotting = next.plotting ?? {
-    stage: next.playMode === 'online'
-      ? 'plotting'
-      : (next.playMode === 'hotseat' || next.playMode === 'solo' ? 'handoff' : 'sandbox'),
-    currentGladiatorId: null,
+    stage: emptySecretTurn
+      ? 'resolution'
+      : next.playMode === 'online'
+        ? 'plotting'
+        : (secretPlay ? 'handoff' : 'sandbox'),
+    currentGladiatorId: (next.playMode === 'hotseat' || next.playMode === 'solo')
+      ? (consciousPlotter?.id ?? null)
+      : null,
     locked: {},
-    revealed: next.playMode !== 'hotseat' && next.playMode !== 'solo' && next.playMode !== 'online',
+    revealed: !secretPlay || emptySecretTurn,
     reactionTimeSeconds: null,
   };
   next.gladiators.forEach((gladiator) => {
@@ -191,12 +208,24 @@ const centroidOf = (hexes) => {
 
 const collidedIdsAfterMovement = (state, traces) => {
   const ids = new Set();
+  const ends = new Map();
+  (traces ?? []).forEach((trace) => {
+    if (trace?.gladiatorId && trace.end) {
+      ends.set(trace.gladiatorId, trace.end);
+    }
+    if (trace?.stoppedByStationary) {
+      ids.add(trace.gladiatorId);
+      ids.add(trace.stoppedByStationary);
+    }
+  });
   const living = (state.gladiators ?? []).filter((gladiator) =>
     isActiveFighter(gladiator) && gladiator.position,
   );
   living.forEach((left, index) => {
     living.slice(index + 1).forEach((right) => {
-      if (cubeEquals(left.position, right.position)) {
+      const leftHex = ends.get(left.id) ?? left.position;
+      const rightHex = ends.get(right.id) ?? right.position;
+      if (leftHex && rightHex && cubeEquals(leftHex, rightHex)) {
         ids.add(left.id);
         ids.add(right.id);
       }
@@ -488,13 +517,13 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   // 4.321 recovery, then 4.322 kicking, then 4.33 collision resolution.
-  // Same-hex or swap occupancy after movement counts as collided for the 12.61 +4 DRM.
-  const collidedBeforeRecovery = collidedIdsAfterMovement(next, traces);
+  // Same-hex, swap, or 7.3 stationary-stop occupancy counts as collided for the 12.61 +4 DRM.
+  const stoppedTraces = applyStationaryStops(traces);
+  const collidedBeforeRecovery = collidedIdsAfterMovement(next, stoppedTraces);
   next.pending.collisions = [...collidedBeforeRecovery].map((gladiatorId) => ({
     attackerId: gladiatorId,
     defenderId: gladiatorId,
   }));
-  const stoppedTraces = applyStationaryStops(traces);
   (next.pending.kicks ?? []).forEach((kick) => {
     const trace = stoppedTraces.find((entry) => entry.gladiatorId === kick.gladiatorId);
     if (!trace || !kick.hex) {
@@ -520,15 +549,8 @@ export const executeMovementStep = (state, options = {}) => {
   const collidedIds = new Set(
     (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
   );
-  const displacedDefenders = new Set(
-    (collisionResult.collisions ?? [])
-      .filter((entry) => entry.defenderDisplaced)
-      .map((entry) => entry.defenderId),
-  );
   collisionResult.traces.forEach((trace) => {
-    if (!displacedDefenders.has(trace.gladiatorId)) {
-      checkVoluntaryBackwardStumble(next, trace, rng);
-    }
+    checkVoluntaryBackwardStumble(next, trace, rng);
     const executed = next.executed[trace.gladiatorId][next.phase];
     const gladiator = findGladiator(next, trace.gladiatorId);
     if (gladiator.posture === 'prone' || gladiator.conscious === false) {
@@ -646,11 +668,16 @@ const resetHotseatPlotting = (state) => {
       currentGladiatorId = gladiator.id;
     }
   });
+  const noConsciousPlotter = !state.gladiators.some((gladiator) => (
+    gladiator.alive !== false && gladiator.conscious !== false
+  ));
   state.plotting = {
-    stage: state.playMode === 'online' ? 'plotting' : 'handoff',
+    stage: noConsciousPlotter
+      ? 'resolution'
+      : (state.playMode === 'online' ? 'plotting' : 'handoff'),
     currentGladiatorId,
     locked,
-    revealed: false,
+    revealed: noConsciousPlotter,
     reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
   };
   state.log.push({
@@ -659,6 +686,13 @@ const resetHotseatPlotting = (state) => {
     playMode: state.playMode,
     rule: '4.2 / 6.1',
   });
+  if (noConsciousPlotter) {
+    state.log.push({
+      type: 'turnPlotsRevealed',
+      turn: state.turn,
+      rule: '4.32 / 6.2',
+    });
+  }
   return state;
 };
 
@@ -799,20 +833,20 @@ export const dropItem = (state, item) => {
     kind: item.kind,
     position,
     ownerId: item.ownerId ?? null,
-    weaponKind: item.kind === 'weapon' ? (item.weaponKind ?? owner?.weapon?.kind ?? 'sword') : undefined,
-    damaged: item.kind === 'weapon' ? Boolean(item.damaged ?? owner?.weapon?.damaged) : undefined,
-    broken: item.kind === 'weapon' ? Boolean(item.broken ?? owner?.weapon?.broken) : undefined,
-    ruined: item.kind === 'shield' ? Boolean(item.ruined ?? owner?.shield?.ruined) : false,
-    shieldSize: item.kind === 'shield' ? (item.shieldSize ?? owner?.shield?.size ?? null) : undefined,
-    shieldIntegrity: item.kind === 'shield' ? (item.shieldIntegrity ?? owner?.shield?.integrity ?? 0) : undefined,
-    shieldChecked: item.kind === 'shield' ? (item.shieldChecked ?? owner?.shield?.checked ?? 0) : undefined,
+    weaponKind: item.kind === 'weapon' ? (item.weaponKind ?? heldWeaponItem(owner)?.kind ?? 'sword') : undefined,
+    damaged: item.kind === 'weapon' ? Boolean(item.damaged ?? heldWeaponItem(owner)?.damaged) : undefined,
+    broken: item.kind === 'weapon' ? Boolean(item.broken ?? heldWeaponItem(owner)?.broken) : undefined,
+    ruined: item.kind === 'shield' ? Boolean(item.ruined ?? heldShieldItem(owner)?.ruined) : false,
+    shieldSize: item.kind === 'shield' ? (item.shieldSize ?? heldShieldItem(owner)?.size ?? null) : undefined,
+    shieldIntegrity: item.kind === 'shield' ? (item.shieldIntegrity ?? heldShieldItem(owner)?.integrity ?? 0) : undefined,
+    shieldChecked: item.kind === 'shield' ? (item.shieldChecked ?? heldShieldItem(owner)?.checked ?? 0) : undefined,
   });
 
-  if (owner && item.kind === 'weapon') {
-    owner.weapon = {...owner.weapon, held: false, dropped: true};
+  if (owner && item.kind === 'weapon' && holdsWeapon(owner)) {
+    consumeHeldWeapon(owner);
   }
-  if (owner && item.kind === 'shield') {
-    owner.shield = {...owner.shield, present: false, dropped: true};
+  if (owner && item.kind === 'shield' && holdsShield(owner)) {
+    consumeHeldShield(owner);
   }
   if (owner && item.kind === 'net') {
     owner.net = {...owner.net, held: false, dropped: true};

@@ -1,14 +1,17 @@
 import {rollDice, rolld6} from './rng.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {neighborInDirection} from './hex.js';
+import {
+  consumeHeldWeapon,
+  heldWeaponItem,
+  holdsShield,
+  weaponIsHeld,
+} from './possessions.js';
 
 export const holdsNet = (gladiator) =>
   Boolean(gladiator?.net?.held && !gladiator.net?.dropped);
 
-export const isTrident = (gladiator) => gladiator?.weapon?.kind === 'trident';
-
-const holdsShield = (gladiator) =>
-  Boolean(gladiator?.shield?.present && !gladiator.shield?.dropped);
+export const isTrident = (gladiator) => heldWeaponItem(gladiator)?.kind === 'trident';
 
 export const tridentAttackCf = (attacker, cf) => {
   if (!isTrident(attacker)) {
@@ -23,8 +26,62 @@ export const tridentAttackCf = (attacker, cf) => {
   return half < 1 ? half : Math.floor(half);
 };
 
+const dropBrokenTrident = (state, attacker, rng) => {
+  const directionRoll = rolld6(rng);
+  const distanceRoll = rolld6(rng);
+  const distance = distanceRoll - 1;
+  const facing = ((attacker.facing + (directionRoll - 1)) % 6 + 6) % 6;
+  const position = distance <= 0
+    ? {...attacker.position}
+    : neighborInDirection(attacker.position, facing, distance);
+  state.droppedItems = state.droppedItems ?? [];
+  state.droppedItems.push({
+    id: allocateDroppedItemId(state),
+    kind: 'weapon',
+    weaponKind: 'trident',
+    position,
+    ownerId: attacker.id,
+    broken: true,
+    damaged: true,
+  });
+  const primaryIsTrident = attacker.weapon?.kind === 'trident' && weaponIsHeld(attacker.weapon);
+  if (primaryIsTrident) {
+    consumeHeldWeapon(attacker);
+    if (!weaponIsHeld(attacker.weapon) || attacker.weapon?.kind === 'trident') {
+      attacker.weapon = {
+        ...attacker.weapon,
+        held: false,
+        dropped: true,
+        broken: true,
+        damaged: true,
+        recoveredThisPhase: false,
+      };
+    }
+  } else if (weaponIsHeld(attacker.spareWeapon) && attacker.spareWeapon?.kind === 'trident') {
+    attacker.spareWeapon = {
+      ...attacker.spareWeapon,
+      held: false,
+      dropped: true,
+      broken: true,
+      damaged: true,
+      recoveredThisPhase: false,
+    };
+  }
+  state.log.push({
+    type: 'itemDropped',
+    kind: 'weapon',
+    position,
+    ownerId: attacker.id,
+    directionRoll,
+    distanceRoll,
+    rule: '18.5 / 12.4',
+  });
+  return {directionRoll, distanceRoll, position};
+};
+
 export const resolveTridentBreakCheck = (state, {attacker, defender, rng}) => {
-  if (!isTrident(attacker) || !attacker.weapon?.held) {
+  const held = heldWeaponItem(attacker);
+  if (!held || held.kind !== 'trident') {
     return null;
   }
   const rolls = rollDice(2, rng);
@@ -47,44 +104,30 @@ export const resolveTridentBreakCheck = (state, {attacker, defender, rng}) => {
   if (!broken) {
     return detail;
   }
-  const directionRoll = rolld6(rng);
-  const distanceRoll = rolld6(rng);
-  const distance = distanceRoll - 1;
-  const facing = ((attacker.facing + (directionRoll - 1)) % 6 + 6) % 6;
-  const position = distance <= 0
-    ? {...attacker.position}
-    : neighborInDirection(attacker.position, facing, distance);
-  state.droppedItems = state.droppedItems ?? [];
-  state.droppedItems.push({
-    id: allocateDroppedItemId(state),
-    kind: 'weapon',
-    weaponKind: 'trident',
-    position,
-    ownerId: attacker.id,
-    broken: true,
-    damaged: true,
-  });
-  attacker.weapon = {...attacker.weapon, held: false, dropped: true};
-  state.log.push({
-    type: 'itemDropped',
-    kind: 'weapon',
-    position,
-    ownerId: attacker.id,
-    directionRoll,
-    distanceRoll,
-    rule: '18.5 / 12.4',
-  });
+  dropBrokenTrident(state, attacker, rng);
   const fragment = rolld6(rng);
   const useless = fragment >= 5;
-  attacker.weapon = {
-    ...attacker.weapon,
-    held: false,
-    dropped: true,
-    broken: true,
-    damaged: true,
-    useless,
-    recoveredThisPhase: false,
-  };
+  if (attacker.weapon?.kind === 'trident' && attacker.weapon?.dropped) {
+    attacker.weapon = {
+      ...attacker.weapon,
+      held: false,
+      dropped: true,
+      broken: true,
+      damaged: true,
+      useless,
+      recoveredThisPhase: false,
+    };
+  } else if (attacker.spareWeapon?.kind === 'trident' && attacker.spareWeapon?.dropped) {
+    attacker.spareWeapon = {
+      ...attacker.spareWeapon,
+      held: false,
+      dropped: true,
+      broken: true,
+      damaged: true,
+      useless,
+      recoveredThisPhase: false,
+    };
+  }
   const dropped = [...(state.droppedItems ?? [])].reverse().find((item) =>
     item.kind === 'weapon' && item.ownerId === attacker.id,
   );

@@ -1315,6 +1315,29 @@ describe('review regressions for 1981 Missus and team combat', () => {
     expect(ready.missus?.winnerId).toBe('g1');
   });
 
+  it('treats a held spare weapon as armed for 17.353 Moment of Truth', () => {
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    state = placeFacing(state, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 15, max: 15},
+      netCfSpent: 0,
+      weapon: {kind: 'trident', held: false, dropped: true},
+      spareWeapon: {kind: 'trident', held: true, dropped: false},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, posture: 'prone'});
+    expect(findMomentOfTruthCases(state)).toEqual([
+      expect.objectContaining({loserId: 'g2', winnerId: 'g1', reason: 'ensnared'}),
+    ]);
+  });
+
   it('does not open Advanced 19.1 when a kneeling gladiator collides with a prone opponent', () => {
     const twoSouth = neighborInDirection(south, 3);
     const threeSouth = neighborInDirection(twoSouth, 3);

@@ -11,6 +11,7 @@ import {
   dropItem,
   getRedactedStateForPlayer,
   commitAiTurnPlot,
+  lockCombatAllocation,
   lockGladiatorPlot,
   plotTurnPhaseOrder,
   resolveCombatPhase,
@@ -421,5 +422,111 @@ describe('solo AI heuristics', () => {
     const left = chooseAiTurnPlot(state, 'g1', {rng: createSeededRng(1234), style: 'aggressive'});
     const right = chooseAiTurnPlot(state, 'g1', {rng: createSeededRng(1234), style: 'aggressive'});
     expect(left.phases).toEqual(right.phases);
+  });
+
+  it('rewrites a blank 15.7 phase as KN or RO without stalling solo AI play', () => {
+    let state = null;
+    for (let seed = 1; seed < 400; seed += 1) {
+      let probe = createMatch({
+        seed,
+        playMode: 'solo',
+        gladiators: [
+          {type: 'medium', name: 'Spartacus', controller: 'ai', aiStyle: 'balanced', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: -3, con: 4, w: 14}}},
+          {type: 'medium', name: 'Crixus', controller: 'ai', aiStyle: 'balanced', overrides: {armorRoll: 4, characteristics: {tr: 10, st: 2, ag: 3, con: 4, w: 14}}},
+        ],
+      });
+      probe = {
+        ...probe,
+        gladiators: probe.gladiators.map((gladiator, index) => ({
+          ...gladiator,
+          position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+          facing: index === 0 ? 0 : 3,
+          cf: {current: 12, max: 12},
+        })),
+      };
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g1', 1, 'S');
+      probe = lockGladiatorPlot(probe, 'g1');
+      probe = acknowledgeHandoff(probe);
+      probe = plotTurnPhaseOrder(probe, 'g2', 1, 'X');
+      probe = lockGladiatorPlot(probe, 'g2');
+      probe = resolveNextPhase(probe);
+      probe = advanceAiControllers(probe, {rng: createSeededRng(seed + 50)});
+      if (probe.combat?.revealed && probe.combat.stage !== 'resolved') {
+        probe = resolveCombatPhase(probe);
+      }
+      if (probe.status !== 'ended' && probe.plotting?.stage === 'resolution') {
+        probe = resolveNextPhase(probe);
+      }
+      const fall = [...probe.log].reverse().find((entry) => entry.type === 'stumbleFallCheck' && entry.gladiatorId === 'g1');
+      if (fall?.fell && probe.gladiators[0].posture === 'prone' && probe.status !== 'ended') {
+        state = probe;
+        break;
+      }
+    }
+    expect(state).toBeTruthy();
+    expect(state.phase).toBe(2);
+    expect(state.plots.g1[2]).toBeNull();
+    expect(state.plotting.replot).toBeTruthy();
+    const next = advanceAiControllers(state, {rng: createSeededRng(8)});
+    expect(next.plotting.replot).toBeFalsy();
+    expect(['KN', 'RO']).toContain(parseOrder(next.plots.g1[2].notation).family);
+    expect(next.plotting.revealed).toBe(true);
+    expect(() => resolveNextPhase(next)).not.toThrow();
+  });
+
+  it('reveals an empty solo turn when no conscious plotter remains so AI play can recover stun', () => {
+    let state = createMatch({
+      seed: 904,
+      playMode: 'solo',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', controller: 'ai', aiStyle: 'balanced', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', controller: 'ai', aiStyle: 'balanced', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = advanceAiControllers(state, {rng: createSeededRng(904)});
+    const resolveFullPhase = (current) => {
+      let next = resolveNextPhase(current);
+      if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+        if (!next.combat.revealed) {
+          next.gladiators.forEach((gladiator) => {
+            if (!next.combat.locked?.[gladiator.id]) {
+              next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+            }
+          });
+        }
+        next = resolveCombatPhase(next);
+      }
+      if (next.phaseStep === 'combat') {
+        next = resolveNextPhase(next);
+      }
+      return next;
+    };
+    for (let phase = 1; phase <= 7; phase += 1) {
+      state = resolveFullPhase(state);
+      state = advanceAiControllers(state, {rng: createSeededRng(904 + phase)});
+    }
+    expect(state.phase).toBe(8);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => ({
+        ...gladiator,
+        conscious: false,
+        posture: 'prone',
+        stun: 4,
+        cf: {current: 0, max: gladiator.cf.max},
+      })),
+    };
+    state = resolveFullPhase(state);
+    expect(state.status).not.toBe('ended');
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.plotting.revealed).toBe(true);
+    expect(state.plotting.stage).toBe('resolution');
+    expect(state.plotting.currentGladiatorId).toBeNull();
+    state = advanceAiControllers(state, {rng: createSeededRng(905)});
+    expect(state.plotting.revealed).toBe(true);
+    state = resolveFullPhase(state);
+    expect(state.log.some((entry) => entry.type === 'stunRecoveryHook' || entry.type === 'stunRecovered')).toBe(true);
   });
 });
