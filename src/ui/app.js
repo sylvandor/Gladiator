@@ -120,6 +120,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -442,7 +443,11 @@ export const startApp = () => {
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
-    renderLogSheets(logRoot, visible, selectedIndex, {pinSelected: combatResolving});
+    renderLogSheets(logRoot, visible, selectedIndex, {
+      pinSelected: combatResolving,
+      scrollSelected: scrollLogSheet,
+    });
+    scrollLogSheet = false;
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
@@ -549,6 +554,7 @@ export const startApp = () => {
       return;
     }
     selectedIndex = index;
+    scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
