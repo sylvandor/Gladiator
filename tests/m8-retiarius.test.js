@@ -19,6 +19,7 @@ import {
   createMatch,
   createSetupDraft,
   deserializeGameState,
+  dropGrabbedNet,
   getRedactedStateForPlayer,
   lockCombatAllocation,
   lockNetFree,
@@ -30,6 +31,7 @@ import {
   plotPhaseOrder,
   resolveCrtAttack,
   resolveNextCombatAttack,
+  resolveKicks,
   resolvePendingNetAttacks,
   resolveTridentBreakCheck,
   serializeGameState,
@@ -674,5 +676,31 @@ describe('1981 review regressions', () => {
     expect(state.netEscape.handoff).toBe(false);
     const locked = lockNetFree(state, 'g2', 12);
     expect(locked.log.some((entry) => entry.type === 'netEscapeResolved')).toBe(true);
+  });
+
+  it('keeps a free-hand grabbed net unkickable after it is dropped (17.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[1].net = {held: true, dropped: false, grabbed: true};
+    state.gladiators[1].shield = {present: false, dropped: true, size: 'small'};
+    const dropped = dropGrabbedNet(state, {gladiatorId: 'g2', direction: 1});
+    const item = dropped.droppedItems.find((entry) => entry.kind === 'net');
+    expect(item?.grabbed).toBe(true);
+    expect(item?.noKick).toBe(true);
+    expect(dropped.gladiators[1].net.held).toBe(false);
+
+    const kickHex = item.position;
+    dropped.gladiators[1].position = kickHex;
+    dropped.pending = {
+      recoveries: [],
+      kicks: [{gladiatorId: 'g2', direction: 1, hex: kickHex, writtenActions: 1}],
+      netActions: [],
+      collisions: [],
+    };
+    resolveKicks(dropped, diceRng([6]));
+    const kick = dropped.log.find((entry) => entry.type === 'itemKickResolved');
+    expect(kick?.missed).toBe(true);
+    expect(kick?.reason).toMatch(/grabbed nets may not be kicked/);
+    expect(dropped.droppedItems.find((entry) => entry.id === item.id)?.position).toEqual(kickHex);
   });
 });

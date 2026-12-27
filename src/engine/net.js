@@ -935,7 +935,7 @@ export const dropGrabbedNet = (state, payload = {}) => {
     ? neighborInDirection(holder.position, ((holder.facing + (direction - 1)) % 6 + 6) % 6, 1)
     : holder.position;
   holder.net = {held: false, dropped: false, grabbed: false};
-  dropNetAt(next, {id: holder.id, net: holder.net}, position, {grabbed: false, noKick: false});
+  dropNetAt(next, {id: holder.id, net: holder.net}, position, {grabbed: true, noKick: true});
   if (next.pending) {
     next.pending.grabbedNet = null;
   }
