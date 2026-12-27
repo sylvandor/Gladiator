@@ -90,9 +90,29 @@ export const moveAllowance = (type) => {
   return allowance;
 };
 
+const crtHitBonus = (result) => {
+  if (result === 'H') {
+    return 0;
+  }
+  const match = /^H\+(\d+)$/.exec(result);
+  return match ? Number(match[1]) : null;
+};
+
 export const lookupCrt = (roll, column) => {
   if (column < 0 || column > 5) {
     throw new Error(`CRT column must be 0-5, got ${column}`);
+  }
+
+  // 8.52: a modified roll of 19+ continues past the printed table as H+8, H+9, ...
+  if (roll > 18) {
+    const printed = lookupCrt(18, column);
+    const bonus = crtHitBonus(printed);
+    if (bonus === null) {
+      throw new Error(`Cannot extend CRT result ${printed} for roll ${roll}`);
+    }
+    const extra = roll - 18;
+    const total = bonus + extra;
+    return total === 0 ? 'H' : `H+${total}`;
   }
 
   const row = crt.rows.find((entry) => {
