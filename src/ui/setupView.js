@@ -13,7 +13,7 @@ const areaCells = (areas) =>
   areas.map((area) => `
     <div class="armor-cell">
       <span class="armor-cell__id">${area.id}</span>
-      <span class="armor-cell__name">${area.name}</span>
+      <span class="armor-cell__name">${escapeHtml(area.name)}</span>
       <strong>${escapeHtml(area.armor.code)}</strong>
       <small>${escapeHtml(area.armor.rating)}</small>
     </div>

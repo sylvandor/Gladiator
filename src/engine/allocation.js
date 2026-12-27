@@ -144,12 +144,14 @@ export const availableCombatFactors = (state, gladiatorId) => {
   });
   // 8.2/8.3: PA is available CF. With several opponents the pool uses the
   // highest bonus; validation keeps each target's PA on that opponent.
-  const positional = opponents.reduce(
-    (best, opponent) => Math.max(best, positionalByTarget[opponent.id] ?? 0),
-    0,
-  );
-  const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
-  const available = Math.max(0, base) + Math.max(0, positional);
+  const positional = opponents.length > 0
+    ? opponents.reduce(
+      (best, opponent) => Math.max(best, positionalByTarget[opponent.id] ?? 0),
+      0,
+    )
+    : (pa.eligible ? pa.total : 0);
+  const available = Math.max(0, base + positional);
+  const attackOnly = base <= 0 ? available : 0;
   return {
     base,
     positional,
@@ -161,7 +163,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
     netSpent,
     netFree,
     defenseMax: base <= 0 ? 0 : available,
-    zeroCfAttackOnly: base <= 0 && positional > 0,
+    zeroCfAttackOnly: base <= 0 && available > 0,
     positionalDetail: pa,
   };
 };
@@ -369,16 +371,21 @@ export const convertTwentyFiveAllocations = (state) => {
     }
     const allocation = normalizeAllocation(current);
     const opponents = opponentsOf(state, gladiator.id);
-    const defender = opponents.find((opponent) => isTwentyFiveOutsider(state, gladiator, opponent));
-    if (!defender || attackersAgainstFromAllocations(state, defender.id).size < 2) {
+    const defenders = opponents.filter((opponent) =>
+      isTwentyFiveOutsider(state, gladiator, opponent)
+      && attackersAgainstFromAllocations(state, opponent.id).size >= 2,
+    );
+    if (defenders.length === 0) {
       return;
     }
+    const defenderIds = new Set(defenders.map((defender) => defender.id));
     const pool = availableCombatFactors(state, gladiator.id);
     const base = Math.max(0, pool.base);
     const before = allocationTotals(allocation);
     const half = halfCap(base);
     allocation.attacks.forEach((attack) => {
-      if ((attack.targetId ?? defender.id) === defender.id && attack.cf > half) {
+      const targetId = attack.targetId ?? defenders[0].id;
+      if (defenderIds.has(targetId) && attack.cf > half) {
         attack.cf = half;
       }
     });

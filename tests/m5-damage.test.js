@@ -456,6 +456,55 @@ describe('shield damage, stun, and victory', () => {
     expect(state.gladiators[1].stun).toBe(1);
   });
 
+  it('cancels remaining attacks after a gladiator loses consciousness (9.36, 15.3)', () => {
+    let state = createMatch({
+      seed: 64,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 0 : 0,
+        cf: {current: index === 0 ? 3 : 12, max: gladiator.cf.max},
+        stun: 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    state = begun.state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [
+        {area: 1, cf: 2, order: 1},
+        {area: 2, cf: 2, order: 2},
+      ],
+      defense: {},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, conscious: false, posture: 'prone', stun: 2, cf: {current: 1, max: gladiator.cf.max}}
+          : gladiator
+      )),
+    };
+    state = resolveCombatPhase(state);
+    expect(state.log.some((entry) =>
+      entry.type === 'combatAttackResolved' && entry.attackerId === 'g1',
+    )).toBe(false);
+    expect(state.log.some((entry) =>
+      entry.type === 'combatAttackCancelled' && entry.attackerId === 'g1',
+    )).toBe(true);
+  });
+
   it('keeps an unconscious gladiator in the match and restores consciousness when stun clears at 0 CF', () => {
     const state = arena(fighter({cf: {current: 0, max: 11}, stun: 2, conscious: false, posture: 'prone', stunAtMovementStart: 2}));
     expect(evaluateMatchEnd(state)).toBeNull();
@@ -517,6 +566,34 @@ describe('shield damage, stun, and victory', () => {
     expect(positionalEnd.state.gladiators[1].facing).toBe(facingBefore);
     expect(positionalEnd.state.status).toBe('ended');
     expect(positionalEnd.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(true);
+  });
+
+  it('includes positional CF in halved prone defense before a 15.6 surrender check', () => {
+    let state = createMatch({
+      seed: 21,
+      playMode: 'sandbox',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 1, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        ...gladiator,
+        position: index === 0 ? {q: 0, r: 0, s: 0} : {q: 0, r: -1, s: 1},
+        facing: index === 0 ? 5 : 3,
+        cf: index === 0 ? {current: 6, max: gladiator.cf.max} : {current: 8, max: gladiator.cf.max},
+        conscious: true,
+        posture: index === 1 ? 'prone' : 'standing',
+        stun: 0,
+      })),
+    };
+    const begun = beginCombatPhase(state);
+    expect(begun.state.status).toBe('ready');
+    expect(begun.skipped).toBe(false);
+    expect(begun.state.log.some((entry) => entry.type === 'proneSurrender')).toBe(false);
+    expect(availableCombatFactors(begun.state, 'g2').available).toBe(10);
   });
 
   it('does not surrender when the legal half-CF attack cannot beat halved prone defense', () => {

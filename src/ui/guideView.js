@@ -7,6 +7,7 @@ import {
 import {combatActor} from './combatView.js';
 import {currentPlotter, isSecretPlay} from './plotView.js';
 import {lastAiSummary} from '../engine/index.js';
+import {escapeHtml} from './format.js';
 
 const nameOf = (gladiator) => gladiator?.name ?? 'Gladiator';
 
@@ -190,8 +191,8 @@ export const renderGuidedStepBanner = (root, state, view = 'match') => {
   root.hidden = false;
   root.innerHTML = `
     <section class="guided-step" data-testid="guided-step" aria-live="polite">
-      <span class="guided-step__pill" data-testid="guided-step-pill">${model.step}</span>
-      <p class="guided-step__prompt" data-testid="guided-step-prompt">${model.prompt}</p>
+      <span class="guided-step__pill" data-testid="guided-step-pill">${escapeHtml(model.step)}</span>
+      <p class="guided-step__prompt" data-testid="guided-step-prompt">${escapeHtml(model.prompt)}</p>
     </section>
   `;
   document.querySelectorAll('.is-guided').forEach((node) => node.classList.remove('is-guided'));

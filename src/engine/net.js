@@ -128,15 +128,15 @@ const movedForwardHexes = (order, executed) => {
 };
 
 const facingChanges = (order, executed) => {
-  const turns = (order.turns ?? []).length;
-  if (turns) {
-    return turns;
+  const tokens = order.tokens ?? [];
+  const standardIndex = tokens.findIndex((token) => token === order.standard);
+  const turnsAfter = tokens.filter((token, index) =>
+    (token === '(L)' || token === '(R)') && (standardIndex < 0 || index > standardIndex),
+  ).length;
+  if (!leftStartingHex(executed)) {
+    return (order.turns ?? []).length || turnsAfter;
   }
-  if (executed?.startFacing != null && executed?.facing != null) {
-    const delta = Math.abs(((executed.facing - executed.startFacing) % 6 + 6) % 6);
-    return Math.min(delta, 6 - delta);
-  }
-  return 0;
+  return turnsAfter;
 };
 
 const leftStartingHex = (executed) => {
@@ -249,7 +249,11 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
 
 const firstOpponentInFront = (state, attacker, range) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== attacker.id && gladiator.alive !== false && gladiator.position,
+    gladiator.id !== attacker.id
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut
+    && gladiator.position,
   );
   const inFront = opponents.filter((target) => isInCombatFront(attacker, target, range));
   inFront.sort((left, right) =>
@@ -262,7 +266,11 @@ const swingTarget = (state, attacker) => {
   const hexes = netSwingHexesLeftToRight(attacker);
   for (const hex of hexes) {
     const occupant = (state.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.position && cubeEquals(gladiator.position, hex),
+      gladiator.alive !== false
+      && !gladiator.leftArena
+      && !gladiator.appealSitOut
+      && gladiator.position
+      && cubeEquals(gladiator.position, hex),
     );
     if (occupant) {
       return occupant;
@@ -295,7 +303,10 @@ const layTarget = (state, attacker, layNumber) => {
   const origin = layOrigin(state, attacker);
   const hex = layNetHex(origin, layNumber);
   const candidates = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== attacker.id && gladiator.alive !== false,
+    gladiator.id !== attacker.id
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut,
   );
   return candidates.find((target) => {
     const executed = executedFor(state, target.id);
@@ -362,8 +373,17 @@ const dropNetAt = (state, owner, position, extra = {}) => {
   return item;
 };
 
+const netProvenance = (net, ownerId) => ({
+  grabbed: Boolean(net?.grabbed),
+  ownerId: net?.ownerId ?? ownerId ?? null,
+});
+
 const retrieveNet = (attacker) => {
-  attacker.net = {held: true, dropped: false};
+  attacker.net = {
+    held: true,
+    dropped: false,
+    ...netProvenance(attacker.net, attacker.id),
+  };
 };
 
 const lockNet = (attacker, state, kind) => {
@@ -521,7 +541,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
     }
     attacker.netCfSpent = (attacker.netCfSpent ?? 0) + legality.cost;
     attacker.netCfSpentMatch = (attacker.netCfSpentMatch ?? 0) + legality.cost;
-    attacker.net = {held: false, dropped: false};
+    attacker.net = {held: false, dropped: false, ...netProvenance(attacker.net, attacker.id)};
     lockNet(attacker, state, kind);
 
     let target = null;
@@ -575,7 +595,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
 
 const ensnaredGladiators = (state) =>
   (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.ensnared && gladiator.alive !== false && !gladiator.leftArena,
+    gladiator.ensnared && gladiator.alive !== false && !gladiator.leftArena && !gladiator.appealSitOut,
   );
 
 export const needsNetEscapeWindow = (state) => ensnaredGladiators(state).length > 0;
@@ -708,8 +728,12 @@ const adjacentArmedOpponent = (state, gladiator) =>
   (state.gladiators ?? []).find((other) =>
     other.id !== gladiator.id
     && other.alive !== false
+    && !other.leftArena
+    && !other.appealSitOut
     && other.conscious !== false
     && other.weapon?.held
+    && !other.weapon?.dropped
+    && !other.weapon?.useless
     && other.position
     && gladiator.position
     && cubeDistance(other.position, gladiator.position) === 1
@@ -811,7 +835,7 @@ export const resolveNetEscapes = (state) => {
   failed.forEach((id) => {
     const victim = findGladiator(next, id);
     const retiarius = findGladiator(next, victim.ensnaredBy);
-    if (retiarius && retiarius.alive !== false) {
+    if (retiarius && retiarius.alive !== false && !retiarius.leftArena && !retiarius.appealSitOut) {
       next.netEscape.drag[retiarius.id] = {cf: 0, targetId: id, locked: false};
     }
   });
@@ -854,7 +878,10 @@ export const allocateDragCf = (state, gladiatorId, cf) => {
   assertNetEscapeAllocationTurn(next, gladiatorId);
   const available = Math.max(
     0,
-    (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0),
+    (retiarius.cf?.current ?? 0)
+      - (retiarius.stun ?? 0)
+      - (retiarius.netCfSpent ?? 0)
+      - (retiarius.netFree ?? 0),
   );
   const amount = Math.max(0, Math.floor(Number(cf) || 0));
   if (amount > available) {

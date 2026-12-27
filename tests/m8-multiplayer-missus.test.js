@@ -9,6 +9,7 @@ import {
   beginMomentOfTruth,
   canStartMatch,
   chooseMissusAppeal,
+  convertTwentyFiveAllocations,
   chooseMissusDispatch,
   continueAfterMissus,
   createMatch,
@@ -42,6 +43,7 @@ import {
   reduce,
   resolveCombatPhase,
   resolveNextPhase,
+  resolvePendingNetAttacks,
   serializeGameState,
   setSetupAdvancedGame,
   setSetupCombatMode,
@@ -54,6 +56,7 @@ import {
   needsNetEscapeWindow,
 } from '../src/engine/index.js';
 import {resolveNetDrags} from '../src/engine/net.js';
+import {renderVictory} from '../src/ui/app.js';
 import {tables} from '../src/data/index.js';
 
 const characteristics = {tr: 12, st: 2, ag: 1, con: 4, w: 14};
@@ -1576,5 +1579,103 @@ describe('M8 Missus Codex review regressions', () => {
     );
     expect(marked.positionalDrm).toBe(4);
     expect(unmarked.positionalDrm).toBe(0);
+  });
+
+  it('excludes a sitting-out victor from a later Moment of Truth (19.24)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {appealSitOut: true, cf: {current: 20, max: 20}});
+    state = placeFacing(state, 'g2', north, 3, {
+      posture: 'prone',
+      conscious: false,
+    });
+    state = placeFacing(state, 'g3', south, 0, {
+      posture: 'prone',
+      conscious: false,
+    });
+    expect(findMomentOfTruthCases(state)).toEqual([]);
+  });
+
+  it('excludes a departed gladiator from net targeting (19.23)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = withGladiator(state, 'g1', {
+      type: 'retiarius',
+      net: {held: true, dropped: false},
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3, {leftArena: true, missus: 'spared'});
+    state = placeFacing(state, 'g3', south, 0);
+    state.executed = {
+      g1: {1: {notation: 'X(TN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+      g2: {1: {notation: 'X', startPosition: north, position: north, startFacing: 3, facing: 3, path: [north]}},
+      g3: {1: {notation: 'X', startPosition: south, position: south, startFacing: 0, facing: 0, path: [south]}},
+    };
+    state.pending = {netAttacks: [{gladiatorId: 'g1', kind: 'TN'}]};
+    resolvePendingNetAttacks(state, () => 0.99);
+    const resolved = state.log.find((entry) => entry.type === 'netAttackResolved' || entry.type === 'netAttackMissed');
+    expect(resolved?.targetId ?? resolved?.gladiatorId).not.toBe('g2');
+    expect(state.gladiators.find((entry) => entry.id === 'g2').ensnared).not.toBe(true);
+  });
+
+  it('converts 20.5 when a later eligible target has two attackers', () => {
+    let state = startedMatch({count: 4, combatMode: 'team'});
+    const east = neighborInDirection(origin, 1);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 0);
+    state = placeFacing(state, 'g3', east, 3);
+    state = placeFacing(state, 'g4', south, 0);
+    state = beginCombatPhase(state).state;
+    state.combat = state.combat ?? {};
+    state.combat.engagements = [
+      {id: 'g1-g4', gladiatorIds: ['g1', 'g4']},
+      {id: 'g2-g4', gladiatorIds: ['g2', 'g4']},
+      {id: 'g1-g3', gladiatorIds: ['g1', 'g3']},
+      {id: 'g2-g3', gladiatorIds: ['g2', 'g3']},
+    ];
+    state.combat.allocations = {
+      g4: {
+        attacks: [
+          {area: 2, cf: 6, order: 1, targetId: 'g2'},
+          {area: 1, cf: 4, order: 2, targetId: 'g2'},
+        ],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+        locked: true,
+      },
+      g3: {
+        attacks: [{area: 2, cf: 2, order: 1, targetId: 'g2'}],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+        locked: true,
+      },
+      g1: {
+        attacks: [],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+        locked: true,
+      },
+      g2: {
+        attacks: [],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+        locked: true,
+      },
+    };
+    const half = Math.floor(Math.max(0, availableCombatFactors(state, 'g4').base) / 2);
+    convertTwentyFiveAllocations(state);
+    expect(state.combat.allocations.g4.twentyFiveApplied).toBe(true);
+    expect(state.combat.allocations.g4.attacks.every((attack) => attack.cf <= half)).toBe(true);
+  });
+
+  it('renders match-over names as text', () => {
+    const htmlName = '<img src=x onerror=alert(1)>';
+    const root = {hidden: false, innerHTML: ''};
+    renderVictory(root, {
+      status: 'ended',
+      victory: {
+        winnerName: htmlName,
+        summary: [{name: htmlName, alive: true, conscious: true, cf: 1, stun: 0}],
+        missus: [{loserId: 'g1', spared: true, dieRoll: 6, netCf: 4}],
+      },
+      gladiators: [{id: 'g1', name: htmlName}],
+    });
+    expect(root.innerHTML).not.toContain('<img');
+    expect(root.innerHTML).toContain('&lt;img');
   });
 });
