@@ -318,7 +318,10 @@ describe('plot serialization', () => {
     let state = plotAndLock(hotseatMatch(['light', 'light']), {1: 'X'});
     state = plotAndLock(state, {1: 'X'});
     for (let phase = 1; phase <= 8; phase += 1) {
-      state = reduce(state, {type: 'ADVANCE_PHASE'});
+      state = finishCombatWindow(
+        reduce(state, {type: 'ADVANCE_PHASE'}),
+        (next) => reduce(next, {type: 'ADVANCE_PHASE'}),
+      );
     }
     expect(state.turn).toBe(2);
     expect(state.phase).toBe(1);
@@ -333,8 +336,14 @@ describe('plot serialization', () => {
     let state = plotAndLock(hotseatMatch(['light', 'light']), {1: 'X'});
     state = plotAndLock(state, {1: 'X'});
     for (let phase = 1; phase <= 8; phase += 1) {
-      for (let step = 0; step < 4; step += 1) {
-        state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+      let guard = 0;
+      while (state.turn === 1 && state.phase === phase && guard < 12) {
+        guard += 1;
+        if (state.phaseStep === 'combat') {
+          state = finishCombatWindow(state, (next) => reduce(next, {type: 'ADVANCE_PHASE_STEP'}));
+        } else {
+          state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+        }
       }
     }
     expect(state.turn).toBe(2);
