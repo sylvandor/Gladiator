@@ -24,6 +24,10 @@ const formatDrm = (value) => {
   return value > 0 ? `+${value}` : `${value}`;
 };
 
+const negativeCfNote = (entry) => (
+  entry.negativeCfBonus ? `, negative CF +${entry.negativeCfBonus} (9.34)` : ''
+);
+
 const diceFrom = (entry) => {
   if (Array.isArray(entry.rolls) && entry.rolls.length) {
     return entry.rolls;
@@ -82,6 +86,12 @@ export const formatCombatLogEntry = (entry, state = {}) => {
       );
     case 'turnPlotLocked':
       return line('orders', `${name} locked in a turn plot.`, entry);
+    case 'proneReplotStarted':
+      return line('orders', `Phase ${entry.phase}: a prone gladiator must rewrite KN or RO (15.7).`, entry);
+    case 'proneReplotLocked':
+      return line('orders', `${name} rewrote phase ${entry.phase} as ${entry.notation || 'Wait'} (15.7).`, entry);
+    case 'proneReplotCompleted':
+      return line('orders', `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`, entry);
     case 'turnPlotsRevealed':
       return line('orders', `Turn ${entry.turn}: all plots locked. Orders will be revealed phase by phase.`, entry);
     case 'phaseOrdersRevealed': {
@@ -194,7 +204,7 @@ export const formatCombatLogEntry = (entry, state = {}) => {
       const diceText = entry.rolls?.length ? `${entry.rolls.join('+')}=${entry.dice}` : `${entry.dice}`;
       return line(
         'crt',
-        `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${diceText}, column ${entry.column}${positional}, modified ${entry.modifiedRoll} → ${result}.${extra}`,
+        `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${diceText}, column ${entry.column}${positional}${negativeCfNote(entry)}, modified ${entry.modifiedRoll} → ${result}.${extra}`,
         entry,
       );
     }
@@ -242,8 +252,10 @@ export const formatCombatLogEntry = (entry, state = {}) => {
       );
     case 'itemThrown':
       return line('dice', `${name} threw ${entry.kind} ${entry.distanceRoll} hex(es) (12.5).`, entry);
-    case 'thrownWeaponHit':
-      return line('crt', `Thrown weapon hit: CRT ${entry.result} (12.52).`, entry);
+    case 'thrownWeaponHit': {
+      const rotation = entry.attackerRotated ? ', no positional bonus (8.12)' : '';
+      return line('crt', `Thrown weapon hit: CRT ${entry.result}${negativeCfNote(entry)}${rotation} (12.52).`, entry);
+    }
     case 'thrownShieldHit':
       return line('wounds', `Thrown shield struck the head for ${entry.stun} stun (12.51).`, entry);
     case 'enduranceChecked':
@@ -287,7 +299,8 @@ export const formatCombatLogEntry = (entry, state = {}) => {
     case 'netAttackResolved': {
       const attacker = nameOf(state, entry.attackerId);
       const target = nameOf(state, entry.targetId);
-      return line('net', `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`, entry);
+      const rotation = entry.attackerRotated ? ', no positional bonus (8.12)' : '';
+      return line('net', `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}${negativeCfNote(entry)}${rotation}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`, entry);
     }
     case 'netAttackMissed':
       return line('net', `${name} missed the ${entry.kind} net attack.`, entry);

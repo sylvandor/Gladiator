@@ -22,7 +22,7 @@ import {
   attackRangeFor,
 } from './frontage.js';
 import {applyCrtDamage, evaluateMatchEnd, finishMatch} from './damage.js';
-import {holdsWeapon} from './equipment.js';
+import {holdsWeapon, weaponRecoveredThisPhase} from './possessions.js';
 import {beginMomentOfTruth, isAdvancedGame, recordLockedAllocation} from './missus.js';
 import {livingFighters} from './teams.js';
 import {cubeDistance} from './hex.js';
@@ -119,7 +119,7 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (defender.posture === 'kneeling' && area === 5) {
     next = halfInFavorOfDefender(next);
   }
-  if (attacker.weapon?.recoveredThisPhase) {
+  if (weaponRecoveredThisPhase(attacker)) {
     next = halfInFavorOfDefender(next);
   }
   next = tridentAttackCf(attacker, next);
@@ -210,7 +210,7 @@ const applyHelplessProneSurrender = (state) => {
       && !(state.combatMode === 'team' && defender.teamId && gladiator.teamId === defender.teamId)
       && isCombatCapable(gladiator)
       && gladiator.posture !== 'prone'
-      && gladiator.weapon?.held
+      && holdsWeapon(gladiator)
       && gladiator.position
       && defender.position
       && cubeDistance(gladiator.position, defender.position) === 1
@@ -222,7 +222,7 @@ const applyHelplessProneSurrender = (state) => {
     if (opponent.posture === 'kneeling') {
       attackCf = halfInFavorOfDefender(attackCf);
     }
-    const defenseBase = availableCombatFactors(state, defender.id).available;
+    const defenseBase = availableCombatFactors(state, defender.id).defenseMax;
     const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
     if (attackCf > defenseCf) {
       state.log = [
@@ -797,6 +797,8 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     dice: crt.dice,
     column: crt.column,
     diceModifier: crt.diceModifier,
+    negativeCfBonus: crt.negativeCfBonus,
+    netLossBonus: crt.netLossBonus,
     positionalDrm: crt.positionalDrm,
     modifiedRoll: crt.modifiedRoll,
     comparison: crt.comparison,

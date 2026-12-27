@@ -2,6 +2,7 @@ import {evaluateMatchEnd, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
 import {livingEnemiesOf, livingFighters} from './teams.js';
+import {holdsWeapon} from './possessions.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -25,7 +26,7 @@ export const voluntarySurrender = (state, gladiatorId) => {
         : 99;
       return leftDistance - rightDistance;
     });
-  const armed = enemies.find((entry) => entry.weapon?.held && !entry.weapon?.dropped) ?? enemies[0] ?? null;
+  const armed = enemies.find((entry) => holdsWeapon(entry)) ?? enemies[0] ?? null;
   next.log = [
     ...(next.log ?? []),
     {

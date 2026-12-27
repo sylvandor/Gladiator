@@ -15,6 +15,7 @@ import {lookupCrt} from './tables.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
 import {beginMomentOfTruth} from './missus.js';
+import {holdsShield, holdsWeapon} from './possessions.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -176,7 +177,7 @@ export const canPlotNetAttack = (state, gladiator, kind) => {
     errors.push(`A ${kind} net attack requires ${cost} remaining CFs (17.2, 17.7).`);
   }
   if (gladiator.type !== 'retiarius' && holdsUsableNet(gladiator)) {
-    const bothHands = Boolean(gladiator.weapon?.held) && Boolean(gladiator.shield?.present);
+    const bothHands = holdsWeapon(gladiator) && holdsShield(gladiator);
     if (bothHands) {
       errors.push('A non-Retiarius may use a net only without both a shield and another weapon (17.9).');
     }
@@ -195,7 +196,12 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
   const executed = executedFor(state, target.id);
   const order = parseOrder(executed?.notation ?? '');
   const distance = cubeDistance(attacker.position, target.position);
+  const engagement = (state.combat?.engagements ?? []).find((entry) =>
+    entry.gladiatorIds?.includes(attacker.id) && entry.gladiatorIds?.includes(target.id),
+  );
   const pa = positionalAdvantageForAttack(attacker, target, {
+    attackerRotated: Boolean(engagement?.rotated?.[attacker.id] ?? state.combat?.rotated?.[attacker.id]),
+    defenderFacing: engagement?.preRotationFacing?.[target.id] ?? target.facing,
     stumbling: executed?.notation === 'S',
     rolling: Boolean(executed?.notation?.startsWith('RO')),
   });
@@ -435,10 +441,15 @@ const resolveGrabbedNet = (state, attacker, target, rng) => {
 const resolveNetCrt = (state, attacker, target, kind, rng) => {
   const modifiers = netAttackModifiers(state, attacker, target, kind);
   const drmTotal = modifiers.reduce((sum, entry) => sum + entry.drm, 0);
+  const defenderCf = target?.cf?.current ?? 0;
+  const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const modifiedRoll = dice + drmTotal;
+  const modifiedRoll = dice + drmTotal + negativeCfBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), 0);
+  const engagement = (state.combat?.engagements ?? []).find((entry) =>
+    entry.gladiatorIds?.includes(attacker.id) && entry.gladiatorIds?.includes(target?.id),
+  );
   const event = {
     type: 'netAttackResolved',
     attackerId: attacker.id,
@@ -448,6 +459,8 @@ const resolveNetCrt = (state, attacker, target, kind, rng) => {
     dice,
     modifiers,
     drmTotal,
+    negativeCfBonus,
+    attackerRotated: Boolean(engagement?.rotated?.[attacker.id] ?? state.combat?.rotated?.[attacker.id]),
     modifiedRoll,
     column: 0,
     result,
@@ -731,9 +744,7 @@ const adjacentArmedOpponent = (state, gladiator) =>
     && !other.leftArena
     && !other.appealSitOut
     && other.conscious !== false
-    && other.weapon?.held
-    && !other.weapon?.dropped
-    && !other.weapon?.useless
+    && holdsWeapon(other)
     && other.position
     && gladiator.position
     && cubeDistance(other.position, gladiator.position) === 1
@@ -957,7 +968,7 @@ export const resolveNetDrags = (state) => {
       dragged
       && cubeDistance(retiarius.position, target.position) === 1
       && isInCombatFront(retiarius, target, 1)
-      && (retiarius.weapon?.held)
+      && holdsWeapon(retiarius)
       && unusedCf > 0
     ) {
       next.log.push({

@@ -210,6 +210,72 @@ describe('combat log formatting', () => {
     expect(net[0].text).toMatch(/abandoned the net/);
   });
 
+  it('records a 15.7 prone rewrite instead of dropping those events', () => {
+    expect(format({
+      type: 'proneReplotStarted',
+      phase: 3,
+      gladiatorIds: ['g1'],
+    }).text).toMatch(/prone.*rewrite.*KN or RO/i);
+
+    expect(format({
+      type: 'proneReplotLocked',
+      gladiatorId: 'g1',
+      phase: 3,
+      notation: 'KN',
+    }).text).toMatch(/Spartacus rewrote phase 3 as KN/);
+
+    expect(format({
+      type: 'proneReplotCompleted',
+      phase: 3,
+    }).text).toMatch(/prone rewrite locked/i);
+  });
+
+  it('records the 9.34 negative-CF bonus on melee, thrown, and net CRT lines', () => {
+    const melee = format({
+      type: 'combatAttackResolved',
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 2,
+      attackCf: 4,
+      defenseCf: 1,
+      rolls: [3, 4, 5],
+      dice: 12,
+      column: 3,
+      negativeCfBonus: 2,
+      modifiedRoll: 16,
+      result: 'H',
+    });
+    expect(melee.text).toMatch(/negative CF \+2 \(9\.34\)/);
+
+    const thrown = format({
+      type: 'thrownWeaponHit',
+      attackerId: 'g1',
+      defenderId: 'g2',
+      result: 'S',
+      negativeCfBonus: 3,
+      modifiedRoll: 14,
+      attackerRotated: true,
+    });
+    expect(thrown.text).toMatch(/negative CF \+3 \(9\.34\)/);
+    expect(thrown.text).toMatch(/8\.12/);
+
+    const net = format({
+      type: 'netAttackResolved',
+      attackerId: 'g2',
+      targetId: 'g1',
+      kind: 'toss',
+      rolls: [6, 5, 4],
+      dice: 15,
+      drmTotal: 2,
+      negativeCfBonus: 1,
+      modifiedRoll: 18,
+      result: 'H',
+      attackerRotated: true,
+    });
+    expect(net.text).toMatch(/negative CF \+1 \(9\.34\)/);
+    expect(net.text).toMatch(/8\.12/);
+  });
+
   it('hides secret unrevealed orders from the combat log', () => {
     const state = match();
     state.playMode = 'hotseat';

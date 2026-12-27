@@ -376,4 +376,88 @@ describe('online engine simultaneity', () => {
     state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
     expect(state.plots.g1[2].notation).toBe('F');
   });
+
+  it('opens online plotting when the next locked phase was plotted blank after a prone fall', () => {
+    let {room, host, guest} = startedRoom();
+    room = plotAndSubmit(room, host, {1: 'X'});
+    room = plotAndSubmit(room, guest, {1: 'X'});
+    let state = room.state;
+    state = resolveNextPhase(state);
+    if (state.phaseStep === 'combat' && state.combat && state.combat.stage !== 'resolved') {
+      if (!state.combat.revealed) {
+        state.gladiators.forEach((gladiator) => {
+          if (!state.combat.locked?.[gladiator.id]) {
+            state = lockCombatAllocation(state, gladiator.id, {attacks: [], defense: {}});
+          }
+        });
+      }
+      state = resolveCombatPhase(state);
+    }
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, posture: 'prone', conscious: true, mustStumble: true}
+          : gladiator
+      )),
+    };
+    if (state.phaseStep === 'combat') {
+      state = resolveNextPhase(state);
+    }
+    expect(state.plots.g1[2]).toBeNull();
+    expect(state.plotting.replot?.gladiatorIds).toContain('g1');
+    expect(state.plotting.stage).toBe('plotting');
+    expect(() => resolveNextPhase(state)).toThrow(/lock in secret plots/);
+    state = plotTurnPhaseOrder(state, 'g1', state.phase, 'KN');
+    state = lockGladiatorPlot(state, 'g1');
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.plotting.revealed).toBe(true);
+  });
+
+  it('reveals an empty online turn when no conscious plotter remains at rollover', () => {
+    let {room, host, guest} = startedRoom();
+    room = plotAndSubmit(room, host, {});
+    room = plotAndSubmit(room, guest, {});
+    let state = room.state;
+    const resolveFullPhase = (current) => {
+      let next = resolveNextPhase(current);
+      if (next.phaseStep === 'combat' && next.combat && next.combat.stage !== 'resolved') {
+        if (!next.combat.revealed) {
+          next.gladiators.forEach((gladiator) => {
+            if (!next.combat.locked?.[gladiator.id]) {
+              next = lockCombatAllocation(next, gladiator.id, {attacks: [], defense: {}});
+            }
+          });
+        }
+        next = resolveCombatPhase(next);
+      }
+      if (next.phaseStep === 'combat') {
+        next = resolveNextPhase(next);
+      }
+      return next;
+    };
+    for (let phase = 1; phase <= 7; phase += 1) {
+      state = resolveFullPhase(state);
+    }
+    expect(state.phase).toBe(8);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => ({
+        ...gladiator,
+        conscious: false,
+        posture: 'prone',
+        stun: 20,
+        cf: {current: 0, max: gladiator.cf.max},
+      })),
+    };
+    state = resolveFullPhase(state);
+    expect(state.status).not.toBe('ended');
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.gladiators.every((gladiator) => gladiator.conscious === false)).toBe(true);
+    expect(state.plotting.revealed).toBe(true);
+    expect(state.plotting.stage).toBe('resolution');
+    state = resolveFullPhase(state);
+    expect(state.log.some((entry) => entry.type === 'stunRecoveryHook' || entry.type === 'stunRecovered')).toBe(true);
+  });
 });
