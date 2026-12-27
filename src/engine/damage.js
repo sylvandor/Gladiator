@@ -479,6 +479,7 @@ export const resolveWoundCheck = (state, {
   combatState = null,
   applyCombatCfLoss = null,
 }) => {
+  const wasConscious = defender.conscious !== false;
   const armor = resolveArmorProtection(defender, area, rng);
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
@@ -540,6 +541,9 @@ export const resolveWoundCheck = (state, {
   }
   detail.wounds = wounds;
   detail.critical = critical;
+  if (wasConscious && defender.conscious === false && defender.alive !== false) {
+    defender.unconsciousFromLastWound = true;
+  }
   if (critical) {
     const logged = [...(state.log ?? [])].reverse().find((entry) => entry === detail);
     if (logged) {

@@ -193,6 +193,7 @@ export {
   emptyAllocation,
   positionalAdvantageForGladiator,
   opponentOf,
+  executedOrderIsStumble,
 } from './allocation.js';
 export {
   beginCombatPhase,

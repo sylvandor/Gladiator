@@ -819,7 +819,7 @@ export const chooseAiCombatAction = (state, gladiatorId, options = {}) => {
   }
 
   const combatWindow = Boolean(redacted.combat?.revealed);
-  if (!combatWindow || gladiator.posture === 'prone' || gladiator.ensnared || !opponent) {
+  if (!combatWindow || gladiator.posture === 'prone' || gladiator.ensnared || gladiator.cannotAttackThisPhase || !opponent) {
     return {type: 'none', style, redacted: true};
   }
 
