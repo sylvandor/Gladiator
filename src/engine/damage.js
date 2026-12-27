@@ -214,6 +214,13 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
   const added = Math.max(0, wounds);
   const after = before + added;
   gladiator.wounds[area] = after;
+  if (added > 0) {
+    gladiator.lastWoundArea = area;
+    if (options.recordHit !== false) {
+      gladiator.woundHits = gladiator.woundHits ?? {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+      gladiator.woundHits[area] = (gladiator.woundHits[area] ?? 0) + 1;
+    }
+  }
   const categories = cfCategoriesEntered(area, before, Math.min(after, capacity), capacity);
   const cfLoss = categories * Math.abs(woundTrack(area)?.cfModifier ?? 1);
   if (cfLoss) {
@@ -221,6 +228,14 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
   }
   const killed = after >= capacity;
   if (killed) {
+    const hits = gladiator.woundHits?.[area] ?? 1;
+    gladiator.campaignKill = {
+      area,
+      turn: state.turn ?? 1,
+      hits,
+      kind: hits <= 1 ? 'fast' : 'slow',
+      momentOfTruth: false,
+    };
     killGladiator(state, gladiator, `All wound boxes checked in area ${area}`, '9.32');
   }
   applyConsciousness(state, gladiator);
@@ -736,6 +751,7 @@ export const applySeveredArteries = (state, combatState = null, applyCombatCfLos
         reason: 'severed artery',
         combatState,
         applyCombatCfLoss,
+        recordHit: false,
       });
       const entry = {
         type: 'severedArteryWound',
@@ -815,6 +831,11 @@ export const finishMatch = (state, winnerId = null, extra = {}) => {
       cf: gladiator.cf?.current ?? 0,
       stun: gladiator.stun ?? 0,
       wounds: {...gladiator.wounds},
+      woundHits: {...(gladiator.woundHits ?? {})},
+      campaignKill: gladiator.campaignKill ?? null,
+      cfAllocatedAttack: gladiator.cfAllocatedAttack ?? 0,
+      cfAllocatedDefense: gladiator.cfAllocatedDefense ?? 0,
+      netCfSpentMatch: gladiator.netCfSpentMatch ?? 0,
     })),
   };
   pushLog(state, {type: 'matchEnded', ...state.victory, rule: 'M5'});

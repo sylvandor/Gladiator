@@ -10,7 +10,63 @@ import {lastAiSummary} from '../engine/index.js';
 
 const nameOf = (gladiator) => gladiator?.name ?? 'Gladiator';
 
-export const guidedStepModel = (state, view = 'match') => {
+export const guidedStepModel = (state, view = 'match', campaign = null) => {
+  if (view === 'campaign') {
+    if (!campaign) {
+      return {
+        step: 'Campaign Setup',
+        prompt: 'Choose Experience or Owning Gladiators, then tap Start Campaign.',
+        primary: '[data-testid="campaign-start"]',
+      };
+    }
+    if (campaign.status === 'ended') {
+      return {
+        step: 'Campaign Over',
+        prompt: `${campaign.victory?.winnerName ?? 'A lanista'} wins the campaign.`,
+        primary: '[data-action="leave-campaign"]',
+      };
+    }
+    if (campaign.phase === 'pairing') {
+      return {
+        step: 'Pairing',
+        prompt: 'Roll three dice for each owner to see whose gladiators fight.',
+        primary: '[data-testid="campaign-roll-pairing"]',
+      };
+    }
+    if (campaign.phase === 'select') {
+      return {
+        step: 'Select Fighters',
+        prompt: 'The highest roller chooses a gladiator and armament first.',
+        primary: '[data-campaign="select-fighter"]',
+      };
+    }
+    if (campaign.phase === 'betting') {
+      const placed = campaign.bets?.mandatory?.length ?? 0;
+      return placed >= 2
+        ? {
+          step: 'Enter the Arena',
+          prompt: 'Wagers are posted. Enter the arena with the paired gladiators.',
+          primary: '[data-testid="campaign-launch-match"]',
+        }
+        : {
+          step: 'Betting',
+          prompt: 'Place the mandatory wagers, then enter the arena.',
+          primary: '[data-campaign="mandatory-bet"]',
+        };
+    }
+    if (campaign.phase === 'auction') {
+      return {
+        step: 'Auction',
+        prompt: 'Bid on the replacement gladiators offered by the school.',
+        primary: '[data-testid="campaign-resolve-auction"]',
+      };
+    }
+    return {
+      step: 'Campaign',
+      prompt: 'Spend experience on surviving gladiators, then enter the arena.',
+      primary: '[data-testid="campaign-launch-match"]',
+    };
+  }
   if (view === 'lobby') {
     return {
       step: 'Online Lobby',
@@ -53,9 +109,13 @@ export const guidedStepModel = (state, view = 'match') => {
     const winner = state.victory?.winnerName ?? 'No winner';
     return {
       step: 'Match Over',
-      prompt: state.victory?.draw
-        ? 'No living gladiator remains. Tap Play Again to start a new match.'
-        : `${winner} wins. Tap Play Again to start a new match.`,
+      prompt: state.campaignMatch
+        ? (state.victory?.draw
+          ? 'No living gladiator remains. Return to the campaign to apply experience, healing, and payouts.'
+          : `${winner} wins. Return to the campaign to apply experience, healing, and payouts.`)
+        : (state.victory?.draw
+          ? 'No living gladiator remains. Tap Play Again to start a new match.'
+          : `${winner} wins. Tap Play Again to start a new match.`),
       primary: '[data-action="play-again"]',
     };
   }
@@ -172,11 +232,11 @@ export const guidedStepModel = (state, view = 'match') => {
   };
 };
 
-export const renderGuidedStepBanner = (root, state, view = 'match') => {
+export const renderGuidedStepBanner = (root, state, view = 'match', campaign = null) => {
   if (!root) {
     return;
   }
-  const model = guidedStepModel(state, view);
+  const model = guidedStepModel(state, view, campaign);
   root.hidden = false;
   root.innerHTML = `
     <section class="guided-step" data-testid="guided-step" aria-live="polite">

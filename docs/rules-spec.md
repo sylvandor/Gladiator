@@ -541,35 +541,37 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 ## 21. Experience (Campaign)
 
 - 21.1 Experience points measure improvement from hard fighting and survival without crippling injury.
-- 21.2 Subtract defense CFs used in the match from attack CFs and divide by 3, dropping fractions. That is the experience earned by each surviving gladiator. A survivor does not generate negative points for spending more CF on defense than offense.
+- 21.2 Subtract defense CFs used in the match from attack CFs allotted during the match and divide by 3, dropping fractions. That is the experience earned by each surviving gladiator. A survivor does not generate negative points for spending more CF on defense than offense. A gladiator who dies, including from a mortal wound at the end of the match, does not earn experience and may not advance.
 - 21.21 Missus grants 5 extra experience points.
 - 21.22 A kill grants 10 extra experience points.
 - 21.23 If the opponent is granted Missus, the victor gains 15 extra experience points.
-- 21.24 A slow kill (gradual elimination of one body area by two or more attacks) scores 20 points in turn 1, 15 in turn 2, 10 in turn 3, 5 in turn 4, and none thereafter.
-- 21.25 A fast kill (the first successful wounding attack to a body area causes the kill or Moment of Truth) scores 12 points in turn 1, 9 in turn 2, 6 in turn 3, 3 in turn 4, and none thereafter.
-- 21.3 Experience may be accumulated or spent immediately after a match:
-  - Cost 30: +1 Training
+- 21.24 A slow kill (gradual elimination of one body area by two or more attacks) scores 20 points in turn 1, 15 in turn 2, 10 in turn 3, 5 in turn 4, and none thereafter. This bonus is added to the 21.22 kill award.
+- 21.25 A fast kill (the first successful wounding attack to a body area causes the kill or Moment of Truth) scores 12 points in turn 1, 9 in turn 2, 6 in turn 3, 3 in turn 4, and none thereafter. This bonus is added to the 21.22 kill award, or to the 21.23 Missus award when the first wounding attack produces the Moment of Truth and the opponent is then granted Missus.
+- 21.3 Experience may be accumulated indefinitely or spent immediately after a match. The printed table is:
+  - Cost 25: +1 Training
   - Cost 35: +1 Agility
   - Cost 35: +1 Strength
   - Cost 50: +1 Constitution
-  - Cost 25: +1 maximum wounds in each body area
-- 21.4 Injuries heal before the next match but may leave lasting harm. For each wounded body area, roll two dice and subtract wounds healed in that area since the last match. A result of 1 or less causes a permanent loss.
+  - Cost 50: +1 maximum wounds in each body area
+  - A gladiator may buy from this list more than once after the same match, including repeating the same bonus, while enough unspent points remain. Purchased ratings apply to later matches. Combat Factor and Net Defense Factor are recomputed from the updated Training, Strength, and Agility ratings.
+- 21.4 Injuries heal before the next match but may leave lasting harm. For each body area that sustained a wound, roll two dice and subtract the wounds healed in that area since the last match. A result of 1 or less causes a permanent loss. The amount failed is `2 − result`, because a result of 2 or more succeeds.
   - 21.41 Failed Head healing reduces Constitution by the amount failed.
   - 21.42 Failed Chest or Groin healing reduces Wound rating by the amount failed.
   - 21.43 Failed Arms healing reduces Strength by the amount failed.
   - 21.44 Failed Legs healing reduces Agility by the amount failed.
-- 21.5 Matches are arranged randomly as in the Basic Game, each survivor facing a newly created opponent. If the gladiator is killed, Campaign play continues with a new randomly generated character.
+- 21.5 Matches are arranged as in the Basic Game. With two campaign players, the surviving characters fight each other. A newly created opponent is generated when a character is killed or when a solo campaign needs the next foe. If the gladiator is killed, Campaign play continues with a new randomly generated character, and that new character starts with zero victories.
 - 21.6 The Campaign winner is the first player to score ten victories with the same character. A mortal wound in the last match still counts as a win, and the gladiator dies a free man.
 
 ## 22. Owning Gladiators (Campaign)
 
-- 22.1 Campaigns may follow a stable of gladiators from a training school (ludus).
-- 22.2 Each player rolls three dice to see whose gladiators fight. The two highest totals each select a gladiator. The highest roller chooses first and chooses armament (trident or sword). The other player then selects an opposing gladiator and takes the refused armament or the short sword.
-- 22.4 After each match, a school offers a newly generated gladiator for sale to replace each one lost. A player with enough money can keep at least five gladiators.
-- 22.5 Each owner must bet at least 100 sesterces on his own gladiator. The minimum bet doubles each time the opponent offers better odds, up to 1,600 sesterces at 5-1. Side bets among other players are unrestricted.
+- 22.1 Campaigns may follow a stable of gladiators from a training school (ludus). Experience, purchases, and healing from section 21 still apply to those gladiators.
+- 22.2 Each player begins with a stable of five gladiators and 10,000 sesterces. The gladiators are generated as in the Basic Game.
+- 22.3 Each player rolls three dice to see whose gladiators fight. Tied high rolls are rerolled until two distinct owners remain. The two highest totals each select a gladiator. The highest roller chooses first and chooses armament (trident or sword). The other player then selects an opposing gladiator and takes the refused armament or the short sword. A Retiarius never faces another Retiarius. Choosing the trident uses Retiarius equipment for that match; choosing the sword uses the gladiator's generated Basic Game type.
+- 22.4 After each match, a school offers a newly generated gladiator for sale to replace each one lost. The replacement is sold to the highest bidder. A player with enough money can keep at least five gladiators. If nobody bids, the replacement is unsold.
+- 22.5 Each owner must bet at least 100 sesterces on his own gladiator. The minimum bet doubles each time the opponent offers better odds, up to 1,600 sesterces at 5-1: 2-1 forces 200, 3-1 forces 400, 4-1 forces 800. The owner offering odds stakes the base 100 sesterces. Side bets among other players are unrestricted.
 - 22.6 An owner is eliminated if he cannot back mandatory wagers or no longer owns a surviving gladiator.
 - 22.7 An owner whose gladiator becomes the Emperor's Champion and wins freedom is paid 10,000 sesterces.
-- 22.8 The Financial Campaign winner is the owner with the most money after a set number of matches, or the last owner who can still back wagers and keep at least five gladiators.
+- 22.8 The Financial Campaign winner is the owner with the most money after a predetermined number of matches, or the last owner who can still back wagers and keep at least five gladiators.
 
 ## Official errata (The General, Question Box)
 

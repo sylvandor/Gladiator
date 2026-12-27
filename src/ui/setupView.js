@@ -128,6 +128,13 @@ export const renderSetupView = (root, draft) => {
       </div>
       <div class="setup-toolbar">
         <fieldset>
+          <legend>Campaign Game</legend>
+          <div class="count-toggle" role="group" aria-label="Campaign Game">
+            <button type="button" class="count-btn" data-action="start-campaign-experience" data-testid="setup-campaign-experience">Experience Campaign</button>
+            <button type="button" class="count-btn" data-action="start-campaign-owning" data-testid="setup-campaign-owning">Owning Gladiators</button>
+          </div>
+        </fieldset>
+        <fieldset>
           <legend>Match mode</legend>
           <div class="count-toggle" role="group" aria-label="Match mode">
             <button type="button" class="count-btn${(draft.playMode ?? 'hotseat') === 'hotseat' ? ' is-selected' : ''}" data-action="play-mode" data-mode="hotseat" data-testid="setup-hotseat">Hotseat (Pass Device)</button>
