@@ -85,7 +85,7 @@ describe('gladiator setup', () => {
     expect(light.characteristics.ag).toBe(-2);
   });
 
-  it('creates Retiarius data with medium armor, no shield, and move 4', () => {
+  it('creates Retiarius data with medium armor, no shield, and move 5', () => {
     const state = createMatch({
       seed: 11,
       gladiators: [
@@ -96,7 +96,7 @@ describe('gladiator setup', () => {
 
     const retiarius = state.gladiators[0];
     const opponent = state.gladiators[1];
-    expect(retiarius.moveAllowance).toBe(4);
+    expect(retiarius.moveAllowance).toBe(5);
     expect(retiarius.shield.present).toBe(false);
     expect(retiarius.weapon.kind).toBe('trident');
     expect(retiarius.net.held).toBe(true);

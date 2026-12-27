@@ -2,6 +2,7 @@ import {createGladiator} from './gladiator.js';
 import {startingPlacement} from './placement.js';
 import {createSeededRng} from './rng.js';
 import {STATE_VERSION} from './serialize.js';
+import {initializeMatchProgress} from './turn.js';
 
 const assertPlayerCount = (count) => {
   if (count < 2 || count > 4) {
@@ -45,7 +46,7 @@ export const createMatch = ({
     };
   });
 
-  return {
+  const match = {
     version: STATE_VERSION,
     seed,
     rngState: rng.getState(),
@@ -57,6 +58,11 @@ export const createMatch = ({
       gladiatorId: gladiator.id,
     })),
     gladiators: created,
+    droppedItems: [],
+    plots: {},
+    executed: {},
+    pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
+    phaseStep: 'plot',
     log: [
       {
         type: 'matchCreated',
@@ -65,4 +71,6 @@ export const createMatch = ({
       },
     ],
   };
+
+  return initializeMatchProgress(match);
 };

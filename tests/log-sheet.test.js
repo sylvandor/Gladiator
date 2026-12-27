@@ -1,10 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import {
+  advancePhase,
   createMatch,
   formatArmorPiece,
   formatHex,
   logSheetModel,
   matchLogSheets,
+  plotPhaseOrder,
   reduce,
 } from '../src/engine/index.js';
 import {
@@ -50,6 +52,22 @@ describe('log sheet selectors', () => {
     expect(sheet.postureLabel).toBe('Standing');
     expect(sheet.stunLabel).toBe('None');
     expect(sheet.hex).toBe(formatHex(state.gladiators[0].position));
+  });
+
+  it('hides unexecuted phase orders on the log sheet until the phase resolves', () => {
+    let state = createMatch({
+      seed: 1,
+      gladiators: [{type: 'medium', name: 'Spartacus'}, {type: 'heavy', name: 'Crixus'}],
+    });
+    state = plotPhaseOrder(state, 'g1', '(L)F');
+    const pending = matchLogSheets(state)[0].turnPlot.find((entry) => entry.phase === 1);
+    expect(pending.notation).toBe('');
+    expect(pending.current).toBe(true);
+
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = advancePhase(state);
+    const executed = matchLogSheets(state)[0].turnPlot.find((entry) => entry.phase === 1);
+    expect(executed.notation).toBe('(L)F');
   });
 
   it('updates hex and facing after movement', () => {

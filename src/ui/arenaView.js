@@ -6,6 +6,15 @@ export const renderArena = (state, selectedIndex) => {
   clear();
   drawGrid();
 
+  (state.droppedItems ?? []).forEach((item) => {
+    if (item.position) {
+      drawGladiator(item.kind === 'shield' ? 'S' : item.kind === 'net' ? 'N' : 'W', item.position, 0, {
+        selected: false,
+        color: '#6d5c4b',
+      });
+    }
+  });
+
   state.gladiators.forEach((gladiator, index) => {
     drawGladiator(index + 1, gladiator.position, gladiator.facing, {
       selected: index === selectedIndex,

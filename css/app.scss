@@ -81,6 +81,8 @@ select {
 .shield-btn,
 .count-btn,
 .arena-controls button,
+.action-grid button,
+.phase-actions button,
 .dice-tray button,
 .seed-panel button {
   border: 1px solid var(--line);
@@ -126,6 +128,9 @@ select {
 .setup-toolbar,
 .setup-footer,
 .arena-controls,
+.phase-banner,
+.phase-actions,
+.action-grid,
 .dice-tray,
 .setup-actions,
 .count-toggle,
@@ -389,6 +394,7 @@ select {
 .alloc-row,
 .plot-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.3rem;
   align-items: center;
   margin-bottom: 0.3rem;
@@ -403,15 +409,64 @@ select {
 .alloc-row i,
 .plot-row i {
   font-style: normal;
-  width: 1.6rem;
+  min-width: 1.6rem;
   height: 1.6rem;
+  padding: 0 0.2rem;
   border: 1px solid var(--line);
   border-radius: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: #fff;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
+}
+
+.plot-row i.is-current {
+  border-color: var(--crimson);
+}
+
+.arena-controls {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.phase-banner,
+.phase-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.action-group {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.7rem;
+}
+
+.action-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.action-grid button.is-selected {
+  border-color: var(--crimson);
+  box-shadow: 0 0 0 2px rgba(139, 30, 30, 0.18);
+}
+
+.order-preview,
+.order-hint {
+  margin: 0;
+}
+
+.order-hint {
+  color: var(--warn);
 }
 
 @media (max-width: 860px) {
