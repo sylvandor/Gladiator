@@ -27,6 +27,20 @@ const rngFromState = (state) => {
 const holdsWeapon = (gladiator) =>
   Boolean(gladiator?.weapon?.held && !gladiator.weapon?.dropped && !gladiator.weapon?.useless);
 
+const holdsMercyWeapon = (gladiator) => {
+  const kind = gladiator?.weapon?.kind ?? (gladiator?.type === 'retiarius' ? 'trident' : 'sword');
+  return holdsWeapon(gladiator) && (kind === 'trident' || kind === 'sword');
+};
+
+const unusedCombatFactors = (gladiator) =>
+  Math.max(
+    0,
+    (gladiator?.cf?.current ?? 0)
+      - (gladiator?.stun ?? 0)
+      - (gladiator?.netCfSpent ?? 0)
+      - (gladiator?.netFree ?? 0),
+  );
+
 export const isAdvancedGame = (state) => Boolean(state?.advancedGame);
 
 export const matchCfTotals = (gladiator) => {
@@ -174,18 +188,22 @@ export const findMomentOfTruthCases = (state) => {
     if (defender.posture !== 'prone') {
       return;
     }
-    const helpless = Boolean(defender.ensnared)
+    const victor = armedAdjacentVictor(state, defender);
+    if (!victor) {
+      return;
+    }
+    // 17.353: ensnared mercy requires a held trident or sword and unused CFs.
+    const ensnaredMercy = Boolean(defender.ensnared)
+      && holdsMercyWeapon(victor)
+      && unusedCombatFactors(victor) > 0;
+    const helpless = ensnaredMercy
       || defender.conscious === false
       || unableToMoveThisPhase(defender);
     if (!helpless) {
       return;
     }
-    const victor = armedAdjacentVictor(state, defender);
-    if (!victor) {
-      return;
-    }
     if (
-      !defender.ensnared
+      !ensnaredMercy
       && defender.conscious !== false
       && !hasPositiveProneAttackAdvantage(state, victor, defender)
     ) {
@@ -194,8 +212,8 @@ export const findMomentOfTruthCases = (state) => {
     cases.push({
       loserId: defender.id,
       winnerId: victor.id,
-      reason: defender.ensnared ? 'ensnared' : (defender.conscious === false ? 'unconscious' : 'unableToMove'),
-      rule: defender.ensnared ? '17.353 / 19.1' : '19.1',
+      reason: ensnaredMercy ? 'ensnared' : (defender.conscious === false ? 'unconscious' : 'unableToMove'),
+      rule: ensnaredMercy ? '17.353 / 19.1' : '19.1',
     });
   });
   return cases;

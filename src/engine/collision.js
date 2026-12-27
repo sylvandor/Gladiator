@@ -13,6 +13,7 @@ import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
 import {evaluateMatchEnd, killGladiator} from './damage.js';
 import {isAdvancedGame} from './missus.js';
+import {isActiveFighter} from './teams.js';
 import {lookupWoundStun} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 
@@ -526,7 +527,7 @@ const entryHexFor = (trace, contested) => {
 
 const occupiedHexes = (state, exceptId = null) =>
   state.gladiators
-    .filter((gladiator) => gladiator.id !== exceptId && gladiator.position)
+    .filter((gladiator) => gladiator.id !== exceptId && isActiveFighter(gladiator) && gladiator.position)
     .map((gladiator) => gladiator.position);
 
 const isOccupied = (state, hex, exceptId = null) =>
@@ -573,10 +574,10 @@ const faceEachOther = (state, idA, idB) => {
 };
 
 const livingIds = (state, ids) =>
-  ids.filter((id) => {
-    const gladiator = findGladiator(state, id);
-    return gladiator && gladiator.alive !== false;
-  });
+  ids.filter((id) => isActiveFighter(findGladiator(state, id)));
+
+const activeTraces = (state, traces) =>
+  (traces ?? []).filter((trace) => isActiveFighter(findGladiator(state, trace.gladiatorId)));
 
 const rollImpactPair = (state, traces, collision, ids, rng) => {
   const [idA, idB] = ids;
@@ -608,7 +609,7 @@ const proneSurrender = (state, traces, collision) => {
   const participants = collision.gladiatorIds.map((id) => ({
     gladiator: findGladiator(state, id),
     trace: findTrace(traces, id),
-  }));
+  })).filter((entry) => isActiveFighter(entry.gladiator) && entry.trace);
   const prone = participants.find((entry) =>
     entry.gladiator.posture === 'prone' && !entry.trace.rolling,
   );
@@ -673,7 +674,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const resolvedPairs = state.pending.collisionPairs ?? [];
   const divertIfRepeat = (hex, moverId) => {
     const occupant = state.gladiators.find((gladiator) =>
-      gladiator.id !== moverId && cubeEquals(gladiator.position, hex),
+      gladiator.id !== moverId && isActiveFighter(gladiator) && cubeEquals(gladiator.position, hex),
     );
     if (!occupant) {
       return cloneHex(hex);
@@ -797,7 +798,7 @@ const pairIds = (ids) => {
 };
 
 export const resolveCollisions = (state, traces, rng, choices = {}) => {
-  const working = applyStationaryStops(traces);
+  const working = applyStationaryStops(activeTraces(state, traces));
   working.forEach((trace) => {
     const gladiator = findGladiator(state, trace.gladiatorId);
     if (gladiator) {

@@ -29,6 +29,7 @@ import {
   stumbleCriticalForcesStumble,
 } from './damage.js';
 import {cubeEquals} from './hex.js';
+import {isActiveFighter} from './teams.js';
 import {
   acknowledgeMissusVerdict,
   beginMomentOfTruth,
@@ -184,7 +185,7 @@ const centroidOf = (hexes) => {
 const collidedIdsAfterMovement = (state, traces) => {
   const ids = new Set();
   const living = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.alive !== false && gladiator.position,
+    isActiveFighter(gladiator) && gladiator.position,
   );
   living.forEach((left, index) => {
     living.slice(index + 1).forEach((right) => {
@@ -450,7 +451,12 @@ export const executeMovementStep = (state, options = {}) => {
   next.pending.collisions = [];
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
-  const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
+  const collisionResult = resolveCollisions(
+    next,
+    traces.filter((trace) => isActiveFighter(findGladiator(next, trace.gladiatorId))),
+    rng,
+    collisionChoices,
+  );
   const collidedIds = new Set(
     (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
   );
@@ -482,11 +488,16 @@ export const executeMovementStep = (state, options = {}) => {
   evaluateMatchEnd(next);
   const pendingProne = next.pending?.proneCollisions ?? collisionResult.proneCollisions ?? [];
   if (next.status !== 'ended' && isAdvancedGame(next) && pendingProne.length) {
-    const [first, ...rest] = pendingProne;
-    next.pending.proneCollisions = rest;
-    beginMomentOfTruth(next, first);
+    const queue = [...pendingProne];
+    while (queue.length && next.status !== 'ended' && next.phaseStep !== 'missus') {
+      const first = queue.shift();
+      next.pending.proneCollisions = queue;
+      beginMomentOfTruth(next, first);
+    }
     next.rngState = rng.getState();
-    return next;
+    if (next.phaseStep === 'missus' || next.status === 'ended') {
+      return next;
+    }
   }
   next.phaseStep = next.status === 'ended' ? 'plot' : 'stunRecovery';
   return next;

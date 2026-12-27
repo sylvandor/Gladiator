@@ -3,7 +3,6 @@ import {
   allocationTotals,
   availableCombatFactors,
   emptyAllocation,
-  isTwentyFiveOutsider,
   normalizeAllocation,
   opponentOf,
   opponentsOf,
@@ -629,13 +628,11 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
   const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
-  const multiTarget = opponentsOf(state, attacker.id).length > 1;
   const singleDefender = attackersAgainst(combatState, defender.id).size >= 2;
   const outsideSingleFront = singleDefender
     && !isInCombatFront(defender, attacker, attackRangeFor(defender));
-  const twentyFiveSituation = isTwentyFiveOutsider(state, attacker, defender);
   let positionalDrm = 0;
-  let attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
+  const attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
   if (outsideSingleFront && pa.eligible && pa.total > 0) {
     const drmKey = `${attacker.id}->${defender.id}`;
     combatState.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
@@ -643,11 +640,6 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
       positionalDrm = Math.max(0, pa.total);
       combatState.twentyFiveDrmUsed[drmKey] = true;
     }
-  } else if (twentyFiveSituation && !singleDefender && pa.eligible) {
-    // Only this outsider attacked, so 20.5 does not apply; restore PA as CF.
-    attackCf += Math.max(0, pa.total);
-  } else if (!outsideSingleFront && multiTarget && pa.eligible) {
-    attackCf += Math.max(0, pa.total);
   }
   const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area, attacker.id);
   if (combatState.offBalance?.[defender.id]?.area === attack.area) {

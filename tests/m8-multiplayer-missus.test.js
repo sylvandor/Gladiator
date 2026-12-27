@@ -818,16 +818,71 @@ describe('review regressions for 1981 Missus and team combat', () => {
     }).ok).toBe(false);
   });
 
-  it('does not add the best multi-target positional bonus to the shared CF pool', () => {
+  it('allocates multi-opponent 8.2 positional advantage as CF rather than adding it at resolution', () => {
     let state = startedMatch({count: 3});
     state = placeFacing(state, 'g1', origin, 0);
     state = placeFacing(state, 'g2', north, 3);
     state = placeFacing(state, 'g3', northwest, 2);
     state = beginCombatPhase(state).state;
-    const pool = availableCombatFactors(state, 'g1');
     const gladiator = state.gladiators.find((entry) => entry.id === 'g1');
-    expect(pool.available).toBe((gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0));
-    expect(pool.positional).toBe(0);
+    const base = (gladiator.cf?.current ?? 0) - (gladiator.stun ?? 0);
+    const paG2 = positionalAdvantageForGladiator(state, 'g1', 'g2');
+    const paG3 = positionalAdvantageForGladiator(state, 'g1', 'g3');
+    expect(paG2.eligible).toBe(true);
+    expect(paG2.total).toBe(1);
+    expect(paG3.eligible).toBe(true);
+    expect(paG3.total).toBe(0);
+
+    const pool = availableCombatFactors(state, 'g1');
+    expect(pool.positionalByTarget.g2).toBe(1);
+    expect(pool.positionalByTarget.g3).toBe(0);
+    expect(pool.positional).toBe(1);
+    expect(pool.available).toBe(base + 1);
+
+    expect(validateAllocation(state, 'g1', {
+      attacks: [
+        {area: 2, cf: 7, order: 1, targetId: 'g3'},
+        {area: 1, cf: 7, order: 2, targetId: 'g3'},
+        {area: 3, cf: 2, order: 3, targetId: 'g3'},
+      ],
+      defense: {},
+    }).ok).toBe(false);
+    expect(validateAllocation(state, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: base + 1, 3: 0, 4: 0, 5: 0},
+    }).ok).toBe(true);
+    expect(validateAllocation(state, 'g1', {
+      attacks: [
+        {area: 2, cf: 8, order: 1, targetId: 'g2'},
+        {area: 1, cf: 7, order: 2, targetId: 'g3'},
+      ],
+      defense: {1: 1, 2: 0, 3: 0, 4: 0, 5: 0},
+    }).ok).toBe(true);
+
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [
+        {area: 2, cf: 4, order: 1, targetId: 'g2'},
+        {area: 1, cf: 3, order: 2, targetId: 'g3'},
+      ],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g3', {
+      attacks: [],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    state = resolveCombatPhase(state);
+    const vsG2 = (state.combat.results ?? []).find((entry) => entry.attackerId === 'g1' && entry.defenderId === 'g2');
+    const vsG3 = (state.combat.results ?? []).find((entry) => entry.attackerId === 'g1' && entry.defenderId === 'g3');
+    expect(vsG2.allocatedCf).toBe(4);
+    expect(vsG2.attackCf).toBe(4);
+    expect(vsG2.positionalDrm).toBe(0);
+    expect(vsG3.allocatedCf).toBe(3);
+    expect(vsG3.attackCf).toBe(3);
+    expect(vsG3.positionalDrm).toBe(0);
   });
 
   it('opens a second simultaneous 19.1 case after the first dispatch', () => {
@@ -889,6 +944,70 @@ describe('review regressions for 1981 Missus and team combat', () => {
     remaining = resolveNetDrags(remaining);
     expect(remaining.gladiators.find((entry) => entry.id === 'g2').posture).toBe('prone');
     expect(remaining.phaseStep).toBe('missus');
+  });
+
+  it('does not open 17.353 Moment of Truth at phase start without unused Retiarius CF', () => {
+    let spent = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    spent = placeFacing(spent, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 6, max: 15},
+      netCfSpent: 6,
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    spent = placeFacing(spent, 'g2', north, 3, {ensnared: true, posture: 'prone'});
+    expect(findMomentOfTruthCases(spent)).toEqual([]);
+    spent = executeMovementStep(spent);
+    expect(spent.phaseStep).not.toBe('missus');
+    expect(spent.missus).toBeFalsy();
+
+    let ready = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      gladiators: [
+        fighter(0, {type: 'retiarius', name: 'Net'}),
+        fighter(1, {type: 'medium', name: 'Foe'}),
+      ],
+    });
+    ready = placeFacing(ready, 'g1', origin, 0, {
+      characteristics: {...characteristics, st: 10},
+      cf: {current: 15, max: 15},
+      netCfSpent: 0,
+      weapon: {kind: 'trident', held: true, dropped: false},
+    });
+    ready = placeFacing(ready, 'g2', north, 3, {ensnared: true, posture: 'prone'});
+    expect(findMomentOfTruthCases(ready)).toEqual([
+      expect.objectContaining({loserId: 'g2', winnerId: 'g1', reason: 'ensnared'}),
+    ]);
+    ready = executeMovementStep(ready);
+    expect(ready.phaseStep).toBe('missus');
+    expect(ready.missus?.loserId).toBe('g2');
+    expect(ready.missus?.winnerId).toBe('g1');
+  });
+
+  it('does not treat a dead prone body as a 7.4 collision opponent', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', south, 0);
+    state = placeFacing(state, 'g2', origin, 3, {
+      alive: false,
+      conscious: false,
+      posture: 'prone',
+    });
+    state = placeFacing(state, 'g3', neighborInDirection(origin, 1), 4);
+    state = plotPhaseOrder(state, 'g1', 'F');
+    state = plotPhaseOrder(state, 'g3', '');
+    state = executeMovementStep(state);
+    expect(state.log.some((entry) => entry.type === 'proneCollisionSurrender')).toBe(false);
+    expect(state.phaseStep).not.toBe('movement');
+    expect(state.gladiators.find((entry) => entry.id === 'g1').position).toEqual(origin);
   });
 
   it('blocks a 4-player setup that needs a fourth counter of the same type', () => {

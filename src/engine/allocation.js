@@ -100,6 +100,15 @@ export const isTwentyFiveOutsider = (state, attacker, defender) => {
     && !isInCombatFront(defender, attacker, attackRangeFor(defender));
 };
 
+const allocatablePositionalAgainst = (state, gladiator, opponent) => {
+  if (!gladiator || !opponent || isTwentyFiveOutsider(state, gladiator, opponent)) {
+    // 20.5: PA is a DRM on one attack, not extra CF in the pool.
+    return 0;
+  }
+  const pa = positionalAdvantageAgainst(state, gladiator, opponent);
+  return pa.eligible ? Math.max(0, pa.total) : 0;
+};
+
 export const availableCombatFactors = (state, gladiatorId) => {
   const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
   const stumbleLoss = stumblingThisPhase(state, gladiator) ? 2 : 0;
@@ -108,14 +117,22 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
   const opponents = opponentsOf(state, gladiatorId);
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
-  const twentyFive = opponents.some((opponent) => isTwentyFiveOutsider(state, gladiator, opponent));
-  // 20.5: PA is a DRM on one attack, not extra CF in the pool.
-  const positional = (opponents.length > 1 || twentyFive) ? 0 : (pa.eligible ? pa.total : 0);
+  const positionalByTarget = {};
+  opponents.forEach((opponent) => {
+    positionalByTarget[opponent.id] = allocatablePositionalAgainst(state, gladiator, opponent);
+  });
+  // 8.2/8.3: PA is available CF. With several opponents the pool uses the
+  // highest bonus; validation keeps each target's PA on that opponent.
+  const positional = opponents.reduce(
+    (best, opponent) => Math.max(best, positionalByTarget[opponent.id] ?? 0),
+    0,
+  );
   const attackOnly = base <= 0 ? Math.max(0, positional) : 0;
   const available = Math.max(0, base) + Math.max(0, positional);
   return {
     base,
     positional,
+    positionalByTarget,
     available,
     attackOnly,
     stumbleLoss,
@@ -204,7 +221,14 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
     errors.push('This gladiator cannot attack in the current combat front (8.1, 8.11, 15.3).');
   }
 
-  const half = pool.available === 1 ? 1 : Math.floor(pool.available / 2);
+  const paForTarget = (targetId) => {
+    if (targetId && pool.positionalByTarget && Object.prototype.hasOwnProperty.call(pool.positionalByTarget, targetId)) {
+      return Math.max(0, pool.positionalByTarget[targetId] ?? 0);
+    }
+    return Math.max(0, pool.positional ?? 0);
+  };
+  const baseAvailable = Math.max(0, pool.base);
+
   normalized.attacks.forEach((attack) => {
     const target = state.gladiators.find((entry) => entry.id === attack.targetId) ?? opponent;
     const defenderAttackers = target ? opponentsOf(state, target.id) : [];
@@ -212,6 +236,8 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
       && target
       && gladiator
       && !isInCombatFront(target, gladiator, attackRangeFor(target));
+    const targetAvailable = baseAvailable + paForTarget(attack.targetId);
+    const half = targetAvailable === 1 ? 1 : Math.floor(targetAvailable / 2);
     if (attack.cf > half && !twentyFive) {
       errors.push(
         `No more than half the available CFs, rounded down, may attack one body area (8.31). Limit ${half}.`,
@@ -224,6 +250,26 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
   }
   if (totals.defense > pool.defenseMax) {
     errors.push('Defense allocation exceeds CFs available for defense (8.33, 9.33).');
+  }
+
+  const attackByTarget = {};
+  normalized.attacks.forEach((attack) => {
+    const targetId = attack.targetId ?? opponent?.id ?? 'none';
+    attackByTarget[targetId] = (attackByTarget[targetId] ?? 0) + attack.cf;
+  });
+  Object.entries(attackByTarget).forEach(([targetId, cf]) => {
+    if (cf > baseAvailable + paForTarget(targetId)) {
+      errors.push('Attacks against an opponent cannot use another opponent\'s positional advantage CFs (8.2, 8.3).');
+    }
+  });
+  if (pool.base > 0) {
+    let baseNeeded = Math.max(0, totals.defense - Math.max(0, pool.positional));
+    Object.entries(attackByTarget).forEach(([targetId, cf]) => {
+      baseNeeded += Math.max(0, cf - paForTarget(targetId));
+    });
+    if (baseNeeded > baseAvailable) {
+      errors.push('Positional advantage CFs may be allocated to defense or to attacks against the opponent who granted them (8.2, 8.3).');
+    }
   }
   if (pool.zeroCfAttackOnly && totals.defense > 0) {
     errors.push('Positional advantage CFs at 0 CF must be used in attack and cannot defend (9.33).');
