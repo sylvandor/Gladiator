@@ -27,50 +27,94 @@ export const drawGrid = () => {
   }
 }
 
-const cubeToCart = (cube) => {
+export const cubeToCart = (cube) => {
   const x = 3 / 2 * side * cube.q + center[0];
   const y = Math.sqrt(3) * side * (cube.q / 2 + cube.r) + center[1];
 
   return [x, y]
 }
 
+const canvasPointFromEvent = (clientX, clientY) => {
+  const canvas = document.getElementById('canvas');
+  const rect = canvas.getBoundingClientRect();
+  return [
+    (clientX - rect.left) * (canvas.width / rect.width),
+    (clientY - rect.top) * (canvas.height / rect.height),
+  ];
+};
+
+export const gladiatorAtCanvasPoint = (gladiators, clientX, clientY) => {
+  const [x, y] = canvasPointFromEvent(clientX, clientY);
+  let nearest = null;
+  let nearestDistance = side * 0.7;
+
+  gladiators.forEach((gladiator, index) => {
+    if (!gladiator.position) {
+      return;
+    }
+    const [gx, gy] = cubeToCart(gladiator.position);
+    const distance = Math.hypot(gx - x, gy - y);
+    if (distance <= nearestDistance) {
+      nearestDistance = distance;
+      nearest = index;
+    }
+  });
+
+  return nearest;
+};
+
 // Draw Gladiator on grid
-export const drawGladiator = (gladiator, coord, dir) => {
+export const drawGladiator = (gladiator, coord, dir, options = {}) => {
   const [x, y] = cubeToCart(coord);
 
-  drawNumber(gladiator, x, y);
-  drawPos(x, y);
-  drawDirection(x, y, dir);
+  drawPos(x, y, options);
+  drawNumber(gladiator, x, y, options.color);
+  drawDirection(x, y, dir, options.color);
 }
 
-const drawNumber = (gladiator, x, y) => {
+const drawNumber = (gladiator, x, y, color) => {
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
 
+  ctx.fillStyle = color || '#222';
   ctx.font = `${side/1.5}px Georgia`;
   ctx.fillText(gladiator, x - side/5, y + side/9);
+  ctx.fillStyle = '#222';
 }
 
-const drawPos = (x, y) => {
+const drawPos = (x, y, options = {}) => {
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
 
   ctx.beginPath();
   ctx.arc(x, y, side / 2, 0, 2 * Math.PI);
+  if (options.selected) {
+    ctx.fillStyle = 'rgba(196, 163, 90, 0.28)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = options.color || '#8b1e1e';
+  } else {
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = options.color || '#222';
+  }
   ctx.stroke();
   ctx.closePath();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#222';
 }
 
-const drawDirection = (x, y, dir) => {
+const drawDirection = (x, y, dir, color) => {
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
   const dirAngle = angle * (dir - 1) - halfAngle;
 
   ctx.beginPath();
+  ctx.strokeStyle = color || '#222';
   ctx.lineTo(x + side / 2 * Math.cos(dirAngle), y + side / 2 * Math.sin(dirAngle));
   ctx.lineTo(x + side * Math.cos(dirAngle), y + (side - side / 8) * Math.sin(dirAngle));
   ctx.stroke();
   ctx.closePath();
+  ctx.strokeStyle = '#222';
 }
 
 // Clear map for redraw

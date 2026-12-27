@@ -1,0 +1,323 @@
+import {createSeededRng, rollDice} from './rng.js';
+import {
+  COUNTER_IDS,
+  combatFactor,
+  lookupArmor,
+  lookupCharacteristics,
+  moveAllowance,
+  netFactor,
+} from './tables.js';
+
+export const DEFAULT_SEED = 1981;
+export const DEFAULT_PLAYER_COUNT = 2;
+export const DEFAULT_GLADIATOR_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Commodus'];
+export const DEFAULT_GLADIATOR_TYPES = ['medium', 'medium', 'light', 'heavy'];
+export const BASIC_GAME_TYPES = ['light', 'medium', 'heavy'];
+export const BODY_AREAS = [
+  {id: 1, name: 'Head'},
+  {id: 2, name: 'Chest'},
+  {id: 3, name: 'Groin'},
+  {id: 4, name: 'Arms'},
+  {id: 5, name: 'Legs'},
+];
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+const assertPlayerCount = (count) => {
+  if (count < 2 || count > 4) {
+    throw new Error(`A match requires 2-4 players, got ${count}`);
+  }
+};
+
+const assertBasicType = (type) => {
+  if (!BASIC_GAME_TYPES.includes(type)) {
+    throw new Error(`Basic Game setup supports light, medium, or heavy, got ${type}`);
+  }
+};
+
+const emptyGladiatorDraft = (index) => ({
+  name: DEFAULT_GLADIATOR_NAMES[index] ?? `Gladiator ${index + 1}`,
+  type: DEFAULT_GLADIATOR_TYPES[index] ?? 'medium',
+  armorRoll: null,
+  characteristicRolls: null,
+  shieldSize: null,
+  shieldVerified: false,
+});
+
+const rngFromDraft = (draft) => {
+  const rng = createSeededRng(draft.seed);
+  rng.setState(draft.rngState);
+  return rng;
+};
+
+export const parseSeed = (value, fallback = DEFAULT_SEED) => {
+  if (value === null || value === undefined || value === '') {
+    return fallback >>> 0;
+  }
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Seed must be a number, got ${value}`);
+  }
+
+  return parsed >>> 0;
+};
+
+export const assignedShieldSize = (type, armorRoll, opponentIsRetiarius = false) => {
+  if (type === 'retiarius') {
+    return null;
+  }
+  if (armorRoll == null) {
+    return null;
+  }
+  if (opponentIsRetiarius) {
+    return 'small';
+  }
+  return lookupArmor(type, armorRoll).shield;
+};
+
+export const verifyShieldSelection = (type, armorRoll, shieldSize, opponentIsRetiarius = false) => {
+  const assigned = assignedShieldSize(type, armorRoll, opponentIsRetiarius);
+  if (assigned == null) {
+    return shieldSize == null;
+  }
+  return shieldSize === assigned;
+};
+
+const applyAssignedShield = (entry, opponentIsRetiarius) => {
+  const assigned = assignedShieldSize(entry.type, entry.armorRoll, opponentIsRetiarius);
+  return {
+    ...entry,
+    shieldSize: assigned,
+    shieldVerified: entry.armorRoll != null && verifyShieldSelection(
+      entry.type,
+      entry.armorRoll,
+      assigned,
+      opponentIsRetiarius,
+    ),
+  };
+};
+
+export const createSetupDraft = ({
+  playerCount = DEFAULT_PLAYER_COUNT,
+  seed = DEFAULT_SEED,
+  autoRoll = true,
+} = {}) => {
+  assertPlayerCount(playerCount);
+  const normalizedSeed = parseSeed(seed);
+
+  const draft = {
+    seed: normalizedSeed,
+    rngState: normalizedSeed,
+    playerCount,
+    gladiators: Array.from({length: playerCount}, (_, index) => emptyGladiatorDraft(index)),
+  };
+
+  return autoRoll ? rollAllSetup(draft) : draft;
+};
+
+export const setSetupSeed = (draft, seed, {reroll = true} = {}) => {
+  const next = clone(draft);
+  next.seed = parseSeed(seed, next.seed);
+  next.rngState = next.seed;
+  if (!reroll) {
+    return next;
+  }
+
+  next.gladiators = next.gladiators.map((entry) => ({
+    ...entry,
+    armorRoll: null,
+    characteristicRolls: null,
+    shieldSize: null,
+    shieldVerified: false,
+  }));
+  return rollAllSetup(next);
+};
+
+export const setSetupPlayerCount = (draft, playerCount) => {
+  assertPlayerCount(playerCount);
+  const next = clone(draft);
+  next.playerCount = playerCount;
+
+  if (playerCount < next.gladiators.length) {
+    next.gladiators = next.gladiators.slice(0, playerCount);
+    return next;
+  }
+
+  while (next.gladiators.length < playerCount) {
+    const index = next.gladiators.length;
+    next.gladiators.push(emptyGladiatorDraft(index));
+  }
+
+  let rolled = next;
+  for (let index = draft.gladiators.length; index < playerCount; index += 1) {
+    rolled = rollSetupGladiator(rolled, index, {armor: true, characteristics: true});
+  }
+  return rolled;
+};
+
+export const updateSetupGladiator = (draft, index, patch) => {
+  const next = clone(draft);
+  const current = next.gladiators[index];
+  if (!current) {
+    throw new Error(`No setup gladiator at index ${index}`);
+  }
+
+  if (patch.type !== undefined) {
+    assertBasicType(patch.type);
+  }
+
+  const updated = {
+    ...current,
+    ...patch,
+  };
+
+  if (patch.type !== undefined && updated.armorRoll != null) {
+    next.gladiators[index] = applyAssignedShield(updated, false);
+    return next;
+  }
+
+  if (patch.shieldSize !== undefined) {
+    updated.shieldVerified = verifyShieldSelection(
+      updated.type,
+      updated.armorRoll,
+      updated.shieldSize,
+    );
+  }
+
+  next.gladiators[index] = updated;
+  return next;
+};
+
+export const rollSetupGladiator = (
+  draft,
+  index,
+  {armor = true, characteristics = true} = {},
+) => {
+  const next = clone(draft);
+  const current = next.gladiators[index];
+  if (!current) {
+    throw new Error(`No setup gladiator at index ${index}`);
+  }
+  assertBasicType(current.type);
+
+  const rng = rngFromDraft(next);
+
+  if (armor) {
+    current.armorRoll = rollDice(1, rng)[0];
+  }
+  if (characteristics) {
+    current.characteristicRolls = rollDice(2, rng);
+  }
+
+  next.rngState = rng.getState();
+  next.gladiators[index] = applyAssignedShield(current, false);
+  return next;
+};
+
+export const rollAllSetup = (draft, options = {armor: true, characteristics: true}) => {
+  let next = clone(draft);
+  next.gladiators.forEach((_, index) => {
+    next = rollSetupGladiator(next, index, options);
+  });
+  return next;
+};
+
+export const verifySetupShield = (draft, index) => {
+  const next = clone(draft);
+  const current = next.gladiators[index];
+  if (!current) {
+    throw new Error(`No setup gladiator at index ${index}`);
+  }
+
+  if (!verifyShieldSelection(current.type, current.armorRoll, current.shieldSize)) {
+    next.gladiators[index] = applyAssignedShield(current, false);
+    return next;
+  }
+
+  current.shieldVerified = true;
+  return next;
+};
+
+export const applyAssignedSetupShield = (draft, index) => {
+  const next = clone(draft);
+  const current = next.gladiators[index];
+  if (!current) {
+    throw new Error(`No setup gladiator at index ${index}`);
+  }
+  next.gladiators[index] = applyAssignedShield(current, false);
+  return next;
+};
+
+export const previewSetupGladiator = (draft, index) => {
+  const entry = draft.gladiators[index];
+  if (!entry) {
+    throw new Error(`No setup gladiator at index ${index}`);
+  }
+
+  const armor = entry.armorRoll == null ? null : lookupArmor(entry.type, entry.armorRoll);
+  const characteristics = entry.characteristicRolls
+    ? lookupCharacteristics(entry.characteristicRolls[0], entry.characteristicRolls[1])
+    : null;
+  const assignedShield = assignedShieldSize(entry.type, entry.armorRoll);
+
+  return {
+    name: entry.name,
+    type: entry.type,
+    moveAllowance: moveAllowance(entry.type),
+    armorRoll: entry.armorRoll,
+    characteristicRolls: entry.characteristicRolls,
+    armor,
+    characteristics,
+    cf: characteristics ? combatFactor(characteristics) : null,
+    nf: characteristics ? netFactor(characteristics) : null,
+    assignedShield,
+    shieldSize: entry.shieldSize,
+    shieldVerified: Boolean(entry.shieldVerified)
+      && verifyShieldSelection(entry.type, entry.armorRoll, entry.shieldSize),
+  };
+};
+
+export const classCountExceedsCounters = (draft) => {
+  const counts = {};
+  for (const entry of draft.gladiators) {
+    counts[entry.type] = (counts[entry.type] ?? 0) + 1;
+    const available = COUNTER_IDS[entry.type]?.length ?? 0;
+    if (counts[entry.type] > available) {
+      return entry.type;
+    }
+  }
+  return null;
+};
+
+export const canStartMatch = (draft) =>
+  draft.gladiators.length === draft.playerCount
+  && classCountExceedsCounters(draft) == null
+  && draft.gladiators.every((entry) =>
+    BASIC_GAME_TYPES.includes(entry.type)
+    && entry.armorRoll != null
+    && Array.isArray(entry.characteristicRolls)
+    && entry.characteristicRolls.length === 2
+    && verifyShieldSelection(entry.type, entry.armorRoll, entry.shieldSize)
+    && entry.shieldVerified,
+  );
+
+export const matchOptionsFromDraft = (draft) => {
+  if (!canStartMatch(draft)) {
+    throw new Error('Match setup is incomplete');
+  }
+
+  return {
+    seed: draft.seed,
+    gladiators: draft.gladiators.map((entry, index) => ({
+      id: `g${index + 1}`,
+      playerId: `p${index + 1}`,
+      name: entry.name?.trim() || DEFAULT_GLADIATOR_NAMES[index],
+      type: entry.type,
+      overrides: {
+        armorRoll: entry.armorRoll,
+        characteristicRolls: entry.characteristicRolls,
+      },
+    })),
+  };
+};
