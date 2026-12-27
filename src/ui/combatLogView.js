@@ -60,6 +60,10 @@ const plainOrderLogText = (entry, state) => {
       return `${name} wrote an illegal order (${plainOrder(entry.notation, 'no movement')}); treated as no movement (6.6).`;
     case 'proneReplotLocked':
       return `${name} rewrote phase ${entry.phase} as ${plainOrder(entry.notation, 'Wait')} (15.7).`;
+    case 'proneReplotStarted':
+      return `Phase ${entry.phase}: a prone gladiator must rewrite the phase as kneel or roll (15.7).`;
+    case 'proneReplotCompleted':
+      return `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`;
     default:
       return null;
   }

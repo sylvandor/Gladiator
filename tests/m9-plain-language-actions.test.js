@@ -413,6 +413,9 @@ describe('action guide and helper text', () => {
   it('rewrites engine validation hints that still use codes', () => {
     expect(plainOrderHint('A roll must be written as RO-FL, RO-FR, RO-BL, or RO-BR.')).toMatch(/forward left/i);
     expect(plainOrderHint('A prone gladiator must plot KN or RO (13.1, 15.7).')).toMatch(/kneel or roll/i);
+    expect(plainOrderHint('A prone gladiator must rewrite this phase as KN or RO (15.7, 13.1).')).toMatch(/kneel or roll/i);
+    expect(plainOrderHint('Rewrite only Phase 3 as KN or RO after falling prone (15.7, 13.1).')).toMatch(/kneel or roll/i);
+    expect(plainOrderHint('Rewrite only Phase 3 as KN or RO after falling prone (15.7, 13.1).')).not.toMatch(/KN or RO/);
     expect(plainOrderHint('(K#) requires a dropped item in the hex at the moment of the kick (12.7).')).toMatch(/kick/i);
     expect(plainOrderHint('(K#) requires a dropped item in the hex at the moment of the kick (12.7).')).not.toMatch(/\(K#\)/);
   });
@@ -555,6 +558,14 @@ describe('review fixes for plain-language controls', () => {
         formatted: {category: 'orders', text: 'R rewrote phase 3 as (RN)KN (15.7).'},
         text: 'R rewrote phase 3 as Repel net, Kneel or stand (15.7).',
       },
+      {
+        entry: {type: 'proneReplotStarted', phase: 3, gladiatorIds: ['g1']},
+        text: 'Phase 3: a prone gladiator must rewrite the phase as kneel or roll (15.7).',
+      },
+      {
+        entry: {type: 'proneReplotCompleted', phase: 3},
+        text: 'Phase 3: prone rewrite locked. Orders can be resolved.',
+      },
     ];
 
     cases.forEach(({entry, formatted, text}) => {
@@ -616,6 +627,11 @@ describe('review fixes for plain-language controls', () => {
     collect(validateOrder(standing, standing.gladiators[0], 'S(Q)'));
     collect(validateOrder(standing, standing.gladiators[0], '(L)S(R)'));
     collect(validateOrder(standing, standing.gladiators[0], 'R'));
+    standing.gladiators[0].spareWeapon = {kind: 'sword', held: true, dropped: false};
+    standing.gladiators[0].spareShield = {size: 'small', present: true, dropped: false};
+    collect(validateOrder(standing, standing.gladiators[0], 'R'));
+    standing.gladiators[0].spareWeapon = null;
+    standing.gladiators[0].spareShield = null;
     collect(validateOrder(standing, standing.gladiators[0], 'F(K1)'));
     collect(validateOrder(standing, standing.gladiators[0], '(TN)F'));
     collect(validateOrder(standing, standing.gladiators[0], 'FX'));
