@@ -300,8 +300,14 @@ export const executeMovementStep = (state, options = {}) => {
   });
 
   planned.forEach(({gladiator, validation}) => {
+    if (gladiator.posture === 'prone' || gladiator.conscious === false) {
+      gladiator.mustStumble = false;
+    }
     const voluntaryStumble = validation.ok && validation.order?.family === 'S';
-    if (gladiator.mustStumble || voluntaryStumble) {
+    const stumbling = gladiator.posture !== 'prone'
+      && gladiator.conscious !== false
+      && (gladiator.mustStumble || voluntaryStumble);
+    if (stumbling) {
       const fell = applyStumbleFallCheck(next, gladiator, rng);
       gladiator.fellDuringStumble = fell;
     } else {
@@ -375,6 +381,9 @@ export const executeMovementStep = (state, options = {}) => {
     }
     const executed = next.executed[trace.gladiatorId][next.phase];
     const gladiator = findGladiator(next, trace.gladiatorId);
+    if (gladiator.posture === 'prone' || gladiator.conscious === false) {
+      gladiator.mustStumble = false;
+    }
     executed.position = gladiator.position;
     executed.facing = gladiator.facing;
     executed.posture = gladiator.posture;
@@ -499,7 +508,10 @@ export const advancePhaseStep = (state) => {
     case 'netAttacks':
       return resolveNetAttacksHook(current);
     case 'combat':
-      if (current.combat && current.combat.stage !== 'resolved') {
+      if (!current.combat) {
+        return resolveCombatHook(current);
+      }
+      if (current.combat.stage !== 'resolved') {
         return current;
       }
       return finishCombatAndAdvance(current, advanceAfterCombat);
