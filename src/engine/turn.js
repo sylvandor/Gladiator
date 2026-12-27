@@ -455,6 +455,9 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
+  const collidedIds = new Set(
+    (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
+  );
   const displacedDefenders = new Set(
     (collisionResult.collisions ?? [])
       .filter((entry) => entry.defenderDisplaced)
