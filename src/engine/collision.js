@@ -617,6 +617,11 @@ const proneSurrender = (state, traces, collision) => {
   if (!prone || !other) {
     return false;
   }
+  // 19.1: Advanced Moment of Truth requires a standing collider. 7.4 Basic
+  // surrender still applies to any gladiator who collides with a prone opponent.
+  if (isAdvancedGame(state) && (other.gladiator.posture ?? 'standing') !== 'standing') {
+    return false;
+  }
 
   state.log.push({
     type: 'proneCollisionSurrender',

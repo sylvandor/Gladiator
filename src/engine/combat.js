@@ -6,6 +6,7 @@ import {
   normalizeAllocation,
   opponentOf,
   opponentsOf,
+  isTwentyFiveOutsider,
   positionalAdvantageForGladiator,
   validateAllocation,
   writeAllocation,
@@ -526,7 +527,46 @@ const buildScheduledAttacks = (state) => {
     state.combat.defense = state.combat.defense ?? {};
     state.combat.defense[gladiator.id] = {...allocation.defense};
   });
+  restoreLoneOutsiderPositionalFactors(state, scheduled);
   return scheduled;
+};
+
+const restoreLoneOutsiderPositionalFactors = (state, attacks) => {
+  const attackersByDefender = {};
+  attacks.forEach((attack) => {
+    if (attack.cancelled || !attack.defenderId) {
+      return;
+    }
+    attackersByDefender[attack.defenderId] = attackersByDefender[attack.defenderId] ?? new Set();
+    attackersByDefender[attack.defenderId].add(attack.attackerId);
+  });
+
+  const restored = new Set();
+  attacks.forEach((attack) => {
+    const attacker = findGladiator(state, attack.attackerId);
+    const defender = findGladiator(state, attack.defenderId);
+    if (!attacker || !defender || attack.cancelled) {
+      return;
+    }
+    // 20.0: section 20, including 20.5 DRM, applies only when two or more
+    // opponents actually attack. A lone outsider keeps 8.2 PA as CF.
+    if ((attackersByDefender[defender.id]?.size ?? 0) >= 2) {
+      return;
+    }
+    if (!isTwentyFiveOutsider(state, attacker, defender)) {
+      return;
+    }
+    const key = `${attacker.id}->${defender.id}`;
+    if (restored.has(key)) {
+      return;
+    }
+    const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
+    if (!pa.eligible || pa.total <= 0) {
+      return;
+    }
+    attack.cf += Math.max(0, pa.total);
+    restored.add(key);
+  });
 };
 
 const remainingAttacks = (combatState) =>

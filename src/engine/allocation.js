@@ -118,8 +118,15 @@ export const availableCombatFactors = (state, gladiatorId) => {
   const opponents = opponentsOf(state, gladiatorId);
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positionalByTarget = {};
+  const twentyFiveDrmByTarget = {};
   opponents.forEach((opponent) => {
     positionalByTarget[opponent.id] = allocatablePositionalAgainst(state, gladiator, opponent);
+    if (isTwentyFiveOutsider(state, gladiator, opponent)) {
+      const pa = positionalAdvantageAgainst(state, gladiator, opponent);
+      twentyFiveDrmByTarget[opponent.id] = pa.eligible ? Math.max(0, pa.total) : 0;
+    } else {
+      twentyFiveDrmByTarget[opponent.id] = 0;
+    }
   });
   // 8.2/8.3: PA is available CF. With several opponents the pool uses the
   // highest bonus; validation keeps each target's PA on that opponent.
@@ -133,6 +140,7 @@ export const availableCombatFactors = (state, gladiatorId) => {
     base,
     positional,
     positionalByTarget,
+    twentyFiveDrmByTarget,
     available,
     attackOnly,
     stumbleLoss,
@@ -230,15 +238,11 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
   const baseAvailable = Math.max(0, pool.base);
 
   normalized.attacks.forEach((attack) => {
-    const target = state.gladiators.find((entry) => entry.id === attack.targetId) ?? opponent;
-    const defenderAttackers = target ? opponentsOf(state, target.id) : [];
-    const twentyFive = defenderAttackers.length >= 2
-      && target
-      && gladiator
-      && !isInCombatFront(target, gladiator, attackRangeFor(target));
+    // 8.31 still caps each non-net attack at half CF. 20.5's "more than half"
+    // is the printed 5 CF + 3 DRM example, which uses the 5 column.
     const targetAvailable = baseAvailable + paForTarget(attack.targetId);
     const half = targetAvailable === 1 ? 1 : Math.floor(targetAvailable / 2);
-    if (attack.cf > half && !twentyFive) {
+    if (attack.cf > half) {
       errors.push(
         `No more than half the available CFs, rounded down, may attack one body area (8.31). Limit ${half}.`,
       );

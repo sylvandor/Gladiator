@@ -173,6 +173,14 @@ export const renderCombatPanel = (root, state, draft) => {
             ? attackTargets.map((target) => `vs ${escapeHtml(target.name)} ${formatBonus(pool.positionalByTarget?.[target.id] ?? 0)}`).join(' · ')
             : `${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}`
         }</li>
+        ${attackTargets.some((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+          ? `<li>20.5: outside the single gladiator's front, PA is a DRM on one attack if two or more opponents attack; otherwise it is 8.2 CF. Half CF still applies (8.31). ${
+            attackTargets
+              .filter((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+              .map((target) => `vs ${escapeHtml(target.name)} +${pool.twentyFiveDrmByTarget[target.id]}`)
+              .join(' · ')
+          }</li>`
+          : ''}
         <li>${canAttack ? `May attack ${attackTargets.length > 1 ? 'each engaged opponent' : 'the engaged opponent'} (8.1 / 20.1).` : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
         ${pool.zeroCfAttackOnly && pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
