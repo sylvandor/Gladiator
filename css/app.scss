@@ -858,13 +858,19 @@ select {
 }
 
 .action-explanation {
+  position: sticky;
+  top: var(--app-chrome-height, 8.5rem);
+  z-index: 40;
   margin: 0.35rem 0 0;
   min-height: 3.4rem;
   padding: 0.55rem 0.7rem;
   color: var(--ink);
   background: var(--card);
+  background-color: var(--card);
+  isolation: isolate;
   border: 1px solid var(--line);
   border-radius: 12px;
+  box-shadow: 0 1px 0 var(--line);
   scroll-margin-top: calc(var(--app-chrome-height, 8.5rem) + 0.4rem);
 }
 
