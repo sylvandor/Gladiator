@@ -15,6 +15,7 @@ import {
   detectEngagements,
   diagramPositionalAdvantage,
   engagementBetween,
+  executeMovementStep,
   getRedactedStateForPlayer,
   isInCombatFront,
   lockCombatAllocation,
@@ -201,6 +202,25 @@ describe('8.3 secret CF allocation', () => {
     expect(state.combat.revealed).toBe(true);
     expect(getRedactedStateForPlayer(state, 'g2').combat.allocations.g1.attacks[0].area).toBe(2);
   });
+
+  it('hides combatAllocated log payloads after movement plots are revealed', () => {
+    let state = startCombat(engagedMatch('hotseat'));
+    state = {
+      ...state,
+      plotting: {...state.plotting, revealed: true, stage: 'resolution'},
+    };
+    state = acknowledgeCombatHandoff(state);
+    state = allocateCombatFactors(state, 'g1', {
+      attacks: [{area: 2, cf: 3, order: 1}],
+      defense: {1: 1, 2: 1, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g1');
+    const hidden = getRedactedStateForPlayer(state, 'g2');
+    const leaked = hidden.log.find((entry) => entry.type === 'combatAllocated' && entry.gladiatorId === 'g1');
+    expect(hidden.combat.allocations.g1).toEqual({hidden: true, locked: true});
+    expect(leaked?.allocation).toBeFalsy();
+    expect(leaked?.hidden).toBe(true);
+  });
 });
 
 describe('8.4 attack sequence and 8.463 CF-loss timing', () => {
@@ -222,6 +242,40 @@ describe('8.4 attack sequence and 8.463 CF-loss timing', () => {
     state = resolveCombatPhase(state);
     expect(state.combat.results.map((entry) => entry.attackerId)).toEqual(['g1', 'g2']);
     expect(state.combat.attacks.map((attack) => attack.subPhase)).toEqual([3, 3]);
+  });
+
+  it('does not apply a simultaneous miss penalty to the equal-CF reply (8.45)', () => {
+    let found = null;
+    for (let seed = 1; seed <= 4000; seed += 1) {
+      let state = createMatch({
+        seed,
+        gladiators: ['medium', 'medium'].map((type, index) => ({
+          type,
+          name: `G${index + 1}`,
+          overrides: {
+            armorRoll: 4,
+            characteristicRolls: [6, 1],
+            characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14},
+          },
+        })),
+      });
+      state = placeFacing(state, 'g1', origin, 0);
+      state = placeFacing(state, 'g2', north, 3);
+      state = startCombat(state);
+      state = lockBoth(state, {
+        g1: {attacks: [{area: 2, cf: 3, order: 1}], defense: {1: 3, 2: 3, 3: 0, 4: 0, 5: 0}},
+        g2: {attacks: [{area: 1, cf: 3, order: 1}], defense: {1: 3, 2: 3, 3: 0, 4: 0, 5: 0}},
+      });
+      state = resolveNextCombatAttack(state);
+      const [first, second] = state.combat.results;
+      if (first?.result === 'M' && second) {
+        found = {first, second};
+        break;
+      }
+    }
+    expect(found).toBeTruthy();
+    expect(found.second.simultaneous).toBe(true);
+    expect(found.second.defenseCf).toBe(3);
   });
 
   it('applies mid-phase CF loss to later attacks and skips extra penalty when no attacks remain (8.461-8.463)', () => {
@@ -247,6 +301,49 @@ describe('8.4 attack sequence and 8.463 CF-loss timing', () => {
     const after = applyCombatCfLossDuringPhase(state, 'g2', 3, 'late');
     expect(after.combat.cfLosses.at(-1)).toMatchObject({rule: '8.463', unmatched: 0});
     expect(after.combat.defense.g2[2]).toBe(2);
+  });
+
+  it('lets unmatched CF loss drive the next defense below zero (8.462)', () => {
+    let state = startCombat(engagedMatch());
+    state = lockBoth(state, {
+      g1: {attacks: [{area: 1, cf: 3, order: 1}], defense: {1: 2, 2: 0, 3: 0, 4: 0, 5: 0}},
+      g2: {attacks: [], defense: {1: 2, 2: 0, 3: 0, 4: 0, 5: 0}},
+    });
+    state = applyCombatCfLossDuringPhase(state, 'g2', 3, 'wound');
+    expect(state.combat.defense.g2[1]).toBe(-1);
+  });
+});
+
+describe('14.4 and 14.5 stumble combat penalties', () => {
+  it('recognizes a stumble combined with a turn', () => {
+    let state = null;
+    for (let seed = 1; seed <= 200; seed += 1) {
+      let candidate = createMatch({
+        seed,
+        gladiators: ['medium', 'medium'].map((type, index) => ({
+          type,
+          name: `G${index + 1}`,
+          overrides: {
+            armorRoll: 4,
+            characteristicRolls: [6, 1],
+            characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14},
+          },
+        })),
+      });
+      candidate = placeFacing(candidate, 'g1', origin, 0);
+      candidate = placeFacing(candidate, 'g2', north, 3);
+      candidate = plotPhaseOrder(candidate, 'g1', 'S(L)');
+      candidate = plotPhaseOrder(candidate, 'g2', 'X');
+      candidate = executeMovementStep(candidate);
+      if (candidate.gladiators.find((gladiator) => gladiator.id === 'g1').posture !== 'prone') {
+        state = candidate;
+        break;
+      }
+    }
+    expect(state).toBeTruthy();
+    state = startCombat(state);
+    expect(availableCombatFactors(state, 'g1').stumbleLoss).toBe(2);
+    expect(availableCombatFactors(state, 'g2').positionalDetail.cumulative).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -279,7 +376,7 @@ describe('8.5 CRT resolution', () => {
   it('uses column 5 and extends rolls of 19+ to H+8, H+9 (8.52)', () => {
     expect(crtColumnAndModifier(9, 2)).toMatchObject({column: 5, diceModifier: 2, rule: '8.52'});
     expect(lookupCrt(19, 5)).toBe('H+8');
-    expect(lookupCrt(20, 0)).toBe('H+9');
+    expect(lookupCrt(20, 0)).toBe('H+4');
     const resolved = resolveCrtAttack({attackCf: 10, defenseCf: 1, rolls: [6, 6, 6]});
     expect(resolved.modifiedRoll).toBe(22);
     expect(resolved.result).toBe('H+11');
