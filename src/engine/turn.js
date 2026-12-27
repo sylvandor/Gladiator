@@ -2,10 +2,10 @@ import {movement} from '../data/index.js';
 import {
   MAP_RADIUS,
   ORIGIN,
+  cube,
   cubeAdd,
   cubeDistance,
   cubeRound,
-  cubeSubtract,
   isOnPrintedMap,
 } from './hex.js';
 import {validateOrder, remainingAllowance} from './legality.js';
@@ -203,6 +203,35 @@ const translateGladiators = (gladiators, delta) => {
   });
 };
 
+const translationFitsMap = (positions, delta, radius) =>
+  positions.every((hex) => isOnPrintedMap(cubeAdd(hex, delta), radius));
+
+const findFittingTranslation = (positions, radius) => {
+  let best = null;
+  const search = Math.max(24, radius * 4);
+
+  for (let q = -search; q <= search; q += 1) {
+    for (let r = -search; r <= search; r += 1) {
+      const delta = {q, r, s: -q - r};
+      if (!translationFitsMap(positions, delta, radius)) {
+        continue;
+      }
+      const shift = cubeDistance(delta, ORIGIN);
+      const shiftedCentroid = centroidOf(positions.map((hex) => cubeAdd(hex, delta)));
+      const centerDistance = cubeDistance(shiftedCentroid, ORIGIN);
+      if (
+        !best
+        || shift < best.shift
+        || (shift === best.shift && centerDistance < best.centerDistance)
+      ) {
+        best = {delta: cube(delta.q, delta.r, delta.s), shift, centerDistance};
+      }
+    }
+  }
+
+  return best?.delta ?? null;
+};
+
 export const recenterIfNeeded = (state) => {
   const radius = state.map?.radius ?? MAP_RADIUS;
   const positions = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
@@ -210,36 +239,13 @@ export const recenterIfNeeded = (state) => {
     return {shifted: false, delta: ORIGIN};
   }
 
-  let guard = 0;
-  let totalDelta = ORIGIN;
-  while (state.gladiators.some((gladiator) => gladiator.position && !isOnPrintedMap(gladiator.position, radius)) && guard < 24) {
-    guard += 1;
-    const current = state.gladiators.map((gladiator) => gladiator.position).filter(Boolean);
-    const centroid = centroidOf(current);
-    let delta = cubeSubtract(ORIGIN, centroid);
-
-    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
-      const farthest = current
-        .slice()
-        .sort((a, b) => cubeDistance(b, ORIGIN) - cubeDistance(a, ORIGIN))[0];
-      const distance = cubeDistance(farthest, ORIGIN);
-      const target = cubeRound(
-        (farthest.q * radius) / distance,
-        (farthest.r * radius) / distance,
-        (farthest.s * radius) / distance,
-      );
-      delta = cubeSubtract(target, farthest);
-    }
-
-    if (delta.q === 0 && delta.r === 0 && delta.s === 0) {
-      break;
-    }
-
-    translateGladiators(state.gladiators, delta);
-    totalDelta = cubeAdd(totalDelta, delta);
+  const delta = findFittingTranslation(positions, radius);
+  if (!delta || (delta.q === 0 && delta.r === 0 && delta.s === 0)) {
+    return {shifted: false, delta: ORIGIN};
   }
 
-  return {shifted: true, delta: totalDelta};
+  translateGladiators(state.gladiators, delta);
+  return {shifted: true, delta};
 };
 
 const applyStumbleFallCheck = (state, gladiator, rng) => {
@@ -294,8 +300,15 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
   void preview;
 };
 
+const assertHotseatPlotsRevealed = (state) => {
+  if (state.playMode === 'hotseat' && !state.plotting?.revealed) {
+    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+  }
+};
+
 export const executeMovementStep = (state, options = {}) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(next);
   const rng = rngFromState(next);
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
@@ -516,15 +529,15 @@ const advanceAfterCombat = (state) => {
 
 export const advancePhaseStep = (state) => {
   const current = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(current);
   switch (current.phaseStep) {
     case 'plot':
       return executeMovementStep(current);
     case 'movement':
-      return resolveStunRecoveryHook(current);
     case 'stunRecovery':
-      return resolveNetAttacksHook(current);
+      return resolveStunRecoveryHook(current);
     case 'netAttacks':
-      return resolveCombatHook(current);
+      return resolveNetAttacksHook(current);
     case 'combat':
       if (current.combat && current.combat.stage !== 'resolved') {
         return current;
@@ -540,9 +553,7 @@ export const advancePhase = (state, options = {}) => {
   if (next.status === 'ended') {
     return next;
   }
-  if (next.playMode === 'hotseat' && !next.plotting?.revealed) {
-    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
-  }
+  assertHotseatPlotsRevealed(next);
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next, options);
   }

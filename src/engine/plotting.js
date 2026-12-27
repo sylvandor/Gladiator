@@ -344,8 +344,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
     };
   }
 
-  const firstPhase = isProneReplot(prepared) ? prepared.phase : 1;
-  const lastPhase = isProneReplot(prepared) ? prepared.phase : PHASES_PER_TURN;
+  const firstPhase = prepared.phase ?? 1;
+  const lastPhase = isProneReplot(prepared) ? firstPhase : PHASES_PER_TURN;
   for (let phase = firstPhase; phase <= lastPhase; phase += 1) {
     const notation = plottedNotation(prepared, gladiatorId, phase);
     let order;
@@ -412,7 +412,8 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
   const allowance = turnMoveAllowance(gladiator);
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = state.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     try {
       const order = parseOrder(plottedNotation(state, gladiatorId, phase));
       if (orderConsumesAllowance(order, gladiator)) {
@@ -605,6 +606,9 @@ export const revealCurrentPhaseOrders = (state) => {
 
 export const resolveNextPhase = (state) => {
   const current = ensurePlottingState(initializeMatchProgress(clone(state)));
+  if (current.status === 'ended') {
+    return current;
+  }
   if (current.playMode === PLAY_MODES.HOTSEAT) {
     if (current.plotting.replot || !current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
@@ -630,6 +634,13 @@ export const resolveNextPhase = (state) => {
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
+  if (next.status === 'ended') {
+    if (next.playMode === PLAY_MODES.HOTSEAT) {
+      next.plotting.stage = 'ended';
+      next.plotting.revealed = true;
+    }
+    return next;
+  }
   if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
     return beginHotseatTurn(next);
   }
@@ -682,27 +693,40 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   const next = clone(state);
   ensurePlottingState(next);
   const plotsRevealed = next.playMode !== PLAY_MODES.HOTSEAT || Boolean(next.plotting.revealed);
-  if (plotsRevealed) {
-    return redactCombatAllocations(next, gladiatorId);
+  if (!plotsRevealed) {
+    Object.keys(next.plots ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        next.plots[id] = hiddenTurnPlots();
+      }
+    });
   }
-
-  Object.keys(next.plots ?? {}).forEach((id) => {
-    if (id !== gladiatorId) {
-      next.plots[id] = hiddenTurnPlots();
-    }
-  });
 
   next.log = (next.log ?? []).map((entry) => {
     if (!SECRET_LOG_TYPES.has(entry.type)) {
+      return entry;
+    }
+    if (plotsRevealed && entry.type !== 'combatAllocated' && entry.type !== 'combatAllocationLocked') {
       return entry;
     }
     if (!entry.gladiatorId || entry.gladiatorId === gladiatorId) {
       return entry;
     }
     if (entry.type === 'combatAllocated') {
+      if (!combatAllocationsHidden(next)) {
+        return entry;
+      }
       return {
         ...entry,
         allocation: null,
+        hidden: true,
+      };
+    }
+    if (entry.type === 'combatAllocationLocked') {
+      if (!combatAllocationsHidden(next)) {
+        return entry;
+      }
+      return {
+        ...entry,
         hidden: true,
       };
     }
