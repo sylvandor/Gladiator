@@ -20,6 +20,7 @@ import {
   resolveNextPhase,
   serializeGameState,
   setPlayMode,
+  validateOrder,
 } from '../src/engine/index.js';
 
 const startedMatch = (types = ['medium', 'heavy']) => createMatch({
@@ -564,5 +565,70 @@ describe('Codex collision follow-up', () => {
     } else {
       expect(surrender).toBeUndefined();
     }
+  });
+
+  it('lets a conscious prone collision loser plot KN or RO instead of a pending stumble', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'heavy', name: 'G1', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 16, st: 5, ag: 4, con: 4, w: 18}}},
+        {type: 'light', name: 'G2', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 8, st: -1, ag: 0, con: 3, w: 10}}},
+      ],
+    });
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {stun: 0, cf: {current: 10, max: 10}});
+    state = plotAndMove(state, {g1: 'C', g2: 'X'});
+    const defender = state.gladiators.find((gladiator) => gladiator.id === 'g2');
+    expect(defender.posture).toBe('prone');
+    expect(defender.conscious).not.toBe(false);
+    expect(defender.stun).toBe(9);
+    expect(defender.mustStumble).toBe(false);
+    expect(validateOrder(state, defender, 'KN').ok).toBe(true);
+    expect(validateOrder(state, defender, 'RO-FL').ok).toBe(true);
+    expect(validateOrder(state, defender, 'S').ok).toBe(false);
+  });
+
+  it('uses the forced-movement entry hex when a secondary collision winner pushes the occupant', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'heavy', name: 'G1', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 18, st: 6, ag: 4, con: 4, w: 18}}},
+        {type: 'medium', name: 'G2', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 14, st: 3, ag: 3, con: 4, w: 14}}},
+        {type: 'light', name: 'G3', overrides: {armorRoll: 4, characteristicRolls: [6, 1], characteristics: {tr: 4, st: -2, ag: -2, con: 3, w: 10}}},
+      ],
+    });
+    const g1Start = cube(-1, 1, 0);
+    const g2Start = cube(1, 0, -1);
+    const contested = origin;
+    const secondaryHex = cube(1, -1, 0);
+    state = placeFacing(state, 'g1', g1Start, 1);
+    state = placeFacing(state, 'g2', g2Start, 5);
+    state = placeFacing(state, 'g3', secondaryHex, 4);
+    state = plotAndMove(state, {g1: 'F', g2: 'F', g3: 'X'});
+    const secondary = state.log.find((entry) =>
+      entry.type === 'collisionResolved' && entry.kind === 'secondary',
+    );
+    expect(secondary).toBeTruthy();
+    expect(secondary.attackerId).toBe('g2');
+    expect(cubeEquals(secondary.hex, secondaryHex)).toBe(true);
+    expect(cubeEquals(secondary.attackerEntry, contested)).toBe(true);
+    expect(cubeEquals(state.gladiators.find((gladiator) => gladiator.id === 'g3').position, cube(2, -2, 0))).toBe(true);
+  });
+
+  it('suppresses positional advantage when the stationary opponent changes facing (errata 7.5)', () => {
+    let state = startedMatch(['medium', 'heavy']);
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {
+      mustStumble: true,
+      characteristics: {tr: 12, st: 2, ag: 6, con: 4, w: 14},
+    });
+    state = plotAndMove(state, {g1: 'F', g2: 'S(R)'});
+    const defender = state.gladiators.find((gladiator) => gladiator.id === 'g2');
+    expect(defender.posture).not.toBe('prone');
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    Object.values(resolved.impactFactors).forEach((impact) => {
+      expect(impact.positionalAdvantage.suppressedByErrata75).toBe(true);
+    });
   });
 });

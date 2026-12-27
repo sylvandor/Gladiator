@@ -214,6 +214,33 @@ describe('simultaneous resolution', () => {
     expect(state.gladiators[0].posture).toBe('kneeling');
     expect(state.log.some((entry) => entry.type === 'illegalOrderTreatedAsNoMovement')).toBe(true);
   });
+
+  it('plots a full next turn after a conscious prone fighter survives rollover with a pending stumble', () => {
+    let state = plotAndLock(hotseatMatch(['medium', 'medium']), {1: 'X'});
+    state = plotAndLock(state, {1: 'X'});
+    for (let phase = 1; phase <= 8; phase += 1) {
+      state = resolveNextPhase(state);
+    }
+    expect(state.turn).toBe(2);
+    expect(state.plotting.stage).toBe('handoff');
+
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, posture: 'prone', mustStumble: true, conscious: true}
+          : gladiator
+      )),
+    };
+    state = plotAndLock(state, {1: 'KN', 2: 'F'});
+    state = plotAndLock(state, {1: 'X', 2: 'X'});
+    expect(state.plotting.stage).toBe('resolution');
+    expect(state.plots.g1[1].notation).toBe('KN');
+    expect(state.plots.g1[2].notation).toBe('F');
+    expect(state.plots.g2[1].notation).toBe('X');
+    state = resolveNextPhase(state);
+    expect(state.gladiators.find((gladiator) => gladiator.id === 'g1').posture).toBe('kneeling');
+  });
 });
 
 describe('plot serialization', () => {
