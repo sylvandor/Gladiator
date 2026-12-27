@@ -1,5 +1,6 @@
 import {COMBAT_LOG_FILTERS, combatLogEntries, formatCombatLogEntry} from '../engine/combatLog.js';
 import {formatOrderPlain} from './actionCatalog.js';
+import {getOnlineViewerId} from './plotView.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -59,7 +60,9 @@ const plainOrderLogText = (entry, state) => {
     case 'illegalOrderTreatedAsNoMovement':
       return `${name} wrote an illegal order (${plainOrder(entry.notation, 'no movement')}); treated as no movement (6.6).`;
     case 'proneReplotLocked':
-      return `${name} rewrote phase ${entry.phase} as ${plainOrder(entry.notation, 'Wait')} (15.7).`;
+      return entry.hidden
+        ? `${name} locked a secret prone rewrite.`
+        : `${name} rewrote phase ${entry.phase} as ${plainOrder(entry.notation, 'Wait')} (15.7).`;
     case 'proneReplotStarted':
       return `Phase ${entry.phase}: a prone gladiator must rewrite the phase as kneel or roll (15.7).`;
     case 'proneReplotCompleted':
@@ -92,7 +95,10 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
       previousClientHeight: previousList.clientHeight,
     }
     : null;
-  const formattedEntries = combatLogEntries(state, {filter, viewer: true});
+  const viewerId = state?.playMode === 'online'
+    ? getOnlineViewerId()
+    : (state?.plotting?.currentGladiatorId ?? state?.combat?.currentGladiatorId ?? null);
+  const formattedEntries = combatLogEntries(state, {filter, viewer: true, viewerId});
   const rawEntries = (state?.log ?? [])
     .map((entry) => ({entry, formatted: formatCombatLogEntry(entry, state)}))
     .filter((item) => item.formatted);

@@ -42,7 +42,9 @@ const positionalAdvantageAgainst = (state, gladiator, opponent) => {
   const engagement = (state.combat?.engagements ?? []).find((entry) =>
     entry.gladiatorIds.includes(gladiator.id) && entry.gladiatorIds.includes(opponent.id),
   );
-  const rotated = Boolean(engagement?.rotated?.[gladiator.id] ?? state.combat?.rotated?.[gladiator.id]);
+  const rotated = (state.combat?.engagements ?? []).some((entry) =>
+    entry.gladiatorIds.includes(gladiator.id) && Boolean(entry.rotated?.[gladiator.id]),
+  ) || Boolean(state.combat?.rotated?.[gladiator.id]);
   const defenderFacing = engagement?.preRotationFacing?.[opponent.id] ?? opponent.facing;
   const executed = state.executed?.[opponent.id]?.[state.phase]
     ?? state.executed?.[opponent.id]?.[String(state.phase)];
@@ -94,7 +96,7 @@ const stumblingThisPhase = (state, gladiator) => {
   return executedOrderIsStumble(executed);
 };
 
-const executedOrderIsStumble = (executed) => {
+export const executedOrderIsStumble = (executed) => {
   if (!executed?.notation) {
     return false;
   }
@@ -261,12 +263,13 @@ export const validateAllocation = (state, gladiatorId, allocation) => {
     }
     return Math.max(0, pool.positional ?? 0);
   };
-  const baseAvailable = Math.max(0, pool.base);
+  const signedBase = pool.base;
+  const baseAvailable = Math.max(0, signedBase);
 
   normalized.attacks.forEach((attack) => {
     // 8.31 still caps each non-net attack at half CF. 20.5's "more than half"
     // is the printed 5 CF + 3 DRM example, which uses the 5 column.
-    const targetAvailable = baseAvailable + paForTarget(attack.targetId);
+    const targetAvailable = Math.max(0, signedBase + paForTarget(attack.targetId));
     const half = targetAvailable === 1 ? 1 : Math.floor(targetAvailable / 2);
     if (attack.cf > half) {
       errors.push(

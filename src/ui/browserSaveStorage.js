@@ -44,6 +44,7 @@ export const createBrowserSaveStorage = (storageLike = defaultBrowserStorage()) 
         storageLike.removeItem(key);
       } catch (error) {
         logStorageError('SAVE_STORAGE_DELETE_FAILED', error);
+        throw error;
       }
     },
   };

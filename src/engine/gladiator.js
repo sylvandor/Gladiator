@@ -109,6 +109,7 @@ export const createGladiator = ({
     mustStumble: false,
     ensnared: false,
     ensnaredBy: null,
+    cannotAttackThisPhase: false,
     netCfSpent: 0,
     netFree: 0,
     netLoss: 0,

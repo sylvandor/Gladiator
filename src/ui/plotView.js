@@ -312,7 +312,9 @@ const logLine = (entry, state) => {
     case 'proneReplotStarted':
       return `Phase ${entry.phase}: a prone gladiator must rewrite the phase as kneel or roll (15.7).`;
     case 'proneReplotLocked':
-      return `${name ?? 'Gladiator'} rewrote phase ${entry.phase} as ${formatOrderPlain(entry.notation || '')} (15.7).`;
+      return entry.hidden
+        ? `${name ?? 'Opponent'} locked a secret prone rewrite.`
+        : `${name ?? 'Gladiator'} rewrote phase ${entry.phase} as ${formatOrderPlain(entry.notation || '')} (15.7).`;
     case 'proneReplotCompleted':
       return `Phase ${entry.phase}: prone rewrite locked. Orders can be resolved.`;
     case 'turnPlotsRevealed':
