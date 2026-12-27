@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {tables} from '../src/data/index.js';
 import {
   acknowledgeCombatHandoff,
+  acknowledgeHandoff,
   advancePhase,
   allocateCombatFactors,
   allDiagramCells,
@@ -19,6 +20,7 @@ import {
   getRedactedStateForPlayer,
   isInCombatFront,
   lockCombatAllocation,
+  lockGladiatorPlot,
   lookupCrt,
   neighborInDirection,
   plotPhaseOrder,
@@ -27,12 +29,14 @@ import {
   resolveCrtAttack,
   resolveNextCombatAttack,
   rotateCubeTowardFacingZero,
+  setPlayMode,
   serializeGameState,
   deserializeGameState,
   reduce,
   swordCombatFront,
   validateAllocation,
 } from '../src/engine/index.js';
+import {currentPlotter} from '../src/ui/plotView.js';
 
 const startedMatch = (types = ['medium', 'medium'], playMode = 'sandbox') => createMatch({
   seed: 1981,
@@ -515,6 +519,32 @@ describe('combat phase entry from movement', () => {
     expect(state.phase).toBe(2);
     expect(state.phaseStep).toBe('plot');
     expect(state.log.filter((entry) => entry.type === 'movementExecuted')).toHaveLength(movementCount);
+  });
+});
+
+describe('Codex combat follow-up', () => {
+  it('keeps hotseat plotting on the movement plotter after leaving combat allocation', () => {
+    let state = startCombat(engagedMatch('sandbox'));
+    expect(state.combat.currentGladiatorId).toBe('g1');
+    state = setPlayMode(state, 'hotseat');
+    expect(state.plotting.stage).toBe('handoff');
+    expect(state.plotting.currentGladiatorId).toBe('g1');
+    expect(state.combat.currentGladiatorId).toBe('g1');
+
+    state = acknowledgeHandoff(state);
+    state = lockGladiatorPlot(state, 'g1');
+    expect(state.plotting.currentGladiatorId).toBe('g2');
+    state = acknowledgeHandoff(state);
+
+    expect(state.plotting.stage).toBe('plotting');
+    expect(state.plotting.currentGladiatorId).toBe('g2');
+    expect(currentPlotter(state)?.id).toBe('g2');
+  });
+
+  it('still uses the combat actor while hotseat combat allocation is active', () => {
+    let state = startCombat(engagedMatch('hotseat'));
+    expect(state.plotting.stage).toBe('combatHandoff');
+    expect(currentPlotter(state)?.id).toBe(state.combat.currentGladiatorId);
   });
 });
 
