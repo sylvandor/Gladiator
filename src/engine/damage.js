@@ -159,7 +159,7 @@ const recordCampaignKill = (state, gladiator, area) => {
   if (!gladiator || gladiator.campaignKill) {
     return;
   }
-  const hits = Math.max(1, gladiator.woundHits?.[area] ?? 1);
+  const hits = (gladiator.woundHits?.[area] ?? 0) + 1;
   gladiator.campaignKill = {
     area,
     turn: state.turn ?? 1,
@@ -240,6 +240,7 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
   if (cfLoss) {
     loseCombatFactors(state, gladiator, cfLoss, options.reason ?? 'wounds', options.combatState, options.applyCombatCfLoss);
   }
+  const wasConscious = gladiator.conscious !== false;
   const killed = after >= capacity;
   if (killed) {
     const hits = gladiator.woundHits?.[area] ?? 1;
@@ -253,6 +254,9 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
     killGladiator(state, gladiator, `All wound boxes checked in area ${area}`, '9.32');
   }
   applyConsciousness(state, gladiator);
+  if (wasConscious && gladiator.conscious === false) {
+    gladiator.unconsciousFromLastWound = true;
+  }
   return {before, after, added, cfLoss, killed};
 };
 
@@ -730,6 +734,7 @@ export const recoverStun = (state, rng) => {
     const stunLeft = gladiator.stun ?? 0;
     if (gladiator.conscious === false && gladiator.alive !== false && (stunLeft === 0 || availableCf(gladiator) > 0)) {
       gladiator.conscious = true;
+      gladiator.unconsciousFromLastWound = false;
     }
     const entry = {
       type: 'stunRecovered',

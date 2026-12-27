@@ -549,7 +549,22 @@ const checkOwningVictory = (state) => {
     player.sesterces >= campaign.ownership.minimumBet
     && livingStable(state, player.id).length >= campaign.ownership.startingStable,
   );
-  const lastOwner = remaining.length <= 1 ? remaining[0] ?? null : null;
+  if (remaining.length === 0) {
+    state.phase = CAMPAIGN_PHASES.ENDED;
+    state.status = 'ended';
+    state.winnerId = null;
+    state.victory = {
+      mode: CAMPAIGN_MODES.OWNING,
+      winnerId: null,
+      winnerName: null,
+      draw: true,
+      reason: 'noActiveOwners',
+      rule: '22.6 / 22.8',
+    };
+    pushLog(state, {type: 'campaignEnded', ...state.victory});
+    return state;
+  }
+  const lastOwner = remaining.length === 1 ? remaining[0] : null;
   const lastSolventStable = remaining.length > 1
     && solventFullStables.length === 1
     && remaining.every((player) =>
@@ -764,6 +779,10 @@ export const rollCampaignPairing = (state) => {
   if (next.status === 'ended') {
     throw new Error('The campaign is over.');
   }
+  if (activePlayers(next).length < 2) {
+    checkOwningVictory(next);
+    return next;
+  }
   next.pairing = rollPairingTotals(next);
   next.selection = {
     firstOwnerId: next.pairing.firstOwnerId,
@@ -926,8 +945,26 @@ export const placeSideBet = (state, {
   if (amount < 1) {
     throw new Error('Side bets must be at least 1 sesterce.');
   }
-  if (backer.sesterces < amount || layer.sesterces < amount * odds) {
-    throw new Error('A side bet cannot exceed either owner\'s treasury.');
+  const reservedFor = (playerId) => {
+    const mandatory = (next.bets?.mandatory ?? []).find((bet) => bet.ownerId === playerId);
+    const paired = [next.selection?.firstOwnerId, next.selection?.secondOwnerId].includes(playerId);
+    const stake = mandatory?.amount ?? (paired ? stakeForOwner(next, playerId) : 0);
+    const side = (next.bets?.side ?? []).reduce((sum, bet) => {
+      if (bet.backerId === playerId) {
+        return sum + bet.amount;
+      }
+      if (bet.layerId === playerId) {
+        return sum + bet.amount * (bet.odds ?? 1);
+      }
+      return sum;
+    }, 0);
+    return stake + side;
+  };
+  if (
+    backer.sesterces < reservedFor(backerId) + amount
+    || layer.sesterces < reservedFor(layerId) + amount * odds
+  ) {
+    throw new Error('A side bet cannot exceed either owner\'s remaining treasury.');
   }
   next.bets.side = [...(next.bets.side ?? []), {backerId, layerId, gladiatorId, amount, odds}];
   pushLog(next, {type: 'sideBetPlaced', backerId, layerId, gladiatorId, amount, odds, rule: '22.5'});

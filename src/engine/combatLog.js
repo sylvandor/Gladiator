@@ -332,8 +332,12 @@ const viewerLogState = (state, viewer) => {
   }
   try {
     return getRedactedStateForPlayer(state, viewerId);
-  } catch {
-    return state;
+  } catch (error) {
+    console.error({
+      code: 'COMBAT_LOG_REDACTION_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
+    return {...state, plots: {}, combat: state.combat ? {...state.combat, allocations: {}} : state.combat};
   }
 };
 

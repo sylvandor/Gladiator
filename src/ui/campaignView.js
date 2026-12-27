@@ -189,11 +189,14 @@ const bettingPanel = (campaign) => {
     <section class="campaign-panel">
       <h2>Betting (22.5)</h2>
       <p>Minimum even wager is 100 sesterces. Better odds raise the opponent's forced bet: 2-1 → 200, 3-1 → 400, 4-1 → 800, 5-1 → 1,600.</p>
+      ${owners.map((owner) => `
       <div class="campaign-actions">
+        <span>${escapeHtml(owner.name)} offers odds</span>
         ${[1, 2, 3, 4, 5].map((value) => `
-          <button type="button" class="count-btn${odds === value ? ' is-selected' : ''}" data-campaign="odds" data-owner="${owners[0].id}" data-odds="${value}">${value}-1 · min ${money(minimumBetForOdds(value))}</button>
+          <button type="button" class="count-btn${odds === value && campaign.bets?.oddsOfferedBy === owner.id ? ' is-selected' : ''}" data-campaign="odds" data-owner="${owner.id}" data-odds="${value}">${value}-1 · min ${money(minimumBetForOdds(value))}</button>
         `).join('')}
       </div>
+      `).join('')}
       ${owners.map((owner) => {
         const placed = (campaign.bets?.mandatory ?? []).find((bet) => bet.ownerId === owner.id);
         return `

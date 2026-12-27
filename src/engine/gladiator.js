@@ -122,6 +122,7 @@ export const createGladiator = ({
     mortal: false,
     woundHits: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
     lastWoundArea: null,
+    unconsciousFromLastWound: false,
     campaignKill: null,
     limp: 0,
     limpFromTurn: null,
