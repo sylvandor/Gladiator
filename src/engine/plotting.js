@@ -261,7 +261,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
     };
   }
 
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = prepared.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     const notation = plottedNotation(prepared, gladiatorId, phase);
     let order;
     try {
@@ -327,7 +328,8 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
   const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  for (let phase = 1; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstUnresolvedPhase = state.phase ?? 1;
+  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
     try {
       const order = parseOrder(plottedNotation(state, gladiatorId, phase));
       if (orderConsumesAllowance(order, gladiator)) {
@@ -491,6 +493,9 @@ export const revealCurrentPhaseOrders = (state) => {
 
 export const resolveNextPhase = (state) => {
   const current = ensurePlottingState(initializeMatchProgress(clone(state)));
+  if (current.status === 'ended') {
+    return current;
+  }
   if (current.playMode === PLAY_MODES.HOTSEAT) {
     if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
@@ -513,6 +518,13 @@ export const resolveNextPhase = (state) => {
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
+  if (next.status === 'ended') {
+    if (next.playMode === PLAY_MODES.HOTSEAT) {
+      next.plotting.stage = 'ended';
+      next.plotting.revealed = true;
+    }
+    return next;
+  }
   if (next.playMode === PLAY_MODES.HOTSEAT && next.turn !== turnBefore) {
     return beginHotseatTurn(next);
   }

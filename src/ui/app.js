@@ -25,6 +25,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
+import {reactionTimerAction, setupChangeRequiresRender} from './format.js';
 import {
   currentPlotter,
   renderActionLog,
@@ -138,32 +139,42 @@ export const startApp = () => {
     }
   };
 
-  const startReactionTimer = () => {
-    stopReactionTimer();
-    const seconds = game.plotting?.reactionTimeSeconds;
-    if (!seconds || game.playMode !== 'hotseat' || game.plotting?.stage !== 'plotting') {
+  const tickReactionClock = () => {
+    const clock = document.getElementById('reaction-clock');
+    if (!clock || reactionDeadline == null) {
       return;
     }
-    if (reactionTimer && reactionPlotterId === game.plotting.currentGladiatorId) {
+    const left = Math.max(0, Math.ceil((reactionDeadline - Date.now()) / 1000));
+    clock.hidden = false;
+    clock.textContent = `${left}s`;
+    if (left <= 0) {
+      stopReactionTimer();
+      showHint('Reaction time elapsed (6.5). Finish the plot and lock in.');
+    }
+  };
+
+  const startReactionTimer = () => {
+    const seconds = game.plotting?.reactionTimeSeconds;
+    const action = reactionTimerAction({
+      timerActive: Boolean(reactionTimer),
+      plotterId: reactionPlotterId,
+      currentGladiatorId: game.plotting?.currentGladiatorId,
+      stage: game.plotting?.stage,
+      playMode: game.playMode,
+      seconds,
+    });
+    if (action === 'keep') {
+      tickReactionClock();
+      return;
+    }
+    stopReactionTimer();
+    if (action === 'stop') {
       return;
     }
     reactionPlotterId = game.plotting.currentGladiatorId;
     reactionDeadline = Date.now() + seconds * 1000;
-    const tick = () => {
-      const clock = document.getElementById('reaction-clock');
-      if (!clock) {
-        return;
-      }
-      const left = Math.max(0, Math.ceil((reactionDeadline - Date.now()) / 1000));
-      clock.hidden = false;
-      clock.textContent = `${left}s`;
-      if (left <= 0) {
-        stopReactionTimer();
-        showHint('Reaction time elapsed (6.5). Finish the plot and lock in.');
-      }
-    };
-    tick();
-    reactionTimer = setInterval(tick, 250);
+    tickReactionClock();
+    reactionTimer = setInterval(tickReactionClock, 250);
   };
 
   const syncOrderButtons = () => {
@@ -358,12 +369,21 @@ export const startApp = () => {
   const autoPlayTurn = () => {
     stopAutoPlay();
     const step = () => {
-      if (game.playMode !== 'hotseat' || game.plotting?.stage !== 'resolution') {
+      if (
+        game.status === 'ended'
+        || game.playMode !== 'hotseat'
+        || game.plotting?.stage !== 'resolution'
+      ) {
         stopAutoPlay();
         return;
       }
       resolvePhase();
-      if (game.playMode === 'hotseat' && game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat') {
+      if (
+        game.status !== 'ended'
+        && game.playMode === 'hotseat'
+        && game.plotting?.stage === 'resolution'
+        && game.phaseStep !== 'combat'
+      ) {
         autoPlayTimer = setTimeout(step, 650);
       }
     };
@@ -446,7 +466,10 @@ export const startApp = () => {
     const index = Number(field.dataset.index);
     if (field.dataset.action === 'name') {
       draft = updateSetupGladiator(draft, index, {name: field.value});
-      render();
+      if (setupChangeRequiresRender('name')) {
+        render();
+      }
+      return;
     }
     if (field.dataset.action === 'type') {
       draft = updateSetupGladiator(draft, index, {type: field.value});
