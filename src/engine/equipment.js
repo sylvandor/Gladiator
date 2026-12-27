@@ -642,8 +642,8 @@ export const throwHeldItem = (state, payload = {}) => {
   if (!gladiator || gladiator.alive === false) {
     throw new Error('Only a living gladiator may throw a weapon or shield.');
   }
-  if (gladiator.ensnared) {
-    throw new Error('An ensnared gladiator cannot throw a weapon or shield (12.5).');
+  if (gladiator.ensnared || gladiator.cannotAttackThisPhase) {
+    throw new Error('An ensnared gladiator may not attack that phase (17.35).');
   }
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');
@@ -687,11 +687,13 @@ export const throwHeldItem = (state, payload = {}) => {
   next.droppedItems.push(item);
   if (kind === 'weapon') {
     consumeHeldWeapon(gladiator);
-    (next.combat?.attacks ?? []).forEach((attack) => {
-      if (attack.attackerId === gladiator.id && !attack.resolved) {
-        attack.cancelled = true;
-      }
-    });
+    if (!holdsWeapon(gladiator)) {
+      (next.combat?.attacks ?? []).forEach((attack) => {
+        if (attack.attackerId === gladiator.id && !attack.resolved) {
+          attack.cancelled = true;
+        }
+      });
+    }
   }
   if (kind === 'shield') {
     consumeHeldShield(gladiator);

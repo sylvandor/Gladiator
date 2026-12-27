@@ -16,6 +16,7 @@ import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
 import {beginMomentOfTruth} from './missus.js';
 import {holdsShield, holdsWeapon} from './possessions.js';
+import {executedOrderIsStumble} from './allocation.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -202,7 +203,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
   const pa = positionalAdvantageForAttack(attacker, target, {
     attackerRotated: Boolean(engagement?.rotated?.[attacker.id] ?? state.combat?.rotated?.[attacker.id]),
     defenderFacing: engagement?.preRotationFacing?.[target.id] ?? target.facing,
-    stumbling: executed?.notation === 'S',
+    stumbling: executedOrderIsStumble(executed),
     rolling: Boolean(executed?.notation?.startsWith('RO')),
   });
   pushModifier(modifiers, pa.total, 'positional advantage 8.2');
@@ -474,6 +475,7 @@ const applyTossResult = (state, attacker, target, event, rng) => {
   if (String(event.result).startsWith('H')) {
     target.ensnared = true;
     target.ensnaredBy = attacker.id;
+    target.cannotAttackThisPhase = true;
     target.netLoss = 0;
     target.netFree = 0;
     state.log.push({
@@ -764,6 +766,7 @@ const resolveOneEscape = (state, gladiator, rng) => {
   gladiator.netFree = netFree;
   if (escaped) {
     gladiator.ensnared = false;
+    gladiator.cannotAttackThisPhase = true;
     gladiator.netLoss = total > 0 ? total : 0;
   } else {
     gladiator.netLoss = 0;
@@ -1074,6 +1077,7 @@ export const clearPhaseNetFlags = (state) => {
     gladiator.netFree = 0;
     gladiator.collidedThisPhase = false;
     gladiator.abandonedNet = false;
+    gladiator.cannotAttackThisPhase = false;
   });
 };
 

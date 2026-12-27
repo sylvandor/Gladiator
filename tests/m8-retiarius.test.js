@@ -1143,3 +1143,104 @@ describe('M8 Codex review regressions', () => {
   });
 });
 
+describe('fix-pass net and trident regressions', () => {
+  it('keeps the phase-long attack ban after a successful net escape (17.35)', () => {
+    let state = pendingNet(adjacentRetiarius(), '(TN)', {kneeling: true});
+    resolvePendingNetAttacks(state, diceRng([6, 6, 6]));
+    expect(state.gladiators[1].ensnared).toBe(true);
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'freeing',
+      allocations: {g2: {netFree: 0, locked: false}},
+      locked: {g2: false},
+      drag: {},
+      revealed: false,
+    };
+    const escaped = lockNetFree(state, 'g2', 12);
+    expect(escaped.gladiators[1].ensnared).toBe(false);
+    expect(canAttackTarget(escaped.gladiators[1], escaped.gladiators[0])).toBe(false);
+    const combat = beginCombatPhase(escaped).state;
+    expect(() => lockCombatAllocation(combat, 'g2', {
+      attacks: [{area: 2, cf: 2, order: 1}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    })).toThrow(/cannot attack/);
+    expect(() => throwHeldItem({...combat, combat: {...combat.combat, revealed: true}}, {
+      gladiatorId: 'g2',
+      kind: 'weapon',
+      direction: 1,
+      area: 2,
+    })).toThrow(/17\.35|ensnared|may not attack/);
+  });
+
+  it('halves trident CF when a spare weapon occupies the second hand (18.7)', () => {
+    const attacker = {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      spareWeapon: {kind: 'sword', held: true, dropped: false},
+      net: {held: false, dropped: true},
+      shield: {present: false, dropped: true},
+    };
+    expect(tridentAttackCf(attacker, 10)).toBe(5);
+  });
+
+  it('counts stumble moves that include a turn for the net +2 (8.21)', () => {
+    let state = adjacentRetiarius();
+    state = {
+      ...state,
+      executed: {
+        g1: {1: {notation: 'X(TN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+        g2: {1: {notation: 'X', startPosition: north, position: north, startFacing: 2, facing: 2, path: [north]}},
+      },
+    };
+    state.gladiators[1].facing = 2;
+    const standing = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'TN');
+    const standingPa = standing.find((entry) => /positional advantage/.test(entry.reason))?.drm ?? 0;
+
+    state.executed.g2[1].notation = 'S(L)';
+    const stumbled = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'TN');
+    const stumbledPa = stumbled.find((entry) => /positional advantage/.test(entry.reason))?.drm ?? 0;
+    expect(stumbledPa).toBe(standingPa + 2);
+
+    state.executed.g2[1].notation = '(L)S';
+    const turnedFirst = netAttackModifiers(state, state.gladiators[0], state.gladiators[1], 'TN');
+    const turnedPa = turnedFirst.find((entry) => /positional advantage/.test(entry.reason))?.drm ?? 0;
+    expect(turnedPa).toBe(standingPa + 2);
+  });
+
+  it('keeps a promoted spare trident intact when the primary trident breaks (18.5 / 12.6)', () => {
+    const state = adjacentRetiarius();
+    state.gladiators[0].spareWeapon = {kind: 'trident', held: true, dropped: false, damaged: false, broken: false, recoveredThisPhase: false};
+    state.gladiators[1].characteristics = {...characteristics, st: 6};
+    const broken = resolveTridentBreakCheck(state, {
+      attacker: state.gladiators[0],
+      defender: state.gladiators[1],
+      rng: diceRng([6, 6, 1, 1, 6]),
+    });
+    expect(broken.broken).toBe(true);
+    expect(state.gladiators[0].weapon.kind).toBe('trident');
+    expect(state.gladiators[0].weapon.held).toBe(true);
+    expect(state.gladiators[0].weapon.broken).toBeFalsy();
+    expect(state.gladiators[0].weapon.dropped).toBeFalsy();
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(state.droppedItems.filter((item) => item.weaponKind === 'trident' && item.broken)).toHaveLength(1);
+  });
+
+  it('keeps unresolved melee attacks after throwing a trident while a spare weapon remains (12.5 / 12.6)', () => {
+    let state = adjacentRetiarius();
+    state.gladiators[0].net = {held: false, dropped: true};
+    state.gladiators[0].spareWeapon = {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false};
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 3, order: 1}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 4, area: 2});
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(state.combat.attacks.find((attack) => attack.attackerId === 'g1')?.cancelled).toBeFalsy();
+  });
+});
+
