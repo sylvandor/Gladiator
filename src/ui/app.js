@@ -36,6 +36,7 @@ import {
   renderPlotStrip,
   renderPrivacyCurtain,
   renderResolutionBar,
+  soloActorId,
   viewerState,
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
@@ -227,9 +228,16 @@ export const startApp = () => {
   };
 
   const syncSelectedToPlotter = () => {
-    const plotter = currentPlotter(game);
-    if (isSecretPlay(game) && plotter) {
-      selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+    if (game.playMode === 'solo') {
+      const viewerId = soloActorId(game);
+      if (viewerId) {
+        selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === viewerId);
+      }
+    } else {
+      const plotter = currentPlotter(game);
+      if (isSecretPlay(game) && plotter) {
+        selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+      }
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
       selectedIndex = 0;
@@ -956,6 +964,9 @@ export const startApp = () => {
   });
 
   const currentActorId = () => {
+    if (game.playMode === 'solo') {
+      return soloActorId(game);
+    }
     if (isSecretPlay(game)) {
       return game.combat?.currentGladiatorId ?? game.plotting?.currentGladiatorId ?? selectedGladiator()?.id;
     }

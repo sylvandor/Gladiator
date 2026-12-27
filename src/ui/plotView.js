@@ -17,10 +17,27 @@ const playerNumber = (state, gladiatorId) =>
 
 export const isSecretPlay = (state) => state.playMode === 'hotseat' || state.playMode === 'solo';
 
-const soloViewerId = (state) =>
-  (state.gladiators ?? []).find((gladiator) => gladiator.controller !== 'ai')?.id
-  ?? state.gladiators[0]?.id
-  ?? null;
+const livingHumans = (state) =>
+  (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.controller !== 'ai' && gladiator.alive !== false,
+  );
+
+export const soloViewerId = (state) => {
+  const humans = livingHumans(state);
+  const currentId = state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? null;
+  const current = (state.gladiators ?? []).find((gladiator) => gladiator.id === currentId);
+  const secretWindow = state.plotting?.stage === 'handoff'
+    || state.plotting?.stage === 'plotting'
+    || state.plotting?.stage === 'combatHandoff'
+    || state.combat?.stage === 'handoff'
+    || state.combat?.stage === 'allocating';
+  if (secretWindow && current && current.controller !== 'ai') {
+    return current.id;
+  }
+  return humans[0]?.id ?? state.gladiators?.[0]?.id ?? null;
+};
+
+export const soloActorId = (state) => soloViewerId(state);
 
 const hideFutureOpponentOrders = (state, viewerId) => {
   const next = JSON.parse(JSON.stringify(state));
