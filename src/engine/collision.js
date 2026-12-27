@@ -532,10 +532,7 @@ const checkBackwardObjectStumble = (state, gladiator, hex, rng, {sidestepHexes =
 };
 
 export const checkVoluntaryBackwardStumble = (state, trace, rng) => {
-  if (!trace?.leftHex) {
-    return null;
-  }
-  if (trace.kind !== 'backward' && trace.kind !== 'sidestepBackward') {
+  if (trace?.kind !== 'backward' && trace?.kind !== 'sidestepBackward') {
     return null;
   }
   const gladiator = findGladiator(state, trace.gladiatorId);
@@ -543,13 +540,18 @@ export const checkVoluntaryBackwardStumble = (state, trace, rng) => {
     return null;
   }
   const path = trace.originalPath ?? trace.path ?? [gladiator.position];
+  const start = trace.originalStart ?? trace.start ?? path[0];
+  const leftVoluntarily = Boolean(
+    start && path.some((hex, index) => index > 0 && !cubeEquals(hex, start)),
+  );
+  if (!leftVoluntarily) {
+    return null;
+  }
+  const movement = phaseBackwardMovement(trace);
   let last = null;
   for (let index = 1; index < path.length; index += 1) {
     const hex = path[index];
-    const result = checkBackwardObjectStumble(state, gladiator, hex, rng, {
-      sidestepHexes: trace.kind === 'sidestepBackward' ? index : 0,
-      backwardHexes: trace.kind === 'backward' ? index : 0,
-    });
+    const result = checkBackwardObjectStumble(state, gladiator, hex, rng, movement);
     if (result) {
       last = result;
     }
