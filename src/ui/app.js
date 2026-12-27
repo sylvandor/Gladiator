@@ -309,10 +309,24 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || resolving || combatAllocating;
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    arenaControls.hidden = handoff || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
+      fieldset.hidden = combatResolving;
+    });
+    ['plot-helper', 'order-preview'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.hidden = combatResolving;
+      }
+    });
+    const orderHint = document.getElementById('order-hint');
+    if (orderHint && combatResolving) {
+      orderHint.hidden = true;
+    }
     const recoverWrap = document.getElementById('recover-toggle-wrap');
     if (recoverWrap) {
-      recoverWrap.hidden = plotting;
+      recoverWrap.hidden = plotting || combatResolving;
     }
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
@@ -331,8 +345,7 @@ export const startApp = () => {
         }
       }
     });
-    sandboxActions.hidden = hotseat;
-    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    sandboxActions.hidden = hotseat || combatResolving;
     gladiatorPicker.hidden = combatResolving ? false : (hotseat || combatAllocating);
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
