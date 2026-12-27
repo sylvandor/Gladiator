@@ -633,16 +633,12 @@ export const resolveNextPhase = (state) => {
       return current;
     }
     const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
-    if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
-      return beginSecretTurn(advanced, advanced.playMode);
-    }
     if (isSecretPlayMode(advanced) && advanced.status !== 'ended') {
       return beginProneReplotIfNeeded(advanced);
     }
     return advanced;
   }
 
-  const turnBefore = current.turn;
   let next = revealCurrentPhaseOrders(current);
   next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
   next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
@@ -654,10 +650,7 @@ export const resolveNextPhase = (state) => {
     }
     return next;
   }
-  if (isSecretPlayMode(next) && next.turn !== turnBefore) {
-    return beginSecretTurn(next, next.playMode);
-  }
-  if (isSecretPlayMode(next) && next.phaseStep !== 'combat') {
+  if (isSecretPlayMode(next) && next.plotting?.revealed && next.phaseStep !== 'combat') {
     next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
     next.plotting.revealed = true;
   }

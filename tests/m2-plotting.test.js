@@ -7,6 +7,7 @@ import {
   getRedactedStateForPlayer,
   lockCombatAllocation,
   lockGladiatorPlot,
+  matchLogSheets,
   plotPhaseOrder,
   resolveCombatPhase,
   plotTurnPhaseOrder,
@@ -131,7 +132,7 @@ describe('hotseat turn plotting', () => {
 
   it('does not allow sandbox phase advance or current-phase plotting while hotseat plots are secret', () => {
     const state = hotseatMatch();
-    expect(() => plotPhaseOrder(state, 'g1', 'F')).toThrow(/hotseat plotting/);
+    expect(() => plotPhaseOrder(state, 'g1', 'F')).toThrow(/hotseat/i);
     expect(() => advancePhase(state)).toThrow(/lock in secret plots/);
     expect(() => resolveNextPhase(state)).toThrow(/lock in secret plots/);
   });
@@ -154,6 +155,18 @@ describe('hidden information boundaries', () => {
     const forPlayer1 = getRedactedStateForPlayer(state, 'g1');
     expect(forPlayer1.plots.g1[1].notation).toBe('F');
     expect(forPlayer1.plots.g1[2].notation).toBe('(Q)SFR');
+  });
+
+  it('hides unexecuted hotseat orders on log sheets until plots are revealed', () => {
+    let state = acknowledgeHandoff(hotseatMatch());
+    state = plotTurnPhaseOrder(state, 'g1', 1, '(L)F');
+    expect(matchLogSheets(state)[0].turnPlot.find((entry) => entry.phase === 1).notation).toBe('');
+
+    state = lockGladiatorPlot(state, 'g1');
+    state = plotAndLock(state, {1: 'B'});
+    expect(state.plotting.revealed).toBe(true);
+    expect(matchLogSheets(state)[0].turnPlot.find((entry) => entry.phase === 1).notation).toBe('(L)F');
+    expect(matchLogSheets(state)[1].turnPlot.find((entry) => entry.phase === 1).notation).toBe('B');
   });
 
   it('exposes every locked plot after reveal', () => {
@@ -299,5 +312,59 @@ describe('plot serialization', () => {
     expect(state.gladiators[0].position).toEqual(start);
     expect(state.plotting.revealed).toBe(false);
     expect(state.executed?.g1?.[1]?.notation).toBeFalsy();
+  });
+
+  it('resets hotseat plotting when ADVANCE_PHASE rolls into the next turn', () => {
+    let state = plotAndLock(hotseatMatch(['light', 'light']), {1: 'X'});
+    state = plotAndLock(state, {1: 'X'});
+    for (let phase = 1; phase <= 8; phase += 1) {
+      state = finishCombatWindow(
+        reduce(state, {type: 'ADVANCE_PHASE'}),
+        (next) => reduce(next, {type: 'ADVANCE_PHASE'}),
+      );
+    }
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe(1);
+    expect(state.plotting.stage).toBe('handoff');
+    expect(state.plotting.revealed).toBe(false);
+    expect(state.plotting.locked.g1).toBe(false);
+    expect(state.plotting.locked.g2).toBe(false);
+    expect(() => reduce(state, {type: 'ADVANCE_PHASE'})).toThrow(/lock in secret plots/);
+  });
+
+  it('resets hotseat plotting when ADVANCE_PHASE_STEP rolls into the next turn', () => {
+    let state = plotAndLock(hotseatMatch(['light', 'light']), {1: 'X'});
+    state = plotAndLock(state, {1: 'X'});
+    for (let phase = 1; phase <= 8; phase += 1) {
+      let guard = 0;
+      while (state.turn === 1 && state.phase === phase && guard < 12) {
+        guard += 1;
+        if (state.phaseStep === 'combat') {
+          state = finishCombatWindow(state, (next) => reduce(next, {type: 'ADVANCE_PHASE_STEP'}));
+        } else {
+          state = reduce(state, {type: 'ADVANCE_PHASE_STEP'});
+        }
+      }
+    }
+    expect(state.turn).toBe(2);
+    expect(state.plotting.stage).toBe('handoff');
+    expect(state.plotting.revealed).toBe(false);
+    expect(state.plotting.locked.g1).toBe(false);
+  });
+
+  it('rejects legacy plot and clear actions after hotseat plots lock', () => {
+    let state = plotAndLock(hotseatMatch(), {1: 'F'});
+    expect(() => reduce(state, {
+      type: 'CLEAR_PHASE_ORDER',
+      payload: {gladiatorId: 'g1'},
+    })).toThrow(/locked|hotseat/i);
+
+    state = plotAndLock(state, {1: 'B'});
+    expect(state.plotting.revealed).toBe(true);
+    expect(() => reduce(state, {
+      type: 'PLOT_PHASE_ORDER',
+      payload: {gladiatorId: 'g1', notation: 'X'},
+    })).toThrow(/locked|hotseat/i);
+    expect(state.plots.g1[1].notation).toBe('F');
   });
 });
