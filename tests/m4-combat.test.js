@@ -315,6 +315,38 @@ describe('8.4 attack sequence and 8.463 CF-loss timing', () => {
     state = applyCombatCfLossDuringPhase(state, 'g2', 3, 'wound');
     expect(state.combat.defense.g2[1]).toBe(-1);
   });
+
+  it('matches the printed 8.462 example: 3 CF loss cancels a 1 CF attack and a 1 CF head attack has net advantage 3', () => {
+    let state = startCombat(engagedMatch());
+    state = lockBoth(state, {
+      g1: {
+        attacks: [{area: 2, cf: 3, order: 1}, {area: 1, cf: 1, order: 2}],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      },
+      g2: {
+        attacks: [{area: 2, cf: 1, order: 1}],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      },
+    });
+
+    state = resolveNextCombatAttack(state);
+    expect(state.combat.results).toHaveLength(1);
+    expect(state.combat.results[0]).toMatchObject({attackerId: 'g1', area: 2});
+
+    state = applyCombatCfLossDuringPhase(state, 'g2', 3, 'chest');
+    const remaining = state.combat.attacks.find((attack) => attack.attackerId === 'g2');
+    expect(remaining.cancelled).toBe(true);
+    expect(state.combat.defense.g2[1]).toBe(-2);
+
+    state = resolveCombatPhase(state);
+    expect(state.combat.attacks.find((attack) => attack.attackerId === 'g2').cancelled).toBe(true);
+    const head = state.combat.results.find((result) => result.attackerId === 'g1' && result.area === 1);
+    expect(head).toMatchObject({
+      allocatedCf: 1,
+      defenseCf: -2,
+      comparison: 3,
+    });
+  });
 });
 
 describe('14.4 and 14.5 stumble combat penalties', () => {
