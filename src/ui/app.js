@@ -346,12 +346,20 @@ export const startApp = () => {
   const autoPlayTurn = () => {
     stopAutoPlay();
     const step = () => {
-      if (game.playMode !== 'hotseat' || game.plotting?.stage !== 'resolution') {
+      if (
+        game.status === 'ended'
+        || game.playMode !== 'hotseat'
+        || game.plotting?.stage !== 'resolution'
+      ) {
         stopAutoPlay();
         return;
       }
       resolvePhase();
-      if (game.playMode === 'hotseat' && game.plotting?.stage === 'resolution') {
+      if (
+        game.status !== 'ended'
+        && game.playMode === 'hotseat'
+        && game.plotting?.stage === 'resolution'
+      ) {
         autoPlayTimer = setTimeout(step, 650);
       }
     };

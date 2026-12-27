@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
+  acknowledgeHandoff,
   advancePhase,
   applyStationaryStops,
   buildMovementTrace,
@@ -10,9 +11,13 @@ import {
   deserializeGameState,
   detectCollisions,
   executeMovementStep,
+  lockGladiatorPlot,
   neighborInDirection,
   plotPhaseOrder,
+  plotTurnPhaseOrder,
+  resolveNextPhase,
   serializeGameState,
+  setPlayMode,
 } from '../src/engine/index.js';
 
 const startedMatch = (types = ['medium', 'heavy']) => createMatch({
@@ -237,6 +242,56 @@ describe('collision resolution', () => {
     expect(cubeEquals(defender.position, resolved.hex)).toBe(true);
   });
 
+  it('returns a losing charge to the last hex occupied before the collision (7.51)', () => {
+    const twoSouth = neighborInDirection(south, 3);
+    let state = startedMatch(['light', 'heavy']);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {
+            ...gladiator,
+            characteristics: {tr: 4, st: -2, ag: -2, con: 4, w: 10},
+            stun: 8,
+          }
+          : {
+            ...gladiator,
+            characteristics: {tr: 14, st: 4, ag: 4, con: 4, w: 16},
+            stun: 0,
+          }
+      )),
+    };
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', twoSouth, 0);
+    state = plotAndMove(state, {g1: 'C', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.defenderId).toBe('g1');
+    const charger = state.gladiators.find((gladiator) => gladiator.id === 'g1');
+    expect(charger.position).toEqual(south);
+    expect(cubeEquals(charger.position, origin)).toBe(false);
+  });
+
+  it('does not apply the forced-backward object check when the defender stays put on vacate (14.2)', () => {
+    let state = adjacentReady();
+    state = {
+      ...state,
+      droppedItems: [{id: 'item-1', kind: 'weapon', position: south}],
+    };
+    const occupied = plotAndMove(state, {g1: 'F', g2: 'X'});
+    const collisionId = occupied.log.find((entry) => entry.type === 'collisionsDetected').collisions[0].id;
+    const vacated = plotAndMove(state, {g1: 'F', g2: 'X'}, {
+      collisionChoices: {[collisionId]: 'vacate'},
+    });
+    const resolved = vacated.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved.choice).toBe('vacate');
+    const defender = vacated.gladiators.find((gladiator) => gladiator.id === resolved.defenderId);
+    expect(cubeEquals(defender.position, resolved.hex)).toBe(true);
+    expect(vacated.log.some((entry) =>
+      entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === resolved.defenderId,
+    )).toBe(false);
+  });
+
   it('rerolls Impact Factor ties until one attacker remains', () => {
     let state = adjacentReady(['medium', 'medium']);
     state = {
@@ -353,5 +408,36 @@ describe('full phase resolution and serialization', () => {
     state = plotAndMove(state, {g1: 'F', g2: ''});
     expect(state.status).toBe('ended');
     expect(state.log.some((entry) => entry.type === 'proneCollisionSurrender')).toBe(true);
+  });
+
+  it('leaves hotseat resolution when a prone collision ends the match', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: ['medium', 'medium'].map((type, index) => ({
+        type,
+        name: `G${index + 1}`,
+        overrides: {
+          armorRoll: 4,
+          characteristicRolls: [6, 1],
+          characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14},
+        },
+      })),
+    });
+    state = placeFacing(state, 'g1', origin, 3);
+    state = placeFacing(state, 'g2', south, 0, {posture: 'prone', conscious: false});
+    state = setPlayMode(state, 'hotseat');
+    state = acknowledgeHandoff(state);
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'F');
+    state = lockGladiatorPlot(state, 'g1');
+    expect(state.plotting.stage).toBe('resolution');
+
+    state = resolveNextPhase(state);
+    expect(state.status).toBe('ended');
+    expect(state.plotting.stage).not.toBe('resolution');
+
+    const revealed = state.log.filter((entry) => entry.type === 'phaseOrdersRevealed').length;
+    const again = resolveNextPhase(state);
+    expect(again.status).toBe('ended');
+    expect(again.log.filter((entry) => entry.type === 'phaseOrdersRevealed')).toHaveLength(revealed);
   });
 });

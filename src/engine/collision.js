@@ -680,7 +680,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
     occupyHex(state, traces, defender.id, contested);
     pushbackHex = cloneHex(vacateHex);
   } else if (!attackerMoved) {
-    pushbackHex = divertIfRepeat(defenderTrace.start, defender.id);
+    pushbackHex = divertIfRepeat(defenderEntry, defender.id);
     occupyHex(state, traces, defender.id, pushbackHex);
     occupyHex(state, traces, attacker.id, contested);
   } else {
@@ -718,9 +718,12 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   state.log.push(event);
 
   const stumble = checkCollisionStumble(state, defender, rng);
-  const objectStumble = checkBackwardObjectStumble(state, defender, defender.position, rng, {
-    backwardHexes: 1,
-  });
+  const defenderDisplaced = !cubeEquals(defender.position, contested);
+  const objectStumble = defenderDisplaced
+    ? checkBackwardObjectStumble(state, defender, defender.position, rng, {
+      backwardHexes: 1,
+    })
+    : null;
   event.stumble = stumble;
   event.objectStumble = objectStumble;
   if (stumble.stumbled || objectStumble?.stumbled) {
