@@ -28,11 +28,20 @@
         <p class="eyebrow">Avalon Hill 1981</p>
         <h1>Gladiator</h1>
       </div>
-      <button type="button" id="new-match" hidden>New Match</button>
+      <div class="header-actions">
+        <button type="button" id="open-saves" data-testid="open-saves">Saves</button>
+        <button type="button" id="open-rules" data-testid="open-rules">Rules</button>
+        <button type="button" id="new-match" hidden>New Match</button>
+      </div>
     </header>
 
     <div id="guided-step-root"></div>
   </div>
+
+  <div id="resume-banner-root" hidden></div>
+
+  <div id="save-panel-root" hidden></div>
+  <div id="rules-drawer-root" hidden></div>
 
   <div id="setup-root"></div>
   <div id="campaign-root" hidden></div>

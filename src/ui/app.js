@@ -47,7 +47,6 @@ import {renderLogSheets} from './logSheetView.js';
 import {
   currentPlotter,
   isSecretPlay,
-  renderActionLog,
   renderModeBar,
   renderPlotStrip,
   renderPrivacyCurtain,
@@ -73,6 +72,11 @@ import {
 } from './onlineClient.js';
 import {renderOnlineLobby} from './onlineView.js';
 import {setOnlineViewerId} from './plotView.js';
+import {createSaveStore} from '../engine/persistence.js';
+import {createBrowserSaveStorage} from './browserSaveStorage.js';
+import {renderResumeBanner, renderSavePanel} from './saveLoadView.js';
+import {renderCombatLog} from './combatLogView.js';
+import {renderRulesDrawer} from './rulesDrawerView.js';
 
 let recoverDraft = false;
 let netEscapeDraft = {netFree: 0, cf: 0};
@@ -130,6 +134,10 @@ export const startApp = () => {
   const actionLogRoot = document.getElementById('action-log-root');
   const victoryRoot = document.getElementById('victory-root');
   const guidedRoot = document.getElementById('guided-step-root');
+  const resumeRoot = document.getElementById('resume-banner-root');
+  const savePanelRoot = document.getElementById('save-panel-root');
+  const rulesRoot = document.getElementById('rules-drawer-root');
+  const saveStore = createSaveStore({storage: createBrowserSaveStorage()});
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
   const arenaControls = matchRoot.querySelector('.arena-controls');
@@ -155,6 +163,13 @@ export const startApp = () => {
   let reactionPlotterId = null;
   let combatDraft = null;
   let combatDraftOwner = null;
+  let savePanelOpen = false;
+  let saveStatus = '';
+  let rulesOpen = false;
+  let rulesQuery = '';
+  let rulesSection = 'sequence';
+  let combatLogFilter = 'all';
+  let combatLogOpen = typeof window === 'undefined' ? true : window.innerWidth > 430;
   let online = null;
   let lobby = null;
   let pollTimer = null;
@@ -486,7 +501,10 @@ export const startApp = () => {
     })) {
       renderCombatPanel(combatRoot, game, combatDraft);
     }
-    renderActionLog(actionLogRoot, game);
+    renderCombatLog(actionLogRoot, viewerState(game), {
+      filter: combatLogFilter,
+      open: combatLogOpen,
+    });
     renderVictory(victoryRoot, game);
     renderGuidedStepBanner(guidedRoot, game, 'match');
     if (game.phaseStep === 'missus') {
@@ -599,6 +617,67 @@ export const startApp = () => {
     }
   };
 
+  const currentSession = () => ({
+    kind: campaign && view !== 'match' ? 'campaign' : (campaign ? 'session' : 'match'),
+    match: game?.status && game.status !== 'empty' ? game : null,
+    campaign,
+    view,
+    selectedIndex,
+    campaignSetup,
+  });
+
+  const persistAutosave = () => {
+    if (game?.playMode === 'online' || view === 'lobby') {
+      return;
+    }
+    if ((!game || game.status === 'empty') && !campaign) {
+      return;
+    }
+    const result = saveStore.autosave(currentSession());
+    if (!result.ok && result.code === 'quota') {
+      showHint(result.message);
+    }
+  };
+
+  const restoreEnvelope = (envelope) => {
+    stopAutoPlay();
+    stopReactionTimer();
+    stopPolling();
+    online = null;
+    lobby = null;
+    setOnlineViewerId(null);
+    writeRoomQuery(null);
+    campaign = envelope.campaign ?? null;
+    campaignSetup = envelope.campaignSetup ?? campaignSetup;
+    game = envelope.match ?? createEmptyState();
+    selectedIndex = envelope.selectedIndex ?? 0;
+    selectedPhase = game.phase || 1;
+    plotHistory = [];
+    orderDraft = emptyDraftOrder();
+    combatDraft = null;
+    combatDraftOwner = null;
+    view = envelope.view ?? (campaign && (!game || game.status === 'empty') ? 'campaign' : 'match');
+    if (view === 'match' && (!game || game.status === 'empty')) {
+      view = campaign ? 'campaign' : 'setup';
+    }
+    render({scrollTop: true});
+  };
+
+  const renderChrome = () => {
+    const autosave = saveStore.list().find((slot) => slot.id === 'autosave');
+    renderResumeBanner(resumeRoot, view === 'setup' ? autosave : null);
+    renderSavePanel(savePanelRoot, {
+      open: savePanelOpen,
+      slots: saveStore.list(),
+      status: saveStatus,
+    });
+    renderRulesDrawer(rulesRoot, {
+      open: rulesOpen,
+      query: rulesQuery,
+      sectionId: rulesSection,
+    });
+  };
+
   const render = ({scrollTop = false} = {}) => {
     showView();
     if (view === 'setup') {
@@ -613,6 +692,7 @@ export const startApp = () => {
     } else {
       renderMatch();
     }
+    renderChrome();
     if (scrollTop) {
       window.scrollTo(0, 0);
     }
@@ -654,7 +734,9 @@ export const startApp = () => {
     orderDraft = emptyDraftOrder();
     recoverDraft = false;
     showHint('');
+    persistAutosave();
     renderMatch();
+    renderChrome();
   };
 
   const assignSelectedPhase = (notation) => {
@@ -862,6 +944,7 @@ export const startApp = () => {
       plotHistory = [];
       orderDraft = emptyDraftOrder();
       view = 'match';
+      persistAutosave();
       render({scrollTop: true});
       maybeAutoResolveSolo();
     }
@@ -1215,6 +1298,7 @@ export const startApp = () => {
         });
         orderDraft = emptyDraftOrder();
         showHint('');
+        persistAutosave();
         renderMatch();
       } catch (error) {
         showHint(error.message);
@@ -1388,6 +1472,7 @@ export const startApp = () => {
         },
       });
       showHint('');
+      persistAutosave();
       renderMatch();
     } catch (error) {
       showHint(error.message);
@@ -1410,6 +1495,7 @@ export const startApp = () => {
     });
     orderDraft = emptyDraftOrder();
     showHint('');
+    persistAutosave();
     renderMatch();
   });
 
@@ -1507,7 +1593,9 @@ export const startApp = () => {
       game = reduce(game, {type: 'ADVANCE_PHASE', payload: {collisionChoices: game.collisionChoices ?? {}}});
       orderDraft = emptyDraftOrder();
       showHint('');
+      persistAutosave();
       renderMatch();
+      renderChrome();
     } catch (error) {
       showHint(error.message);
     }
@@ -1642,6 +1730,7 @@ export const startApp = () => {
     }
     game = createEmptyState();
     view = 'campaign';
+    persistAutosave();
     render({scrollTop: true});
   };
 
@@ -1669,6 +1758,7 @@ export const startApp = () => {
     plotHistory = [];
     orderDraft = emptyDraftOrder();
     view = 'match';
+    persistAutosave();
     render({scrollTop: true});
     maybeAutoResolveSolo();
   };
@@ -1750,7 +1840,115 @@ export const startApp = () => {
     } catch (error) {
       showHint(error.message);
     }
+    persistAutosave();
     render();
+  });
+
+  const handleSaveAction = (action, slotId) => {
+    if (action === 'close') {
+      savePanelOpen = false;
+      saveStatus = '';
+      renderChrome();
+      return;
+    }
+    if (action === 'save') {
+      if ((!game || game.status === 'empty') && !campaign) {
+        saveStatus = 'Start a match or campaign before saving.';
+        renderChrome();
+        return;
+      }
+      const result = saveStore.save(slotId, currentSession());
+      saveStatus = result.ok ? `Saved to ${slotId}.` : result.message;
+      renderChrome();
+      return;
+    }
+    if (action === 'load' || action === 'resume') {
+      const result = saveStore.load(slotId);
+      if (!result.ok) {
+        saveStatus = result.message;
+        savePanelOpen = true;
+        renderChrome();
+        return;
+      }
+      savePanelOpen = false;
+      saveStatus = '';
+      restoreEnvelope(result.envelope);
+      return;
+    }
+    if (action === 'delete') {
+      const result = saveStore.remove(slotId);
+      saveStatus = result.ok ? `Deleted ${slotId}.` : result.message;
+      renderChrome();
+    }
+  };
+
+  document.getElementById('open-saves')?.addEventListener('click', () => {
+    savePanelOpen = true;
+    rulesOpen = false;
+    renderChrome();
+  });
+  document.getElementById('open-rules')?.addEventListener('click', () => {
+    rulesOpen = true;
+    savePanelOpen = false;
+    renderChrome();
+  });
+
+  document.addEventListener('click', (event) => {
+    const saveButton = event.target.closest('[data-save-action]');
+    if (saveButton) {
+      handleSaveAction(saveButton.dataset.saveAction, saveButton.dataset.slot);
+      return;
+    }
+    if (event.target.closest('[data-rules-action="close"]')) {
+      rulesOpen = false;
+      renderChrome();
+      return;
+    }
+    const jump = event.target.closest('[data-rules-jump]');
+    if (jump) {
+      rulesSection = jump.dataset.rulesJump;
+      rulesQuery = '';
+      renderChrome();
+      rulesRoot?.querySelector('.rules-section')?.scrollIntoView({block: 'start'});
+      return;
+    }
+    const filter = event.target.closest('[data-log-filter]');
+    if (filter) {
+      combatLogFilter = filter.dataset.logFilter;
+      renderMatch();
+      return;
+    }
+    if (event.target.closest('[data-log-toggle]')) {
+      combatLogOpen = !combatLogOpen;
+      renderMatch();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
+    if (rulesOpen || savePanelOpen) {
+      rulesOpen = false;
+      savePanelOpen = false;
+      saveStatus = '';
+      renderChrome();
+    }
+  });
+
+  document.addEventListener('input', (event) => {
+    const search = event.target.closest('[data-rules-search]');
+    if (!search) {
+      return;
+    }
+    rulesQuery = search.value;
+    const cursor = search.selectionStart;
+    renderChrome();
+    const next = rulesRoot?.querySelector('[data-rules-search]');
+    if (next) {
+      next.focus();
+      next.setSelectionRange(cursor, cursor);
+    }
   });
 
   const bootRoom = roomCodeFromLocation();

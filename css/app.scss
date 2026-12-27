@@ -104,8 +104,8 @@ select {
   border-radius: 999px;
   padding: 0.45rem 0.9rem;
   cursor: pointer;
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
 }
 
 .campaign-screen button:disabled,
@@ -133,7 +133,7 @@ select {
 .guided-step__pill {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0.2rem 0.75rem;
   border-radius: 999px;
   background: var(--crimson);
@@ -166,17 +166,17 @@ select {
 .combat-row input,
 #throw-direction,
 #throw-area {
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .reaction-toggle {
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .reaction-toggle input,
 .throw-head input {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
 }
 
 .throw-head,
@@ -184,12 +184,12 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .recover-toggle input {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
 }
 
 .primary-btn,
@@ -384,7 +384,7 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  min-height: 40px;
+  min-height: 44px;
 }
 
 .log-sheet-tab.is-selected {
@@ -524,8 +524,8 @@ select {
 }
 
 .arena-toolbar button {
-  min-height: 40px;
-  min-width: 40px;
+  min-height: 44px;
+  min-width: 44px;
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
@@ -649,8 +649,8 @@ select {
 }
 
 .silhouette-region .silhouette-hit {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .silhouette-armor {
@@ -1071,8 +1071,8 @@ select {
 }
 
 .combat-stepper button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
 }
 
 [data-testid="net-escape-panel"] .combat-stepper strong {
@@ -1098,8 +1098,8 @@ select {
 
 .combat-row input {
   width: 3.2rem;
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   margin-left: 0.3rem;
 }
 
@@ -1187,6 +1187,25 @@ select {
   align-items: end;
 }
 
+.online-join-form input,
+.online-join-form button,
+.campaign-screen input,
+.campaign-screen select,
+.setup-card input,
+.setup-card select {
+  min-height: 44px;
+}
+
+.online-join-form button {
+  min-width: 44px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
 .online-waiting {
   margin: 0.75rem 1.25rem;
   padding: 0.8rem 1rem;
@@ -1202,6 +1221,212 @@ select {
 
 .victory-banner li {
   margin: 0.2rem 0;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  justify-content: flex-end;
+}
+
+.header-actions button,
+#open-saves,
+#open-rules,
+.combat-log button,
+.save-panel button,
+.rules-drawer button,
+.resume-banner button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-left: 0.85rem;
+  padding-right: 0.85rem;
+}
+
+.resume-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0.55rem 1.25rem 0;
+  padding: 0.7rem 0.9rem;
+  background: #fffaf0;
+  border: 1px solid var(--gold);
+  border-radius: 14px;
+}
+
+.resume-banner p {
+  margin: 0;
+}
+
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(42, 33, 24, 0.45);
+  z-index: 60;
+}
+
+.save-panel,
+.rules-drawer {
+  position: fixed;
+  z-index: 70;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 40px rgba(42, 33, 24, 0.2);
+  overflow: auto;
+}
+
+.save-panel {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(40rem, calc(100vw - 1.5rem));
+  max-height: min(86vh, 40rem);
+  padding: 1rem;
+  border-radius: 16px;
+}
+
+.rules-drawer {
+  top: 0;
+  right: 0;
+  width: min(32rem, 100vw);
+  height: 100vh;
+  padding: 1rem 1rem 2rem;
+}
+
+.save-panel header,
+.rules-drawer header,
+.combat-log__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.save-panel header,
+.rules-drawer header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--card);
+  padding-top: 0.35rem;
+  padding-bottom: 0.5rem;
+  margin: -0.35rem -0.15rem 0;
+}
+
+.rules-section {
+  scroll-margin-top: 11.5rem;
+}
+
+.save-slot-list {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.save-slot {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+}
+
+.save-slot > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.save-slot p {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+}
+
+.save-slot__actions {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.rules-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.8rem 0;
+}
+
+.rules-search input {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.7rem;
+}
+
+.rules-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.8rem;
+}
+
+.rules-drawer__body {
+  overflow: auto;
+}
+
+.rules-table-wrap {
+  overflow-x: auto;
+  margin-top: 0.8rem;
+}
+
+.rules-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.rules-table th,
+.rules-table td {
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.4rem;
+  text-align: center;
+}
+
+.combat-log__filters {
+  margin: 0.6rem 0;
+}
+
+.combat-log__list {
+  max-height: 16rem;
+  overflow: auto;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.combat-log li {
+  margin: 0.3rem 0;
+}
+
+.combat-log__cat {
+  display: inline-block;
+  min-width: 4.6rem;
+  margin-right: 0.35rem;
+  color: var(--muted);
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  vertical-align: top;
+}
+
+.combat-log__text {
+  display: inline;
 }
 
 @media (max-width: 860px) {
@@ -1275,8 +1500,8 @@ select {
   }
 
   .silhouette-region {
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .plot-strip__grid {
@@ -1287,5 +1512,113 @@ select {
   .plot-strip__header,
   .resolution-bar {
     align-items: stretch;
+  }
+}
+
+@media (max-width: 430px) {
+  .app-header,
+  .setup-screen,
+  .campaign-screen,
+  #match-root {
+    padding-left: 0.65rem;
+    padding-right: 0.65rem;
+  }
+
+  .app-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding-top: 0.65rem;
+    padding-bottom: 0.65rem;
+  }
+
+  .app-header h1 {
+    font-size: 1.45rem;
+  }
+
+  .guided-step {
+    margin-top: 0.4rem;
+    margin-bottom: 0.4rem;
+  }
+
+  .combat-log li {
+    display: block;
+  }
+
+  .combat-log__cat {
+    display: block;
+    min-width: 0;
+    margin: 0 0 0.1rem;
+  }
+
+  .header-actions {
+    width: 100%;
+  }
+
+  .header-actions button {
+    flex: 1 1 5.5rem;
+  }
+
+  .resume-banner,
+  .guided-step {
+    margin-left: 0.65rem;
+    margin-right: 0.65rem;
+  }
+
+  .save-panel,
+  .rules-drawer {
+    top: 0;
+    left: 0;
+    right: 0;
+    transform: none;
+    width: 100vw;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+
+  .save-slot {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .save-slot__actions {
+    width: 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  .plot-strip__grid,
+  .action-grid,
+  .count-toggle,
+  .campaign-actions,
+  .save-slot__actions {
+    width: 100%;
+  }
+
+  .count-btn,
+  .action-grid button,
+  .phase-actions button,
+  .campaign-panel input,
+  .campaign-panel select,
+  .throw-direction select,
+  #gladiator {
+    min-height: 44px;
+    max-width: 100%;
+  }
+
+  .combat-log__list {
+    max-height: 12rem;
+  }
+
+  .arena-panel canvas {
+    width: 100%;
+    border-radius: 18px;
+  }
+
+  .match-extra-actions,
+  .phase-actions,
+  .dice-tray,
+  .mode-bar {
+    width: 100%;
   }
 }

@@ -1,4 +1,4 @@
-const CACHE = 'gladiator-static-v2';
+const CACHE = 'gladiator-static-v3';
 const PRECACHE = [
   '/',
   '/index.html',

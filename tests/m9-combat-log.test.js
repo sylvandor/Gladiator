@@ -1,0 +1,223 @@
+import {describe, expect, it} from 'vitest';
+import {
+  COMBAT_LOG_FILTERS,
+  combatLogEntries,
+  formatCombatLogEntry,
+} from '../src/engine/combatLog.js';
+import {createMatch} from '../src/engine/index.js';
+
+const match = () => createMatch({
+  seed: 1981,
+  playMode: 'sandbox',
+  gladiators: [
+    {type: 'medium', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+    {type: 'retiarius', name: 'Crixus', overrides: {armorRoll: 3, characteristics: {tr: 9, st: 1, ag: 2, con: 3, w: 11}}},
+  ],
+  advancedGame: true,
+});
+
+const format = (entry, state = match()) => formatCombatLogEntry(entry, state);
+
+describe('combat log formatting', () => {
+  it('exposes the play filters used by the log panel', () => {
+    expect(COMBAT_LOG_FILTERS.map((filter) => filter.id)).toEqual([
+      'all',
+      'orders',
+      'movement',
+      'dice',
+      'crt',
+      'wounds',
+      'net',
+      'missus',
+      'end',
+    ]);
+  });
+
+  it('records revealed orders with each gladiator notation', () => {
+    const line = format({
+      type: 'phaseOrdersRevealed',
+      phase: 2,
+      orders: {g1: 'F', g2: '(TN)'},
+    });
+    expect(line.category).toBe('orders');
+    expect(line.text).toMatch(/Spartacus: F/);
+    expect(line.text).toMatch(/Crixus: \(TN\)/);
+  });
+
+  it('records movement and collision dice', () => {
+    const moved = format({type: 'movementExecuted', gladiatorId: 'g1', notation: '(Q)F'});
+    expect(moved.category).toBe('movement');
+    expect(moved.text).toMatch(/Spartacus/);
+    expect(moved.text).toMatch(/\(Q\)F/);
+
+    const collision = format({
+      type: 'collisionResolved',
+      attackerId: 'g1',
+      defenderId: 'g2',
+      impactFactors: {
+        g1: {impactFactor: 8, dieRoll: 4, drmTotal: 4},
+        g2: {impactFactor: 5, dieRoll: 3, drmTotal: 2},
+      },
+      choice: 'remain',
+      pushbackHex: {q: 1, r: -1, s: 0},
+      stun: {stun: 2, rolls: [3, 4], collisionDrm: 3, total: 10},
+    });
+    expect(collision.category).toBe('movement');
+    expect(collision.dice).toEqual(expect.arrayContaining([4, 3]));
+    expect(collision.text).toMatch(/IF 8/);
+    expect(collision.text).toMatch(/Stun 2/);
+  });
+
+  it('records CRT dice, hit location, armor absorption, wounds, and criticals', () => {
+    const attack = format({
+      type: 'combatAttackResolved',
+      attackerId: 'g1',
+      defenderId: 'g2',
+      area: 1,
+      attackCf: 5,
+      defenseCf: 2,
+      rolls: [4, 5, 6],
+      dice: 15,
+      column: 3,
+      modifiedRoll: 15,
+      result: 'H+1',
+      damage: {
+        armor: {armor: 'A', protected: true, drm: -8},
+        wounds: 2,
+        critical: {total: 9, code: 'S'},
+      },
+    });
+    expect(attack.category).toBe('crt');
+    expect(attack.dice).toEqual([4, 5, 6]);
+    expect(attack.text).toMatch(/Head/);
+    expect(attack.text).toMatch(/4\+5\+6=15/);
+    expect(attack.text).toMatch(/H\+1/);
+    expect(attack.text).toMatch(/armor A/);
+    expect(attack.text).toMatch(/2 wound/);
+    expect(attack.text).toMatch(/critical 9/);
+
+    const wound = format({
+      type: 'woundCheckResolved',
+      area: 4,
+      rolls: [2, 3, 4],
+      dice: 9,
+      armor: {drm: -3},
+      total: 6,
+      wounds: 0,
+    });
+    expect(wound.category).toBe('wounds');
+    expect(wound.text).toMatch(/Arms/);
+    expect(wound.dice).toEqual([2, 3, 4]);
+
+    const critical = format({
+      type: 'criticalHitResolved',
+      area: 5,
+      total: 11,
+      code: 'LMP',
+      effect: {note: 'lose a movement phase'},
+    });
+    expect(critical.category).toBe('wounds');
+    expect(critical.text).toMatch(/Legs/);
+    expect(critical.text).toMatch(/LMP/);
+  });
+
+  it('records stun recovery, Retiarius net and trident actions, Missus, surrender, and KO', () => {
+    expect(format({
+      type: 'stunRecovered',
+      gladiatorId: 'g1',
+      removed: 2,
+      stun: 1,
+    }).text).toMatch(/recovers 2 stun/);
+
+    const net = format({
+      type: 'netAttackResolved',
+      attackerId: 'g2',
+      targetId: 'g1',
+      kind: 'toss',
+      rolls: [6, 5, 4],
+      dice: 15,
+      drmTotal: 2,
+      modifiedRoll: 17,
+      result: 'H',
+    });
+    expect(net.category).toBe('net');
+    expect(net.dice).toEqual([6, 5, 4]);
+    expect(net.text).toMatch(/toss/i);
+
+    expect(format({
+      type: 'tridentBreakChecked',
+      total: 12,
+      broken: true,
+    }).category).toBe('net');
+
+    const missus = format({
+      type: 'missusResolved',
+      loserId: 'g1',
+      attackCf: 20,
+      defenseCf: 8,
+      netCf: 12,
+      dieRoll: 4,
+      verdict: 'Up',
+    });
+    expect(missus.category).toBe('missus');
+    expect(missus.dice).toEqual([4]);
+    expect(missus.text).toMatch(/Missus/);
+
+    expect(format({
+      type: 'voluntarySurrender',
+      loserId: 'g2',
+    }).category).toBe('end');
+
+    expect(format({
+      type: 'gladiatorKilled',
+      gladiatorId: 'g1',
+      reason: 'wounds',
+    }).text).toMatch(/killed/);
+  });
+
+  it('filters a match log and keeps dice on resolution lines', () => {
+    const state = match();
+    state.log = [
+      {type: 'matchCreated', seed: 1981, playerCount: 2},
+      {type: 'phaseOrdersRevealed', phase: 1, orders: {g1: 'F', g2: 'X'}},
+      {
+        type: 'combatAttackResolved',
+        attackerId: 'g1',
+        defenderId: 'g2',
+        area: 2,
+        attackCf: 4,
+        defenseCf: 3,
+        rolls: [1, 2, 3],
+        dice: 6,
+        column: 1,
+        modifiedRoll: 6,
+        result: 'S',
+      },
+      {type: 'netAbandoned', gladiatorId: 'g2'},
+    ];
+
+    const all = combatLogEntries(state, {filter: 'all'});
+    expect(all.length).toBeGreaterThanOrEqual(3);
+    expect(all.some((entry) => entry.dice?.join('+') === '1+2+3')).toBe(true);
+
+    const crt = combatLogEntries(state, {filter: 'crt'});
+    expect(crt).toHaveLength(1);
+    expect(crt[0].text).toMatch(/Chest/);
+
+    const net = combatLogEntries(state, {filter: 'net'});
+    expect(net).toHaveLength(1);
+    expect(net[0].text).toMatch(/abandoned the net/);
+  });
+
+  it('hides secret unrevealed orders from the combat log', () => {
+    const state = match();
+    state.playMode = 'hotseat';
+    state.plotting = {...state.plotting, revealed: false, stage: 'plotting'};
+    state.log = [
+      {type: 'turnPhasePlotted', gladiatorId: 'g2', phase: 1, notation: 'C', hidden: true},
+    ];
+    const lines = combatLogEntries(state, {filter: 'orders', viewer: true});
+    expect(lines[0].text).not.toMatch(/\bC\b/);
+    expect(lines[0].text).toMatch(/secret/i);
+  });
+});
