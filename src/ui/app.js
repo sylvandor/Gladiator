@@ -52,6 +52,7 @@ import {
   pollOnlineRoomRequest,
   roomCodeFromLocation,
   saveSeatSession,
+  shouldApplyOnlinePayload,
   submitOnlineActionRequest,
   writeRoomQuery,
 } from './onlineClient.js';
@@ -159,6 +160,9 @@ export const startApp = () => {
   };
 
   const applyOnlinePayload = (payload, {enterMatch = false} = {}) => {
+    if (!shouldApplyOnlinePayload(online, payload)) {
+      return;
+    }
     if (!payload || payload.unchanged) {
       if (payload?.waitingForOpponent != null && online) {
         online.waitingForOpponent = payload.waitingForOpponent;
@@ -609,9 +613,14 @@ export const startApp = () => {
     }
   };
 
+  const onlineAdvanceStep = () => submitOnline({
+    type: 'advanceStep',
+    collisionChoices: game.collisionChoices ?? {},
+  });
+
   const resolvePhase = () => {
     if (game.playMode === 'online') {
-      submitOnline({type: 'advanceStep'}).catch((error) => {
+      onlineAdvanceStep().catch((error) => {
         stopAutoPlay();
         showHint(error.message);
       });
@@ -924,7 +933,7 @@ export const startApp = () => {
     }
     if (button.id === 'combat-resolve') {
       if (game.playMode === 'online') {
-        submitOnline({type: 'advanceStep'}).catch((error) => showHint(error.message));
+        onlineAdvanceStep().catch((error) => showHint(error.message));
         return;
       }
       try {
@@ -936,7 +945,7 @@ export const startApp = () => {
     }
     if (button.id === 'combat-continue') {
       if (game.playMode === 'online') {
-        submitOnline({type: 'advanceStep'}).catch((error) => showHint(error.message));
+        onlineAdvanceStep().catch((error) => showHint(error.message));
         return;
       }
       try {
