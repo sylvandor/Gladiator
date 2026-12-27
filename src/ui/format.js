@@ -23,6 +23,13 @@ export const restoredPlotAssignment = (plot) => ({
   recover: Boolean(plot?.recover),
 });
 
+export const AI_PROGRESS_FAILED = 'AI_PROGRESS_FAILED';
+
+export const logAiProgressFailure = (error, log = console.error) => {
+  const errorClass = error?.name || error?.constructor?.name || 'Error';
+  log(AI_PROGRESS_FAILED, errorClass);
+};
+
 export const PLAYER_COUNT_OPTIONS = [
   {value: 2, label: '2 Gladiators · Basic 1v1'},
   {value: 3, label: '3 Gladiators'},

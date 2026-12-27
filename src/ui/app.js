@@ -28,7 +28,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {combatResolutionActorId, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, logAiProgressFailure, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -421,6 +421,7 @@ export const startApp = () => {
     try {
       game = advanceAiControllers(game);
     } catch (error) {
+      logAiProgressFailure(error);
       showHint(error.message);
     }
   };
