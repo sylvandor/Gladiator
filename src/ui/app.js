@@ -14,7 +14,7 @@ import {
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {gladiatorSelectOptions, setupChangeRequiresRender} from './format.js';
+import {setupChangeRequiresRender} from './format.js';
 import {renderSetupView} from './setupView.js';
 
 const MOVE_ACTIONS = new Set(['forward', 'backward', 'charge', 'fsl', 'fsr', 'bsl', 'bsr']);
