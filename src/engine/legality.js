@@ -33,7 +33,8 @@ export const itemsRecoverableBy = (state, gladiator) =>
 export const itemInHex = (state, hex) =>
   (state.droppedItems ?? []).find((item) => cubeEquals(item.position, hex)) ?? null;
 
-const consumesAllowance = (order, gladiator) => {
+export const orderConsumesAllowance = (order, gladiator) => {
+  void gladiator;
   if (!order || order.empty) {
     return false;
   }
@@ -42,6 +43,8 @@ const consumesAllowance = (order, gladiator) => {
   }
   return true;
 };
+
+const consumesAllowance = orderConsumesAllowance;
 
 export const validateOrder = (state, gladiator, orderInput, {allowIllegal = false} = {}) => {
   const errors = [];

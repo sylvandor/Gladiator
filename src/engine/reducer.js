@@ -1,4 +1,14 @@
 import {applyStandardMove, applyTurn, findGladiator} from './movement.js';
+import {
+  acknowledgeHandoff,
+  clearTurnPhaseOrder,
+  clearTurnPlot,
+  lockGladiatorPlot,
+  plotTurnPhaseOrder,
+  resolveNextPhase,
+  setPlayMode,
+  setReactionTimeLimit,
+} from './plotting.js';
 import {createMatch} from './setup.js';
 import {
   advancePhase,
@@ -28,6 +38,27 @@ export const reduce = (state, action) => {
       return advancePhase(state);
     case 'ADVANCE_PHASE_STEP':
       return advancePhaseStep(state);
+    case 'SET_PLAY_MODE':
+      return setPlayMode(state, action.payload?.playMode ?? action.payload?.mode);
+    case 'SET_REACTION_TIME_LIMIT':
+      return setReactionTimeLimit(state, action.payload?.seconds ?? null);
+    case 'ACKNOWLEDGE_HANDOFF':
+      return acknowledgeHandoff(state);
+    case 'PLOT_TURN_PHASE_ORDER':
+      return plotTurnPhaseOrder(
+        state,
+        action.payload?.gladiatorId,
+        action.payload?.phase,
+        action.payload?.order ?? action.payload?.notation ?? '',
+      );
+    case 'CLEAR_TURN_PHASE_ORDER':
+      return clearTurnPhaseOrder(state, action.payload?.gladiatorId, action.payload?.phase);
+    case 'CLEAR_TURN_PLOT':
+      return clearTurnPlot(state, action.payload?.gladiatorId);
+    case 'LOCK_TURN_PLOT':
+      return lockGladiatorPlot(state, action.payload?.gladiatorId);
+    case 'RESOLVE_NEXT_PHASE':
+      return resolveNextPhase(state);
     case 'DROP_ITEM':
       return dropItem(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
@@ -79,5 +110,13 @@ export const createEmptyState = () => ({
   plots: {},
   executed: {},
   pending: {recoveries: [], kicks: [], netActions: [], collisions: []},
+  playMode: 'sandbox',
+  plotting: {
+    stage: 'sandbox',
+    currentGladiatorId: null,
+    locked: {},
+    revealed: true,
+    reactionTimeSeconds: null,
+  },
   log: [],
 });

@@ -11,6 +11,7 @@ import {
 } from '../src/engine/index.js';
 import {
   gladiatorSelectOptions,
+  reactionTimerAction,
   setupChangeRequiresRender,
   setupPreviewModel,
   startMatchHint,
@@ -144,5 +145,24 @@ describe('setup preview formatting', () => {
   it('does not rebuild setup controls when a name field loses focus', () => {
     expect(setupChangeRequiresRender('name')).toBe(false);
     expect(setupChangeRequiresRender('type')).toBe(true);
+  });
+
+  it('keeps the same plotter reaction deadline across plotting renders', () => {
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g1',
+      stage: 'plotting',
+      playMode: 'hotseat',
+      seconds: 10,
+    })).toBe('keep');
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g2',
+      stage: 'plotting',
+      playMode: 'hotseat',
+      seconds: 10,
+    })).toBe('start');
   });
 });

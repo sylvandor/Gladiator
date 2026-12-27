@@ -47,6 +47,14 @@ export const initializeMatchProgress = (state) => {
   next.executed = next.executed ?? {};
   next.pending = next.pending ?? {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.map = next.map ?? {radius: MAP_RADIUS, origin: ORIGIN};
+  next.playMode = next.playMode ?? 'sandbox';
+  next.plotting = next.plotting ?? {
+    stage: next.playMode === 'hotseat' ? 'handoff' : 'sandbox',
+    currentGladiatorId: null,
+    locked: {},
+    revealed: next.playMode !== 'hotseat',
+    reactionTimeSeconds: null,
+  };
   next.gladiators.forEach((gladiator) => {
     gladiator.phasesMovedThisTurn = gladiator.phasesMovedThisTurn ?? 0;
     gladiator.mustStumble = gladiator.mustStumble ?? false;
@@ -54,6 +62,9 @@ export const initializeMatchProgress = (state) => {
     gladiator.lostMovementPhases = gladiator.lostMovementPhases ?? 0;
     next.plots[gladiator.id] = next.plots[gladiator.id] ?? emptyTurnPlots();
     next.executed[gladiator.id] = next.executed[gladiator.id] ?? emptyTurnPlots();
+    if (next.plotting.locked[gladiator.id] == null) {
+      next.plotting.locked[gladiator.id] = gladiator.alive === false || gladiator.conscious === false;
+    }
   });
   return next;
 };
@@ -63,8 +74,15 @@ const plottedOrder = (state, gladiatorId) => {
   return phasePlots[state.phase] ?? phasePlots[String(state.phase)] ?? null;
 };
 
+const assertHotseatLegacyPlotLocked = (state) => {
+  if (state.playMode === 'hotseat') {
+    throw new Error('Hotseat turn plots are locked; use the secret plotting actions.');
+  }
+};
+
 export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatLegacyPlotLocked(next);
   if (next.phaseStep !== 'plot') {
     throw new Error('Phase orders can only be plotted during the plot step.');
   }
@@ -99,6 +117,7 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
 
 export const clearPhaseOrder = (state, gladiatorId) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatLegacyPlotLocked(next);
   next.plots[gladiatorId][next.phase] = null;
   return next;
 };
@@ -216,8 +235,15 @@ const recordDeferredSpecials = (state, gladiator, order, preview) => {
   void preview;
 };
 
+const assertHotseatPlotsRevealed = (state) => {
+  if (state.playMode === 'hotseat' && !state.plotting?.revealed) {
+    throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
+  }
+};
+
 export const executeMovementStep = (state) => {
   const next = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(next);
   const rng = rngFromState(next);
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.phaseStep = 'movement';
@@ -337,6 +363,37 @@ export const resolveCombatHook = (state) => {
   return advanceAfterCombat(next);
 };
 
+const resetHotseatPlotting = (state) => {
+  if (state.playMode !== 'hotseat') {
+    return state;
+  }
+  const locked = {};
+  let currentGladiatorId = null;
+  state.gladiators.forEach((gladiator) => {
+    const living = gladiator.alive !== false && gladiator.conscious !== false;
+    locked[gladiator.id] = !living;
+    if (!living) {
+      state.plots[gladiator.id] = emptyTurnPlots();
+    }
+    if (living && !currentGladiatorId) {
+      currentGladiatorId = gladiator.id;
+    }
+  });
+  state.plotting = {
+    stage: 'handoff',
+    currentGladiatorId,
+    locked,
+    revealed: false,
+    reactionTimeSeconds: state.plotting?.reactionTimeSeconds ?? null,
+  };
+  state.log.push({
+    type: 'hotseatTurnPlotStarted',
+    turn: state.turn,
+    rule: '4.2 / 6.1',
+  });
+  return state;
+};
+
 const advanceAfterCombat = (state) => {
   const next = state;
   if (next.phase >= PHASES_PER_TURN) {
@@ -348,6 +405,7 @@ const advanceAfterCombat = (state) => {
       next.executed[gladiator.id] = emptyTurnPlots();
     });
     next.log.push({type: 'turnAdvanced', turn: next.turn});
+    resetHotseatPlotting(next);
   } else {
     next.phase += 1;
     next.log.push({type: 'phaseAdvanced', turn: next.turn, phase: next.phase});
@@ -359,6 +417,7 @@ const advanceAfterCombat = (state) => {
 
 export const advancePhaseStep = (state) => {
   const current = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(current);
   switch (current.phaseStep) {
     case 'plot':
       return executeMovementStep(current);
@@ -376,6 +435,7 @@ export const advancePhaseStep = (state) => {
 
 export const advancePhase = (state) => {
   let next = initializeMatchProgress(clone(state));
+  assertHotseatPlotsRevealed(next);
   if (next.phaseStep === 'plot' || !next.phaseStep) {
     next = executeMovementStep(next);
   }

@@ -79,3 +79,20 @@ export const gladiatorSelectOptions = (gladiators) =>
   }));
 
 export const setupChangeRequiresRender = (action) => action !== 'name';
+
+export const reactionTimerAction = ({
+  timerActive,
+  plotterId,
+  currentGladiatorId,
+  stage,
+  playMode,
+  seconds,
+}) => {
+  if (!seconds || playMode !== 'hotseat' || stage !== 'plotting') {
+    return 'stop';
+  }
+  if (timerActive && plotterId === currentGladiatorId) {
+    return 'keep';
+  }
+  return 'start';
+};

@@ -425,6 +425,11 @@ select {
   border-color: var(--crimson);
 }
 
+.plot-row i.is-hidden {
+  color: var(--muted);
+  background: #efe4cf;
+}
+
 .arena-controls {
   display: grid;
   gap: 0.75rem;
@@ -469,6 +474,181 @@ select {
   color: var(--warn);
 }
 
+.mode-bar,
+.plot-strip__header,
+.resolution-bar,
+.plot-strip__grid,
+.reveal-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.mode-bar,
+.plot-strip,
+.resolution-bar,
+.action-log {
+  margin-bottom: 1rem;
+  padding: 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.mode-bar {
+  justify-content: space-between;
+}
+
+.reaction-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.reaction-clock {
+  min-width: 2.4rem;
+  font-weight: 700;
+  color: var(--crimson);
+}
+
+.privacy-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: #2a2118;
+}
+
+.privacy-curtain[hidden] {
+  display: none;
+}
+
+.privacy-curtain__card {
+  width: min(32rem, 100%);
+  padding: 1.4rem;
+  border-radius: 18px;
+  background: var(--card);
+  border: 1px solid var(--gold);
+  text-align: center;
+}
+
+.privacy-curtain__card h2,
+.plot-strip h2,
+.resolution-bar h2,
+.action-log h2 {
+  margin: 0.2rem 0 0.6rem;
+}
+
+.plot-strip__header,
+.resolution-bar {
+  justify-content: space-between;
+}
+
+.plot-strip__hint,
+.plot-strip__status,
+.action-log p {
+  color: var(--muted);
+}
+
+.plot-strip__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0.8rem 0;
+}
+
+.plot-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-height: 4.2rem;
+  padding: 0.55rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.plot-cell span {
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.plot-cell.is-selected,
+.plot-cell.is-filled {
+  border-color: var(--crimson);
+}
+
+.plot-cell.is-selected {
+  box-shadow: 0 0 0 2px rgba(139, 30, 30, 0.18);
+}
+
+.allowance-chip {
+  margin: 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  font-weight: 700;
+}
+
+.reveal-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.reveal-list li {
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+}
+
+.plot-strip,
+.resolution-bar,
+.action-log,
+.mode-bar,
+.privacy-curtain__card p {
+  text-align: left;
+}
+
+.plot-cell {
+  text-align: center;
+}
+
+.privacy-curtain__card,
+.privacy-curtain__card h2,
+.privacy-curtain__card .eyebrow {
+  text-align: center;
+}
+
+.action-log ol {
+  margin: 0;
+  padding-left: 1.2rem;
+  text-align: left;
+}
+
+.action-log li {
+  margin: 0.25rem 0;
+  text-align: left;
+}
+
+#match-root.is-handoff .match-layout,
+#match-root.is-handoff .arena-controls,
+#match-root.is-handoff #plot-strip-root,
+#match-root.is-handoff #action-log-root,
+#match-root.is-handoff #resolution-root,
+#match-root.is-handoff #mode-bar-root {
+  visibility: hidden;
+}
+
 @media (max-width: 860px) {
   .match-layout {
     grid-template-columns: 1fr;
@@ -491,5 +671,15 @@ select {
 
   .arena-panel canvas {
     width: 100%;
+  }
+
+  .plot-strip__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mode-bar,
+  .plot-strip__header,
+  .resolution-bar {
+    align-items: stretch;
   }
 }

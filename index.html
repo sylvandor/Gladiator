@@ -25,13 +25,17 @@
   <div id="setup-root"></div>
 
   <div id="match-root" hidden>
+    <div id="mode-bar-root"></div>
+    <div id="privacy-curtain" class="privacy-curtain" hidden></div>
+    <div id="plot-strip-root"></div>
+    <div id="resolution-root"></div>
     <section class="arena-controls" aria-label="Turn and movement controls">
       <div class="phase-banner" id="phase-banner">
         <strong id="turn-phase-label">Turn 1 · Phase 1 / 8</strong>
         <span id="allowance-label">Move left: —</span>
         <span id="plot-label">Order: none</span>
       </div>
-      <label for="gladiator">Gladiator
+      <label for="gladiator" id="gladiator-picker">Gladiator
         <select name="gladiator" id="gladiator"></select>
       </label>
       <fieldset class="action-group">
@@ -81,7 +85,7 @@
           <button type="button" data-kick="6">(K6)</button>
         </div>
       </fieldset>
-      <div class="phase-actions">
+      <div class="phase-actions" id="sandbox-phase-actions">
         <button type="button" id="plot-order">Plot Order</button>
         <button type="button" id="clear-order">No Movement</button>
         <button type="button" id="advance-phase" class="primary-btn">Advance Phase</button>
@@ -109,6 +113,7 @@
       </div>
       <aside id="log-sheets" class="log-sheets" aria-label="Gladiator log sheets"></aside>
     </div>
+    <div id="action-log-root"></div>
   </div>
 
   <script type="module" src="/js/main.js"></script>

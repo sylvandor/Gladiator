@@ -72,7 +72,7 @@ const logSheetCard = (sheet, selected) => `
     <section class="plot-block">
       <h3>Turn Plot</h3>
       <div class="plot-row">${(sheet.turnPlot ?? [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({phase: n, notation: ''}))).map((entry) => `
-        <i class="${entry.current ? 'is-current' : ''}" title="Phase ${entry.phase}">${escapeHtml(entry.notation || entry.phase)}</i>
+        <i class="${entry.current ? 'is-current' : ''}${entry.hidden ? ' is-hidden' : ''}" title="Phase ${entry.phase}">${escapeHtml(entry.hidden ? '?' : (entry.notation || entry.phase))}</i>
       `).join('')}</div>
     </section>
   </article>

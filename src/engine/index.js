@@ -77,6 +77,7 @@ export {
 } from './orders.js';
 export {
   remainingAllowance,
+  orderConsumesAllowance,
   validateOrder,
   validatePhasePlots,
   itemsRecoverableBy,
@@ -93,6 +94,30 @@ export {
   recenterIfNeeded,
   dropItem,
 } from './turn.js';
+export {
+  PLAY_MODES,
+  PLOTTING_STAGES,
+  isLivingPlotter,
+  livingPlotters,
+  plottedNotation,
+  defaultPlottingState,
+  ensurePlottingState,
+  allPlotsLocked,
+  beginHotseatTurn,
+  setPlayMode,
+  setReactionTimeLimit,
+  acknowledgeHandoff,
+  validateTurnPlot,
+  remainingTurnPlotAllowance,
+  turnPlotAllowanceLabel,
+  plotTurnPhaseOrder,
+  clearTurnPhaseOrder,
+  clearTurnPlot,
+  lockGladiatorPlot,
+  revealCurrentPhaseOrders,
+  resolveNextPhase,
+  getRedactedStateForPlayer,
+} from './plotting.js';
 export {
   GLADIATOR_COLORS,
   FACING_LABELS,
