@@ -729,6 +729,17 @@ export const continueAfterMissus = (state) => {
     return next;
   }
   if (isSecretPlayMode(next) && !next.plotting?.revealed) {
+    const dispatched = next.missus?.stage === 'dispatched';
+    if (!dispatched) {
+      const winner = findGladiator(next, next.missus?.winnerId);
+      const loser = findGladiator(next, next.missus?.loserId);
+      if (winner) {
+        winner.appealSitOut = true;
+      }
+      if (loser) {
+        loser.appealSitOut = true;
+      }
+    }
     return resumeSecretPlottingAfterMissus(next);
   }
   const dispatched = next.missus?.stage === 'dispatched';

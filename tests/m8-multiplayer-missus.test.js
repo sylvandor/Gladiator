@@ -36,6 +36,7 @@ import {
   neighborInDirection,
   plotPhaseOrder,
   plotTurnPhaseOrder,
+  acknowledgeCombatHandoff,
   acknowledgeHandoff,
   allocationTotals,
   positionalAdvantageForGladiator,
@@ -1700,5 +1701,96 @@ describe('M8 Missus Codex review regressions', () => {
     });
     expect(root.innerHTML).not.toContain('<img');
     expect(root.innerHTML).toContain('&lt;img');
+  });
+});
+
+describe('fix-pass multiplayer regressions', () => {
+  it('advances the combat allocator after a Basic Game surrender (3-player)', () => {
+    let state = startedMatch({count: 3, playMode: 'hotseat'});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', northeast, 4);
+    state = beginCombatPhase(state).state;
+    if (state.combat.stage === 'handoff') {
+      state = acknowledgeCombatHandoff(state);
+    }
+    const currentId = state.combat.currentGladiatorId;
+    expect(currentId).toBeTruthy();
+    state = voluntarySurrender(state, currentId);
+    expect(state.gladiators.find((entry) => entry.id === currentId).alive).toBe(false);
+    expect(state.combat.currentGladiatorId).not.toBe(currentId);
+    expect(state.combat.currentGladiatorId).toBeTruthy();
+    if (state.plotting?.stage === 'combatHandoff' || state.combat.stage === 'handoff') {
+      state = acknowledgeCombatHandoff(state);
+    }
+    const nextId = state.combat.currentGladiatorId;
+    state = lockCombatAllocation(state, nextId, {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    expect(state.combat.locked[nextId]).toBe(true);
+  });
+
+  it('sets appeal sit-out flags before resuming secret plotting (19.24)', () => {
+    let state = startedMatch({count: 3, playMode: 'hotseat', advancedGame: true});
+    state = acknowledgeHandoff(state);
+    state = voluntarySurrender(state, 'g1');
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.stage).toBe('choice');
+    state = chooseMissusAppeal(state);
+    if (state.phaseStep === 'missus' && state.missus?.stage === 'verdict') {
+      state = continueAfterMissus(state);
+    } else if (state.phaseStep === 'missus') {
+      state = continueAfterMissus(state);
+    }
+    expect(state.plotting.revealed).toBe(false);
+    const winner = state.gladiators.find((entry) => entry.id !== 'g1' && entry.appealSitOut);
+    const loser = state.gladiators.find((entry) => entry.id === 'g1');
+    expect(loser.appealSitOut).toBe(true);
+    expect(winner?.appealSitOut).toBe(true);
+    expect(['g2', 'g3']).toContain(winner.id);
+
+    let dispatched = startedMatch({count: 3, playMode: 'hotseat', advancedGame: true});
+    dispatched = acknowledgeHandoff(dispatched);
+    dispatched = voluntarySurrender(dispatched, 'g1');
+    dispatched = chooseMissusDispatch(dispatched);
+    if (dispatched.phaseStep === 'missus') {
+      dispatched = continueAfterMissus(dispatched);
+    }
+    expect(dispatched.gladiators.find((entry) => entry.id === 'g2').appealSitOut).toBeFalsy();
+    expect(dispatched.gladiators.find((entry) => entry.id === 'g3').appealSitOut).toBeFalsy();
+  });
+
+  it('adds signed base CF to positional advantage before the 8.31 half-CF cap', () => {
+    let state = startedMatch({count: 2});
+    state = placeFacing(state, 'g1', cube(1, 0, -1), 5);
+    state = placeFacing(state, 'g2', origin, 0);
+    state = beginCombatPhase(state).state;
+    state = withGladiator(state, 'g1', {cf: {current: -2, max: 14}, stun: 0});
+    const pool = availableCombatFactors(state, 'g1');
+    expect(pool.base).toBe(-2);
+    expect(pool.positional).toBe(4);
+    expect(pool.available).toBe(2);
+    const validation = validateAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g2'}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    expect(validation.ok).toBe(false);
+    expect(validation.errors.join(' ')).toMatch(/Limit 1/);
+  });
+
+  it('gives no positional bonus to a fighter who rotated under 8.12 against any opponent', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 2);
+    state = placeFacing(state, 'g2', north, 0);
+    state = placeFacing(state, 'g3', northeast, 0);
+    state = beginCombatPhase(state).state;
+    const g3 = state.gladiators.find((entry) => entry.id === 'g3');
+    const rotated = (state.combat.engagements ?? []).some((engagement) => engagement.rotated?.g3);
+    expect(rotated).toBe(true);
+    const vsG2 = positionalAdvantageForGladiator(state, 'g3', 'g2');
+    expect(vsG2.eligible).toBe(false);
+    expect(availableCombatFactors(state, 'g3').positionalByTarget.g2).toBe(0);
+    expect(g3.facing).not.toBe(0);
   });
 });
