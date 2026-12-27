@@ -1,0 +1,580 @@
+# Gladiator rules specification
+
+This document is a paraphrased technical specification for implementing Avalon Hill *Gladiator* (1981). It is not a verbatim copy of the printed rulebook. Section numbers follow the 1981 rules. Cells or procedures that still need confirmation against the original scans are marked **[verify]** and must not be treated as settled before those tables are coded.
+
+## Settled design decisions
+
+1. **Stack.** The app is a static Vite + Sass + Vitest project. Production output stays in `dist/` so Netlify auto-deploy, and a later Cloudflare Pages move, can publish the same folder.
+2. **Rules baseline.** Implement the original 1981 Avalon Hill rules plus the six official errata items from *The General* Question Box. Fan revisions such as the Colosseum Edition are reference only.
+3. **Play modes.** Support local hotseat (pass-the-device) and solo play against an AI opponent. The game remains 100% static, with no backend.
+4. **Scope order.** Build the Basic Game (1v1) first, then the Advanced Game (Retiarius, Moment of Truth, 3–4 players and teams), then the Campaign Game.
+5. **Architecture.** Keep a pure state-and-reducer rules engine with seeded-dice Vitest unit tests. Canvas and UI stay layered on top of that engine.
+
+## Contents (1981)
+
+1. Introduction  
+**Basic Game**  
+2. Game Components (2.1–2.7)  
+3. Gladiator Log Sheet (3.1–3.15)  
+4. Sequence of Play (4.1–4.37)  
+5. Facing (5.1–5.2)  
+6. Movement (6.1–6.7)  
+7. Movement Collisions (7.1–7.53)  
+8. Combat (8.1–8.6)  
+9. Wounds (9.1–9.51)  
+10. Shield Damage (10.1–10.33)  
+11. Stun (11.1–11.52)  
+12. Shield & Weapon Loss (12.1–12.72)  
+13. Kneeling (13.1–13.3)  
+14. Stumble (14.1–14.6)  
+15. Prone (15.1–15.6)  
+16. Endurance (16.1–16.4)  
+**Advanced Game**  
+17. Use of the Net (17.1–17.9)  
+18. Use of the Trident (18.1–18.7)  
+19. The Moment of Truth (19.1–19.24)  
+20. Team Combat (20.1–20.7)  
+**Campaign Game**  
+21. Experience (21.1–21.6)  
+22. Owning Gladiators (22.1–22.8)
+
+## 1. Introduction
+
+The game simulates gladiatorial combat in ancient Rome. Two or more players each control one gladiator, or a team. Play is organized in three levels: Basic, Advanced, and Campaign.
+
+## 2. Game Components
+
+- The mapboard is a hex grid for the arena floor. The printed map is only part of the arena (see 6.7).
+- Counters stand upright so facing is visible. Types 1–3 are heavily armored, 4–6 medium, 7–9 light, and 10–12 Retiarius. Extra markers cover prone, kneeling, dropped weapons or shields, and similar states.
+- The game also includes a log pad, the rulebook, and three six-sided dice (two white, one colored). The colored die distinguishes some rolls.
+- Counters 1–9 are the sword-and-shield types used in the Basic Game. The Retiarius belongs to the Advanced Game.
+
+## 3. Gladiator Log Sheet
+
+Each gladiator has a log sheet:
+
+- 3.1 Name, 3.2 Type (light / medium / heavy / Retiarius), 3.3 ID number, 3.4 Move (movement allowance in phases per turn).
+- Move allowance by type: Light = 6 phases per turn; Medium = 5; Heavy = 4; Retiarius = 4.
+- 3.5 Body areas: 1 Head, 2 Chest, 3 Groin, 4 Arms, 5 Legs.
+- 3.6 Armor is rolled on the armor table for the gladiator's type. Armor codes are a letter (A, B, C) plus an optional number, or no armor. A letter with no number means complete coverage. A number is the die roll needed to penetrate (see 9.2). Shield size is Small or Large. The Retiarius always uses the Medium armor table, except that he always has a small shield.
+- 3.7 Physical characteristics come from the Physical Characteristics Chart (two dice, indexed by first die then second die):
+  - TR Training, ST Strength, AG Agility, CON Constitution, W Wound Factors, CF Combat Factor, NF Net Defense Factor.
+  - **CF = TR + ST + AG**. **NF = TR + AG**.
+  - Some ratings are negative.
+- 3.8 Body Area Wounds Record: wounds per area. The maximum wounds an area can absorb equals the W factor. Excess boxes at the top of each half are shaded before play. The bottom half holds negative CF modifiers applied as injuries accumulate (9.31).
+- 3.9 Combat Factor track: current CF, reduced by wounds and stun.
+- 3.10 Stun: temporary CF loss.
+- 3.11 Net Free: Retiarius only; remaining CF available for net actions (17.35).
+- 3.12 Net Loss: enemy CF spent trying to escape a net (17.35).
+- 3.13 Shield Status: all except the Retiarius start with a large or small shield. Boxes track shield hits (S) and partial damage (P).
+- 3.14 Attack & Defense Allocations: CF allocated to attack and defense in each of the ten boxes, one per sub-phase.
+- 3.15 Turn & Phase Plot Record: written movement orders, 8 phases per turn.
+
+### Armor tables (die roll → body areas 1–5, shield)
+
+Light:
+
+| roll | 1 Head | 2 Chest | 3 Groin | 4 Arms | 5 Legs | Shield |
+|---|---|---|---|---|---|---|
+| 1 | A5 | – | – | – | – | Small |
+| 2 | C6 | – | – | – | – | Small |
+| 3 | – | – | C | – | – | Large |
+| 4 | – | – | – | – | – | Small |
+| 5 | – | – | – | – | – | Small |
+| 6 | A7 | – | C | – | – | Small |
+
+Medium (also used by the Retiarius, who always gets a small shield):
+
+| roll | 1 | 2 | 3 | 4 | 5 | Shield |
+|---|---|---|---|---|---|---|
+| 1 | A7 | C | C | C8 | C8 | Large |
+| 2 | A8 | B7 | – | B7 | A6 | Large |
+| 3 | A | – | C | C8 | A7 | Large |
+| 4 | A | – | C | C | C8 | Large |
+| 5 | A | C6 | – | C7 | B7 | Large |
+| 6 | A | B8 | – | B7 | A7 | Large |
+
+Heavy:
+
+| roll | 1 | 2 | 3 | 4 | 5 | Shield |
+|---|---|---|---|---|---|---|
+| 1 | A7 | B8 | C | B7 | B7 | Large |
+| 2 | A | B8 | C | B7 | B7 | Large |
+| 3 | A | B7 | C | B7 | A8 | Large |
+| 4 | A | B7 | A5 | B7 | A7 | Large |
+| 5 | A | B7 | C | B7 | A7 | Large |
+| 6 | A | C7 | C | B7 | A7 | Large |
+
+### Physical Characteristics Chart
+
+Rows are the first die, columns the second die. Each cell is TR / ST / AG / CON / W.
+
+| 1st\2nd | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| 1 | 8,-2,4,4,11 | 7,1,3,3,12 | 9,0,1,3,9 | 8,0,1,4,11 | 8,1,0,4,10 | 7,-1,4,3,12 |
+| 2 | 9,0,2,3,9 | 9,2,-1,2,10 | 10,1,-1,2,13 | 8,3,0,5,11 | 9,2,0,6,9 | 11,0,0,4,9 |
+| 3 | 8,1,2,3,10 | 9,3,-1,4,14 | 11,-2,1,3,12 | 7,0,3,3,11 | 11,1,0,4,10 | 8,4,-1,2,9 |
+| 4 | 10,3,-1,4,11 | 12,-2,1,1,13 | 10,3,-2,4,12 | 7,2,1,3,11 | 10,-1,1,4,10 | 13,1,0,2,13 |
+| 5 | 10,2,-2,5,10 | 13,0,0,3,10 | 12,1,0,3,9 | 9,3,-1,4,9 | 11,0,1,3,12 | 10,0,3,2,15 |
+| 6 | 12,-1,1,2,14 | 12,1,0,3,9 | 8,5,-2,5,10 | 10,-1,2,4,14 | 12,2,-3,3,13 | 7,5,1,4,13 |
+
+## 4. Sequence of Play
+
+Setup: gladiators start in the center of the map, facing each other, four hexes apart.
+
+4.1 The game is played in turns. Each turn has eight phases. Each phase consists of movement, then combat.
+
+4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases.
+
+Each phase, in order:
+
+- 4.31 Phase Plot Step: each player writes the movement order for the current phase. Errata 6.3: the stumble check happens after movement notation but before execution.
+- 4.32 Movement Step: orders are revealed and executed simultaneously. Moving one gladiator at a time is allowed to reduce confusion, but collisions are still resolved. Sub-steps: 4.321 Weapon/Shield Recovery; 4.322 Kicking; 4.33 Collision Resolution.
+- 4.34 Recovery from Stun: a stunned gladiator may try to remove stun factors (11.5).
+- 4.35 Net Attacks: a Retiarius resolves net attacks (Advanced).
+- 4.36 Combat Resolution Step: 4.361 determine total CFs; 4.362 allocate CFs to attack and defense; 4.363 determine attack sequence and resolve attacks; 4.37 record results. Then the next phase begins, or the next turn (back to 4.2) after phase 8.
+
+## 5. Facing
+
+- The front of the counter is the gladiator's face. Players place gladiators facing each other at setup. **[verify wording]**
+- 5.2 Frontage: the three hexes directly in front are the combat front (one-hex range). Frontage extends for the Retiarius net and trident. The printed diagram shows sword range (the adjacent front three hexes), two-hex range, and three-hex range.
+
+## 6. Movement
+
+- 6.1 Turn Plot: each gladiator may move in a limited number of phases per turn. At the start of each turn, players write orders for the phases in which the gladiator will move; unused phases are crossed out.
+- 6.2 Phase Plot: secret orders per phase. Orders are revealed simultaneously.
+- 6.3 Standard actions (one standard action per movement phase; special actions may be added):
+  - **F** Forward: one hex directly forward.
+  - **B** Backwards: one hex directly back, facing unchanged.
+  - **SFL** Sidestep Forward Left; **SFR** Sidestep Forward Right; **SBL** Sidestep Backwards Left; **SBR** Sidestep Backwards Right: one hex diagonally, facing unchanged. Backwards sidesteps are not allowed to a kneeling gladiator.
+  - **C** Charge: advance directly forward three hexes. No special actions are allowed with a charge.
+  - **X** Pause: hold position. A pause counts against the movement allowance. **Errata 6.1: delete the last sentence** of the pause rule.
+  - **S** Stumble: the gladiator must take a standard action next movement phase even if not normally able to move then (see 14.2). During a stumble phase, the only special action allowed is one turn (L) or (R).
+  - **R** Recover Weapon/Shield: deliberate and slow. No special action is allowed except turning (L) or (R).
+  - **KN** Kneeling: place a kneeling counter. Must be combined with a (Q) special action, and must be made before a prone gladiator can regain his feet. Kneeling movement restrictions are in section 13.
+  - **RO** Roll: a prone gladiator rolls onto his side or back. Direction is written as RO-FL, RO-FR, RO-BL, or RO-BR. The gladiator must end prone. A roll is not a turn.
+- 6.4 Special actions (added to a standard action unless prohibited):
+  - **(Q) Quick Move**: increase the standard action's movement by one hex, traveling two hexes in a given direction. Cannot combine with C, KN, or X. **Errata 6.4: add "or used more than once."**
+  - **(L) Left Turn** / **(R) Right Turn**: rotate one hexside. May occur before or after the standard move; the player notes the order. If the gladiator rotates before moving, the move uses the new facing.
+  - **(TN) Toss Net**, **(LN#) Lay Net**, **(SN) Swing Net**, **(RN) Repel Net**: Advanced, Retiarius (section 17).
+  - **(K#) Kicking**: kick a dropped shield or weapon away (12.7). Cannot combine with any backward standard action.
+- 6.5 Reaction time: optional ten-second limit for writing phase orders.
+- 6.6 Illegal moves: an illegal order is replaced by both players and revealed again. After acceptance, illegal orders are treated as no movement.
+- 6.7 Map edges: the map is only part of the arena. If gladiators approach an edge, shift everyone back toward the center by an equal number of hexes, preserving relative positions. No map edge stops movement.
+
+### Special actions allowed by standard action
+
+| Standard | Special actions allowed |
+|---|---|
+| F Forward | All |
+| B Backward | No (K#) |
+| SFL | All |
+| SFR | All |
+| SBL | No (K#) |
+| SBR | No (K#) |
+| C Charge | None |
+| X Pause | No (Q) |
+| S Stumble | Only one (L) or (R) |
+| R Recover | Only (L) or (R) |
+| KN Kneeling | No (Q) or (K#) |
+| RO Roll | Only (Q) |
+
+## 7. Movement Collisions
+
+- 7.1 Players may move gladiators one at a time to avoid confusion.
+- 7.2 A collision occurs when two gladiators try to occupy the same hex, or pass through each other (swap hexes). It can also occur by evasive reaction. If one gladiator moves into a hex the other is leaving, and the moving gladiator stops in the vacated hex, there is no collision.
+- 7.3 If a gladiator moves into or through a hex occupied by another gladiator who does not move, a collision occurs and the moving gladiator stops in the hex he occupied before entering the occupied hex.
+- 7.4 The collision hex is the contested hex. Exception: a Roll move that collides with a prone opponent who does not move forces the prone gladiator to surrender, ending the match (Advanced: Moment of Truth, 19.1).
+- 7.5 Impact Factor: each gladiator computes IF = die roll + DRMs. Highest IF is the attacker (ties reroll). The attacker may remain in the contested hex and push the other back, or vacate and leave the other in place. The loser then checks for stun (7.52).
+- **7.5 Collision Impact Factor DRMs**:
+  - +2 Heavy gladiator
+  - +1 Medium gladiator
+  - +1 Gladiator has large shield
+  - −2 Gladiator has no shield
+  - +2 Per hex the gladiator moved forward this phase
+  - −1 Gladiator is rolling
+  - −3 Gladiator is ensnared
+  - −1 Per hex the gladiator moved or sidestepped backwards this phase
+  - −2 Gladiator is kneeling
+  - −3 Gladiator attempted to recover weapon/shield
+  - −1 Per stun factor of a previously stunned gladiator
+  - +ST Add Strength modifier
+  - +AG Add Agility factor
+  - Add modifier for positional advantage (8.2)
+- 7.51 The loser of the collision checks for stun on the Stun section of the Wound & Stun Severity Table (9.1).
+- 7.52 Assess stun and positional penalties from the collision, and check for falling prone (14.1).
+- 7.53 Assess stun and positional penalties due to the collision loser and check whether the defender stumbles (14.1). **Errata 7.53: this check is made immediately after stun resolution, but the stumble results and attacker benefits do not take effect until the next phase.**
+- **Errata 7.5:** if both gladiators moved and end their movement in the same hex, a collision occurs but neither gladiator receives positional-advantage modifiers. This does not apply if one gladiator does not leave his hex and does not change facing.
+
+## 8. Combat
+
+- 8.1 A gladiator may attack an opponent in any of the three hexes of his combat front. Only a Retiarius may attack an opponent up to three hexes away, using net or trident.
+- 8.11 A gladiator cannot attack an adjacent opponent if both are facing so that neither is in the other's combat front.
+- 8.12 If gladiator X is within the combat front of Y, facing determines positional advantage.
+- 8.13 If each gladiator is within the other's combat front, neither rotates as a result? **[verify]**
+- 8.2 Positional Advantage Bonus: a gladiator may receive a CF bonus from advantageous position. The diagram assigns bonuses by hex relative to the defender's facing, from 0 up to +6 directly behind. Bonuses also apply to Retiarius ranged weapons as noted. Implement from the diagram, not from memory.
+  - Adjacent ring: front hex 0; front-side hexes +1 and +2; rear-side hexes +3 and +4; rear hex +6. The second ring has its own printed values (0, 1, 2, 3, 4, 6).
+- 8.21 +2 if the defender is in a Stumble standard move (14.5).
+- 8.22 +4 if the defender is prone, including rolling (15.5).
+- 8.23 +4 if the defender is ensnared in a net (17.35).
+- 8.24 These positional bonuses are cumulative with the normal 8.2 bonus.
+- 8.3 Combat Factor Allocation: total CFs available = current CF plus bonus CFs. Allocate to attack and defense, secretly, in the ten allocation boxes.
+  - 8.31 Attack: any, none, or all CFs to attack. Fractions round down in favor of the defender. Multiple attacks are allowed; write approximate order with numbers.
+  - 8.32 Defense: remaining CFs allocated to defense, distributed among the numbered boxes.
+  - 8.33 Total allocated cannot exceed CFs available. Defense cannot exceed total CFs available for that phase.
+- 8.4 Attack Sequence: attacks resolve in sub-phases. Up to five attacks per phase, sequenced by the Attack Sequence Chart.
+  - 1 attack: sub-phase 1
+  - 2 attacks: sub-phases 2 and 4
+  - 3 attacks: sub-phases 1, 3, 5
+  - 4 attacks: sub-phases 1, 2, 3, 4
+  - 5 attacks: sub-phases 1, 2, 3, 4, 5
+  - 8.43 Maximum five attacks per phase, regardless of CF total.
+  - 8.44 Multiple attacks resolve in the order written.
+  - 8.45 If opposing gladiators attack in the same sub-phase, the attack that presently has the most CFs is resolved first. If equal, neither attack affects the strength of the simultaneous opposing attack. **[verify tie rule]**
+- 8.46 Damage applies immediately and may affect the opponent's next attack, even in the same sub-phase.
+- 8.461 CF lost from an attack is deducted from the gladiator's next unresolved attack(s) of that phase. If that deduction reduces an attack below the minimum needed, the attack is cancelled, but the Attack Sequence (8.42) stays the same.
+- 8.462 If a gladiator with no unresolved attacks, or whose unresolved attacks are cancelled, suffers a CF loss, the loss reduces defense. Excess loss beyond defense has no further effect that phase.
+- 8.463 If a gladiator suffers a CF loss but neither 8.461 nor 8.462 applies, CF is reduced in that phase; the normal penalty starts the next movement phase at the new reduced CF level? **[verify]**
+- 8.5 Attack Resolution:
+  - 8.51 The CRT column is based on CFs allocated to the attack versus the defender's CFs in that sub-phase. CRT columns are net attacker advantage 0 through 5.
+  - 8.52 If attacker CF is greater than defender CF, the column equals the difference, max 5. If attacker CF is less than or equal to defender CF, use column 0? **[verify exact column rule]**
+  - "H" severity for high dice totals needs scan confirmation. **[verify]**
+- **Combat Results Table** (dice roll × net attacker advantage 0–5):
+
+| dice | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| 3 or less | M | – | – | – | – | – |
+| 4 | – | – | – | – | S | S |
+| 5 | – | – | – | S | S | S |
+| 6 | – | – | S | S | S | S* |
+| 7 | – | S | S | S | S* | S* |
+| 8 | S | S | S | S* | P | P |
+| 9 | S | S | S* | P | P | P* |
+| 10 | S | S* | P | P | P* | H |
+| 11 | S* | P | P | P* | H | H |
+| 12 | P | P | P* | H | H | H+1 |
+| 13 | P | P* | H | H | H+1 | H+2 |
+| 14 | P* | H | H | H+1 | H+2 | H+3 |
+| 15 | H | H | H+1 | H+2 | H+3 | H+4 |
+| 16 | H | H+1 | H+2 | H+3 | H+4 | H+5 |
+| 17 | H+1 | H+2 | H+3 | H+4 | H+5 | H+6 |
+| 18 | H+2 | H+3 | H+4 | H+5 | H+6 | H+7 |
+
+- 8.6 Combat Results:
+  - **M** Missed badly. Attacker is off balance and must cancel remaining attacks that phase. If attacked during the rest of the phase, the defender must deduct the CFs allocated to the attack from the defense allocation to the body area of the opponent's next attack.
+  - **S** Shield Hit. Check for shield damage. If the defender lacks a shield, treat as a P result.
+  - **S\*** Shield Edge Hit. Check for shield damage and add 1 to the shield-damage die roll. Check for shield dropped (12.1). If the defender lacks a shield, treat as a P result.
+  - **P** Parried with Weapon. Check for weapon drop (12.2). If the attacker lacks a weapon, treat as an H result.
+  - **P\*** Parried with Weapon and Shield. Check for weapon drop (12.2). If the defender lacks either a weapon or a shield, treat as an H result.
+  - **H** Body Hit. Check for wounds.
+  - **H + #** Increased Severity Body Hit. Check for wounds with a +# DRM.
+
+## 9. Wounds
+
+- 9.1 A body hit (any H result) requires a wound check. Roll three dice, add the combat-result H number, and consult the Wound & Stun Severity Table. Record any wound in the appropriate body area.
+- **9.1 Wound & Stun Severity Table**:
+
+| three dice | wounds | stun factors |
+|---|---|---|
+| 8 or less | 0 | 1 |
+| 9 or 10 | 1 | 2 |
+| 11 or 12 | 2 | 3 |
+| 13 or 14 | 3 | 4 |
+| 15 | 4 | 5 |
+| 16 | 5 | 6 |
+| 17 | 6 | 7 & Weapon Drop |
+| 18 | 7 | 8 & Shield Drop |
+| 19 or more | Kill | 9 & Prone |
+
+  Armor DRMs: A −8, B −6, C −3.
+- 9.2 Armor protection:
+  - 9.21 Complete armor (letter, no number): A subtracts 8, B subtracts 6, C subtracts 3 from the wound dice.
+  - 9.22 Partial armor (letter + number): the number is the penetration threshold. Roll one die; if the roll is less than or equal to the armor number, the armor protects and the letter's DRM applies. If greater, there is no armor protection. **[verify comparison direction against printed text]**
+- 9.3 Wound effects: wounds are checked off on the body-area record.
+  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category.
+  - 9.32 When all wound boxes in any one body area are checked, the gladiator is killed.
+  - 9.33 A gladiator reduced to 0 CFs who is still alive is unconscious. A gladiator with 0 CFs cannot attack, but CF advantage bonuses (8.2) still apply to attacks against him. **[verify]**
+  - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack.
+- 9.35 Reducing Strength or Agility by a Critical Hit (9.5) does not further reduce CF.
+- 9.36 A gladiator whose CF total is reduced to 0 or less by stun, or by stun plus wound losses, loses consciousness and is treated as prone in the current hex.
+- 9.4 Critical Hits: whenever a body area suffers one or more wounds, there is a chance of critical anatomical injury. Roll two dice and check the Critical Hit Table row for that body area. Printed procedure: 2 dice + (each wound > 1) compared with the table. **[verify]**
+- **9.4 Critical Hit Table** (dice roll columns 2–6 through 14+):
+
+| Area | 2–6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14+ |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 Head | – | 1 | V | H | 2x | 2xM | 3xM | K |
+| 2 Chest | – | – | 1 | ST | 2x | 2xM | 3xM | K |
+| 3 Groin | – | 1 | 1 | AG | 2x | 2xM | 3xM | K |
+| 4 Arms | – | – | – | 1 | ST | WD | SD | SAM | 2xM |
+| 5 Legs | – | – | – | 1 | ST | STU | SAM | 2xM |
+
+  Read from the scan; confirm cell alignment before coding. **[verify]**
+- 9.5 Critical Hit results:
+  - – No additional effect
+  - 1 Deep Cut: increase total wounds by one.
+  - V Vision obstructed: reduce CFs by one for the rest of the match.
+  - S Stunned: stun factors equal to two dice minus the defender's Constitution. A result of 0 or less is treated as 1 stun factor (11.2).
+  - H Helmet lost: no further armor protection for area 1. If no helmet, treat as 3M instead? **[verify]**
+  - M Mortal wound: used with multiple wounds or a severed artery. The gladiator may continue the match but dies at the end and may not advance in the Campaign Game.
+  - 2x Double the wounds sustained in this attack.
+  - 3x Triple the wounds sustained in this attack.
+  - K Killed instantly.
+  - ST Reduce Strength by one.
+  - AG Reduce Agility by one.
+  - LMP Lose movement capability in one phase of every turn starting with the next game turn.
+  - STU The Stumble standard move replaces the written move at the start of the next movement phase. Does not apply in phases where the gladiator does not attempt to leave the current hex.
+  - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase.
+  - WD Weapon Dropped (12.2).
+  - SD Shield Dropped (12.1).
+  - 9.51 Critical Hit results are cumulative.
+
+## 10. Shield Damage
+
+- 10.1 Shields absorb hits only up to a point; then they are battered and useless.
+- 10.2 When the defender suffers a shield hit (S or S*) on the CRT in a non-net attack, check shield damage: the attacker rolls three dice and adds current Strength and the CFs used in the attack (plus 1 for S*). Compare with the Shield Display.
+- **10.2 Shield Damage**: 3 dice + ST + CF + 1 if S* compared with N. **[verify N threshold from printed formula]**
+- 10.21 If the result is greater than or equal to the number in the rightmost unchecked Shield Display box, the shield is damaged and that box is checked off.
+- 10.22 If the total exceeds the rightmost unchecked box, additional unchecked boxes equal to one plus the excess are checked off. **[verify overlap with 10.21]**
+- 10.3 A ruined shield no longer protects and may be dropped.
+- **Errata 18.3: Combat factors are not halved for defensive purposes.** Apply this wherever a printed rule halves CF for defense.
+
+## 11. Stun
+
+- 11.1 Stun factors come from a collision (7.52) or a Critical Hit (9.5). The mechanics differ by source.
+- 11.2 Each stun factor temporarily reduces CF by one. Because the loss can be recovered, the CF Display is not changed. Stun factors are recorded in the Stun Display and subtracted from CF before Attack & Defense Allocation.
+- 11.3 Stun from combat Critical Hits takes effect immediately and reduces CFs available for other attacks and defenses in the current phase, in the same manner as CF lost to wounds (8.46).
+- 11.4 Stun that temporarily reduces CF to 0 or less renders the gladiator unconscious and prone (section 15) in the current hex.
+- 11.5 Recovery from Stun: after all movement in a phase, including collision resolution, stunned gladiators may attempt recovery. Roll a die and subtract one less than the die roll from CON. The remainder is the number of stun factors from before that movement phase that may be removed. Deduct this positive number from the current stun total.
+  - 11.51 If the result is 0 or negative, no stun factors are removed or added.
+  - 11.52 Removed stun cannot exceed the stun present at the start of the movement phase. Stun cannot be removed before it occurs. Record the new total in the next Stun Display box.
+
+## 12. Shield & Weapon Loss
+
+- 12.1 Shield Drop: any S* result in a non-net CRT attack may drop the defender's shield, regardless of damage. Roll three dice and subtract the attacker's current Strength, the attacker's Strength advantage over the defender, and net attacker advantage. If the result is 0 or less, the shield is dropped. A shield may also drop automatically from a Critical Hit or collision.
+  - **12.1 Shield Drop (S\*)**: (3 dice − ST) − NAA < 0. NAA = Net Attacker Advantage.
+- 12.2 Weapon Drop: any P or P* result in a non-net CRT attack may cause weapon loss. The defender rolls three dice and subtracts the attacker's current Strength, net attacker advantage, and CFs the defender has lost to arm wounds. If the result is 0 or less, the weapon is dropped.
+  - **12.2 Weapon Drop (P or P\*)**: [(3 dice − ST) − NAA] − Arm CF loss ≤ 0.
+- 12.3 Shield and weapon can both drop from the same attack if the result calls for both. Positional advantage can matter.
+- 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
+- 12.43 A dropped or discarded item is placed face up or otherwise marked.
+- 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. Direction as 12.4. Distance: die − N, where N is the number of written actions. This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase.
+  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless thrown at an opponent's head.
+  - 12.52 A discarded weapon that lands in a gladiator's hex may hit. Normal positional advantage modifiers apply.
+  - 12.53 Defense CF allocations to a body area still apply to a thrown weapon or shield even if that area was already attacked in the same phase.
+- 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by a gladiator in the same hex as the item, provided that hex is also occupied by an opposing gladiator? The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
+  - 12.61 Recovery may be attempted once per phase during movement if the gladiator is adjacent to or in the same hex as the item. Roll a die and add DRMs. A result of 0 or less succeeds.
+  - **12.61 Recovery DRMs**: +3 opponent in hex with item; +2 opponent adjacent to item; +1 item is in an adjacent hex; −1 recovering gladiator is leaving the hex he began the phase in; +1 Quick (Q) move this phase; +2 Charge this phase; +4 Stumble this phase; −8 collided before the recovery attempt this phase, cancels R move; +6 ensnared; −1 per current stun factor; +1 heavy; +1 light; −3 kneeling; −3 item is a net; +1 making an R standard move; −AG current Agility.
+  - 12.62 If recovery is attempted from the last hex occupied that phase, opponent position is based on that last hex.
+  - 12.63 A recovered item is not used until the next movement phase. An item recovered in a hex is not used to defend against attacks that phase. Attacks with a recovered weapon are halved, fractions rounded down in favor of the defender. There is no penalty to defensive use of a recovered weapon or shield to parry.
+  - 12.64 A recovered weapon attacks at full effect on the phase after recovery.
+- 12.7 Kicking: a gladiator may kick if a (K) special move and direction were written. He must be adjacent to the item. Only one kick attempt per movement phase.
+  - 12.71 Kicking a dropped item uses a die and modifiers. **12.7 Kicking Weapon/Shield: Distance: Die − N (# of written actions).**
+  - 12.72 If the result is 0 or less the kick missed and the object stays in the same hex. **[verify success/failure polarity]**
+
+## 13. Kneeling
+
+- 13.1 A gladiator must perform a KN or RO standard move in the first movement phase in which he can move after a prone result. No other standard move is allowed. Once prone, a KN move is required before standing. A gladiator who starts a phase kneeling may perform any move except RO, which must start from prone, if he wishes to use movement allowance that turn.
+- 13.2 Any non-net attack against the legs of a kneeling gladiator is conducted at half strength, fractions rounded down in favor of the defender. A 1 CF attack halved to ½ CF may use CRT column 0.
+- 13.3 A kneeling gladiator is predominantly defensive. Attacks made while kneeling are conducted at half strength, fractions rounded down in favor of the defender.
+
+## 14. Stumble
+
+- 14.1 Any gladiator who loses a collision (7.51) must check for stumble: roll a die and subtract all current stun factors. A result of 0 or less is a stumble. The stumble does not affect the current phase, but must be entered as the standard move for the next movement phase even if the gladiator would not normally move then. Movement allowance for the turn is not otherwise adjusted. The same sequence applies after certain net attacks.
+- 14.2 A stumble can also occur when a gladiator moves backwards, directly or by sidestep, into a hex containing another object such as a discarded weapon, shield, or prone body. Roll two dice and subtract current stun factors, plus one for every hex sidestepped backwards this phase and two for every hex moved directly backwards. Being forced out of a hex by collision counts as moving directly backwards. A result of 1 or less is a stumble.
+- 14.3 A gladiator under stumble orders checks at the start of the movement phase to see whether he falls prone: roll two dice and add Agility. A total of 7 or less means he falls prone in the current hex and immediately follows prone rules.
+- 14.4 If a stumbling gladiator has not fallen, he still loses 2 CFs during combat that phase.
+- 14.5 A stumbling gladiator who is attacked gives opponents a 2 CF positional bonus (8.2). This is replaced by the prone bonus if he falls prone.
+- 14.6 Stumble moves do not count against maximum turn movement allowance unless combined with a special action.
+
+## 15. Prone
+
+- 15.1 There is no special notation for prone. The counter is laid flat in the current hex. Facing is the last front hexside if the last movement was backwards, and the last rear hexside if the last movement was forwards.
+- 15.2 The gladiator remains prone for the rest of the phase in which the prone result occurred.
+- 15.3 A prone gladiator may not attack.
+- 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
+- 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
+- 15.6 A prone gladiator who cannot move this phase and is in the combat front of an adjacent opponent who can make any attack with a positive net attack advantage must surrender. In the Advanced Game, see 19, The Moment of Truth.
+- **Errata 18.3: Combat factors are not halved for defensive purposes.**
+
+## 16. Endurance
+
+- 16.1 Gladiators lose CF from physical exertion. Losses become more likely as the match continues and remain in effect for the rest of the match.
+- 16.2 Each gladiator checks for endurance CF loss at the start of each game turn beginning with the second turn.
+- 16.3 Roll a die, add the current turn number, and subtract CON. Modify by −1 for light and +1 for heavy. A result of 6 or greater loses one CF. Update Display 9.
+  - **16.3 Endurance Loss**: (die + Turn #) − CON ≥ 6. Light −1, heavy +1.
+- 16.4 A gladiator may exceed movement allowance for a turn by one phase. When checking endurance, add one to the current turn number. Movement allowance for the next turn is reduced by two phases.
+
+## 17. Use of the Net (Advanced)
+
+The Advanced Game adds the Retiarius, armed with net and trident, and the Moment of Truth. All Retiarius opponents must be equipped with a small shield.
+
+- 17.1 The Retiarius is a medium gladiator armed with net and trident. He does not roll for armor (3.6) and physical characteristics (3.7) in the normal way? He does not start with a shield unless he recovers one. Unlike other gladiators, a Retiarius may attack at the end of the movement phase (4.32), before normal combat resolution, by using the net. Net attacks must be written in that phase's movement orders. There are three net-attack types, and a Retiarius may never make more than one net attack per movement phase. **[verify Retiarius generation wording]**
+- 17.2 Each net attack automatically expends a fixed CF cost. Remaining CFs are saved for trident attack or defense. The Retiarius cannot spend more or less than the required CF for that net attack.
+- 17.3 Net Toss (TN): costs 6 CFs. May target any gladiator within the 15-hex combat front of the Retiarius. The attack hex does not have to be recorded.
+- 17.31 A net toss may be used only once per three movement phases. If used in phase 7 of turn 1, it cannot be used again before phase 2 of turn 2. Unlike sword or trident attacks, a toss can be made only in a movement phase in which the Retiarius is free to move and write orders.
+- 17.32 If no opposing gladiator is in the combat front after movement, the net is still considered thrown and missed, and cannot be used for the next two phases.
+- 17.33 A net toss resolves on CRT column 0 with different results. Any H result ensnares (17.35). Any P or P* result causes a stumble check (14.1). All other results except M (17.6) have no effect.
+- 17.34 Net toss attack modifiers:
+  - +7 Positional Advantage Modifier (8.2 diagram)
+  - −2 Per CF loss to the Retiarius arms
+  - +1 Per CF loss to the target's legs
+  - +1 Target is adjacent
+  - +4 Target is two hexes away
+  - +6 Target is three hexes away? **[verify sign]**
+  - −1 Target is kneeling
+  - +1 Per hex the target moved backwards this phase, including sidestep
+  - +2 Target did not leave his hex
+  - −1 Target is heavy
+  - +7 Target is light
+  - Retiarius net defense minus target net defense
+- 17.35 An ensnared gladiator may not attack that phase. He must allocate CFs to defense and/or attempts to free himself.
+- 17.351 Any attempt to escape a net must occur before the first combat sub-phase. The player records CFs spent to escape in Net Free (Display 11). Roll three dice and subtract the CFs allotted to the freeing attempt. If the result is 6 or less, the gladiator escapes, but must add any freeing-roll amount greater than 0 to all attacks made against him that phase, recorded as Net Loss (Display 12).
+  - **17.351 Net Free / Net Loss**: 3 dice − NF − 6 / > 0. **[verify formula transcription]**
+- 17.352 If the escape fails, the Retiarius may immediately try to drag the gladiator prone before combat by rolling three dice and adding Strength plus any remaining CFs he wishes to spend. A result of 19 or more drags the still-ensnared gladiator prone.
+  - **17.352 Dragged Prone**: 3 dice + ST + CF ≥ 19.
+- 17.353 A prone gladiator ensnared in the combat front of an adjacent Retiarius is at the mercy of the Retiarius and must appeal to the crowd (section 19).
+- 17.354 Even a prone ensnared gladiator may try to escape as in 17.351 if he is not in the combat front of an adjacent armed opponent. A prone ensnared gladiator may not plot movement.
+- 17.355 A standing or kneeling ensnared gladiator who failed to escape may still move but may not plot any special movement action.
+- 17.36 A Retiarius who has ensnared an opponent may abandon the net to wield the trident fully (18.7). The opponent remains ensnared whether or not the Retiarius still holds the net.
+- 17.4 Net Swing (SN): costs 4 CFs. May be used against any gladiator in the combat front within two hexes after movement. The exact hex does not have to be pre-recorded.
+- 17.41 A net swing may be used only once per two movement phases.
+- 17.42 If no opposing gladiator is in the combat front after movement, the net is still considered swung and missed, and cannot be used during the next movement phase.
+- 17.43 A net swing trips the first target, friend or foe, in its eight-hex attack area from the Retiarius left to right. It is ineffective against a kneeling or prone gladiator.
+- 17.44 A net swing resolves on CRT column 0 with different results. Any H result causes a stumble (14.1). Any P or P* result causes a stumble check (14.1). All other results except M (17.6) have no effect.
+- 17.45 Net swing attack modifiers:
+  - +7 Positional Advantage Modifier (8.2)
+  - −2 Per CF loss to Retiarius arms
+  - +2 Per CF loss to target legs
+  - −2 Target is adjacent
+  - −6 Target is in written PN position
+  - +3 Per hex target moved backwards
+  - +2 Per hex target sidestepped
+  - −2 Per hexside target changed in the attack hex
+  - +1 Per hex moved forwards
+  - +1 Target is heavy
+  - −1 Target is light
+  - +7 Retiarius net defense minus target net defense
+- 17.5 Net Lay (LN#): costs 2 CFs, and may be used only against a prone/ensnared adjacent hex in the combat front. The target hex must be written (1 = left front, 2 = center, 3 = right front).
+- 17.51 A net lay may be used in every phase in which the Retiarius has normal movement, unless a recent swing or toss prohibits any net attack that phase.
+- 17.52 If no opposing gladiator is in the specified hex after movement, the net is still considered laid and missed, and the CF is spent.
+- 17.53 A net lay may be made only against a gladiator who moved into the target hex during that phase. The opponent need not end the move there.
+- 17.54 A net lay resolves on CRT column 0 with different results. Any H result causes a stumble (14.3). Any P or P* result causes a stumble check (14.1). All other results except M (17.6) have no effect.
+- 17.55 Net lay attack modifiers:
+  - +3 Positional Advantage Modifier (8.2)
+  - −2 Per CF loss to Retiarius arm
+  - +2 Per CF loss to target legs
+  - −6 Target is in written PN position
+  - +3 Per hex moved directly backwards
+  - +4 Per hex sidestepped backwards
+  - +2 Per hex sidestepped forward
+  - +1 Per hex moved directly forward
+  - +1 Target is heavy
+  - −1 Target is light
+  - +7 Retiarius net defense minus target net defense
+- 17.6 The Retiarius automatically retrieves the net after each net attack unless the result is M. In that case the target grabs the net and both players roll a die and add Strength. The higher result controls the net; the Retiarius keeps control on ties. A gladiator who controls a grabbed net may drop it in any adjacent hex. Grabbed nets may not be kicked or thrown, but may cause a stumble like a discarded shield or weapon (12.4).
+  - **17.6 Grabbed Net (M)**: die + ST compared with die + ST.
+- 17.7 Only one net attack is allowed per phase. A Retiarius with 6 remaining CFs may try a toss; with fewer than 6 CFs he may not.
+- 17.8 No net attack is allowed in a movement phase in which the Retiarius was involved in a collision.
+- 17.9 A non-Retiarius who grabs or recovers a net may use it if he does not also possess both a shield and another weapon, but suffers a −2 DRM on all net uses.
+
+## 18. Use of the Trident
+
+- 18.1 The trident attacks much like a sword and parries in the absence of a shield. CFs remaining after any net attack may be allocated for attack and defense as in the Basic Game (8.3).
+- 18.2 The trident may attack any target in the combat front within two hexes.
+- 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender.
+- 18.4 A Retiarius attacking at two-hex range cannot be attacked by that target in the same phase, except by a thrown object or against another Retiarius or other multi-hex weapon.
+- 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
+  - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.
+- 18.6 If the trident breaks, roll another die. A result of 4 or less allows recovery and use at one-hex range only. A result of 5 or 6 makes the weapon useless.
+- 18.7 A Retiarius who loses the net (17.6) or abandons it at the end of combat may use the trident two-handed in any later combat phase in which it is his only weapon and he holds neither net nor shield. Trident attacks are then made at full CF.
+
+## 19. The Moment of Truth
+
+- 19.1 The Moment of Truth arrives when a gladiator starts a phase prone in the combat front of an adjacent armed opponent and is helpless because he is ensnared, unable to move (15.6), or unconscious (11.4). It is also caused by a collision between a standing gladiator and a prone, non-rolling opponent (7.4). The crowd then decides the downed gladiator's fate.
+- 19.2 The downed gladiator's player totals all CFs allocated to attacks during the match and subtracts all CFs allocated to defense. That number is cross-indexed with a die roll on the Missus Chart.
+- **Missus Chart** (die roll × Attack CFs − Defense CFs total):
+
+| Die | 1 to 15 | 16 to 30 | 31 to 45 | 46 to 60 | 61 or more |
+|---|---|---|---|---|---|
+| 1 | Down | Down | Down | Down | Down |
+| 2 | Down | Down | Down | Down | Up |
+| 3 | Down | Down | Up | Up | Up |
+| 4 | Down | Up | Up | Up | Up |
+| 5 | Down | Up | Up | Up | Up |
+| 6 | Up | Up | Up | Up | Up |
+
+- 19.21 If net attack CFs minus defense CFs is 0 or less, the result is automatically Down. If the net total is greater than 61, use the "61 or more" column.
+- 19.22 Down: the helpless gladiator is immediately killed by the victor.
+- 19.23 Up: the downed gladiator is granted mercy (missus) and may leave the arena alive.
+- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal.
+
+## 20. Team Combat
+
+- 20.1 These rules apply whenever a single gladiator is attacked simultaneously by two or more opponents.
+- 20.2 The single gladiator pivots in the current hex to place all adjacent adversaries in his combat front as closely as possible, before positional modifiers are determined. If that is impossible, he must yield the least combined positional advantage.
+- 20.3 Attack factors are not combined. Each attack on the same area is separate. The single gladiator's defense factors may be reused unless the attack comes from the three rear hexsides.
+- 20.4 The single gladiator may not attack anyone outside the adjusted combat front.
+- 20.5 A gladiator outside the single gladiator's combat front may not add positional advantage directly to any one attack. This is the only case where a gladiator may put more than half of his CFs into one non-net attack.
+- 20.6 Two-on-one or team combats should be used only when each gladiator can be handled by a different player. Teammates should not communicate.
+- 20.7 Historical team combats were often paired one-on-one around the arena for a set time, with optional later help among teammates. Groups may arrange team play as they prefer.
+
+## 21. Experience (Campaign)
+
+- 21.1 Experience points measure improvement from hard fighting and survival without crippling injury.
+- 21.2 Subtract defense CFs used in the match from attack CFs and divide by 3, dropping fractions. That is the experience earned by each surviving gladiator. A survivor does not generate negative points for spending more CF on defense than offense.
+- 21.21 Missus grants 5 extra experience points.
+- 21.22 A kill grants 10 extra experience points.
+- 21.23 If the opponent is granted Missus, the victor gains 15 extra experience points.
+- 21.24 A slow kill (gradual elimination of one body area by two or more attacks) scores 20 points in turn 1, 15 in turn 2, 10 in turn 3, 5 in turn 4, and none thereafter.
+- 21.25 A fast kill (the first successful wounding attack to a body area causes the kill or Moment of Truth) scores 12 points in turn 1, 9 in turn 2, 6 in turn 3, 3 in turn 4, and none thereafter.
+- 21.3 Experience may be accumulated or spent immediately after a match:
+  - Cost 30: +1 Training
+  - Cost 35: +1 Agility
+  - Cost 35: +1 Strength
+  - Cost 50: +1 Constitution
+  - Cost 25: +1 maximum wounds in each body area
+- 21.4 Injuries heal before the next match but may leave lasting harm. For each wounded body area, roll two dice and subtract wounds healed in that area since the last match. A result of 1 or less causes a permanent loss.
+  - 21.41 Failed Head healing reduces Constitution by the amount failed.
+  - 21.42 Failed Chest or Groin healing reduces Wound rating by the amount failed.
+  - 21.43 Failed Arms healing reduces Strength by the amount failed.
+  - 21.44 Failed Legs healing reduces Agility by the amount failed.
+- 21.5 Matches are arranged randomly as in the Basic Game, each survivor facing a newly created opponent. If the gladiator is killed, Campaign play continues with a new randomly generated character.
+- 21.6 The Campaign winner is the first player to score ten victories with the same character. A mortal wound in the last match still counts as a win, and the gladiator dies a free man.
+
+## 22. Owning Gladiators (Campaign)
+
+- 22.1 Campaigns may follow a stable of gladiators from a training school (ludus).
+- 22.2 Each player rolls three dice to see whose gladiators fight. The two highest totals each select a gladiator. The highest roller chooses first and chooses armament (trident or sword). The other player then selects an opposing gladiator and takes the refused armament or the short sword.
+- 22.4 After each match, a school offers a newly generated gladiator for sale to replace each one lost. A player with enough money can keep at least five gladiators.
+- 22.5 Each owner must bet at least 100 sesterces on his own gladiator. The minimum bet doubles each time the opponent offers better odds, up to 1,600 sesterces at 5-1. Side bets among other players are unrestricted.
+- 22.6 An owner is eliminated if he cannot back mandatory wagers or no longer owns a surviving gladiator.
+- 22.7 An owner whose gladiator becomes the Emperor's Champion and wins freedom is paid 10,000 sesterces.
+- 22.8 The Financial Campaign winner is the owner with the most money after a set number of matches, or the last owner who can still back wagers and keep at least five gladiators.
+
+## Official errata (The General, Question Box)
+
+1. **6.1** Delete the last sentence.
+2. **6.3** Add to the Stumble definition: this check is made after movement notation but before movement execution, and supersedes any marked movement if a fall results.
+3. **6.4** Add to the QUICK MOVE definition: "or used more than once."
+4. **7.5** Add: If both gladiators moved and end their movement in the same hex, a collision occurs but neither receives positional-advantage modifiers. This does not apply if one gladiator does not leave his hex and does not change facing.
+5. **7.53** Add: This check is made immediately after stun resolution, but stumble results and attacker benefits do not take effect until the next phase.
+6. **18.3** Add: Combat factors are not halved for defensive purposes.
+
+## Colosseum Edition v5.1 — differences (reference only)
+
+Do not treat these as 1981 rules unless later chosen.
+
+- Renumbered: Basic 2–18, Advanced 19–30, Campaign 31–39.
+- Adds fighting styles, optional weapons, unarmed combat, special attacks and defenses, two-handed fighting, cleaving, arenas and obstacles, beasts, solitaire, and mounted centurions.
+- Campaign adds talents, luck, prestige, social origin, customized armor, arranging matches, lanistas, and random events.
+- Confirms NF = TR + AG.
+
+## Items to verify against the scan before coding
+
+- Critical Hit Table cell alignment.
+- Partial-armor penetration comparison (≤ vs <).
+- CRT column selection when attacker CF is less than or equal to defender CF.
+- Shield damage threshold formula.
+- Some net-attack DRM signs that were hard to read on the scan.
+- Facing setup wording.
+- Additional **[verify]** markers retained above on combat ties, wound/CF edge cases, kicking polarity, and Retiarius generation wording.
