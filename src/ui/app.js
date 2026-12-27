@@ -45,7 +45,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {onlineSelectedIndexAfterRender, reactionTimerAction, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
+import {escapeHtml, onlineSelectedIndexAfterRender, reactionTimerAction, selectionAfterBodyAreaFocus, setupChangeRequiresRender} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -151,6 +151,7 @@ export const startApp = () => {
   };
   let selectedIndex = 0;
   let inspectingOtherSheet = false;
+  let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -437,24 +438,19 @@ export const startApp = () => {
     }
   };
 
+  const localNetActor = () => {
+    const actorId = currentActorId();
+    return (game.gladiators ?? []).find((gladiator) => gladiator.id === actorId) ?? null;
+  };
+
   const netHolder = () => {
-    if (game.playMode === 'online') {
-      const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
-      return self?.net?.held && !self.net?.dropped && !self.net?.grabbed ? self : null;
-    }
-    return (game.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.net?.held && !gladiator.net?.dropped && !gladiator.net?.grabbed,
-    ) ?? null;
+    const self = localNetActor();
+    return self?.alive !== false && self?.net?.held && !self.net?.dropped && !self.net?.grabbed ? self : null;
   };
 
   const grabbedNetHolder = () => {
-    if (game.playMode === 'online') {
-      const self = game.gladiators.find((gladiator) => gladiator.id === online?.gladiatorId);
-      return self?.net?.held && self.net?.grabbed ? self : null;
-    }
-    return (game.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.net?.held && gladiator.net?.grabbed,
-    ) ?? null;
+    const self = localNetActor();
+    return self?.alive !== false && self?.net?.held && self.net?.grabbed ? self : null;
   };
 
   const renderMatch = () => {
@@ -541,7 +537,11 @@ export const startApp = () => {
     if (teamB) {
       teamB.hidden = !teamLegend;
     }
-    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {pinSelected: combatResolving});
+    renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {
+      pinSelected: combatResolving,
+      scrollSelected: scrollLogSheet,
+    });
+    scrollLogSheet = false;
     if (focusedArea) {
       combatRoot.querySelectorAll(`[data-combat-area="${focusedArea}"]`).forEach((row) => {
         row.classList.add('is-focused');
@@ -684,6 +684,7 @@ export const startApp = () => {
     }
     selectedIndex = index;
     inspectingOtherSheet = game.playMode === 'online';
+    scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
@@ -1871,7 +1872,7 @@ export const startApp = () => {
   }
 };
 
-const renderVictory = (root, state) => {
+export const renderVictory = (root, state) => {
   if (!root) {
     return;
   }
@@ -1880,18 +1881,18 @@ const renderVictory = (root, state) => {
     root.innerHTML = '';
     return;
   }
-  const winner = state.victory.winnerName ?? 'No winner';
+  const winner = escapeHtml(state.victory.winnerName ?? 'No winner');
   const rows = (state.victory.summary ?? []).map((entry) => {
     const fate = entry.missus === 'spared' || entry.leftArena
       ? 'Missus — spared'
       : entry.missus === 'polliceVerso'
         ? 'Pollice Verso'
         : (entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead');
-    return `<li>${entry.name}${entry.teamId ? ` · Team ${entry.teamId}` : ''}: ${fate} · CF ${entry.cf} · stun ${entry.stun}</li>`;
+    return `<li>${escapeHtml(entry.name)}${entry.teamId ? ` · Team ${escapeHtml(entry.teamId)}` : ''}: ${fate} · CF ${entry.cf} · stun ${entry.stun}</li>`;
   }).join('');
   const missusRows = (state.victory.missus ?? []).map((entry) => {
     const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
-    return `<li>${loser}: ${entry.spared ? 'Missus' : 'Pollice Verso'}${entry.dieRoll != null ? ` · die ${entry.dieRoll}` : ''} · net CF ${entry.netCf ?? 0}</li>`;
+    return `<li>${escapeHtml(loser)}: ${entry.spared ? 'Missus' : 'Pollice Verso'}${entry.dieRoll != null ? ` · die ${entry.dieRoll}` : ''} · net CF ${entry.netCf ?? 0}</li>`;
   }).join('');
   root.hidden = false;
   root.innerHTML = `

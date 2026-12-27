@@ -79,7 +79,7 @@ export const diagramPositionalAdvantage = (attacker, defender) => {
 export const cumulativePositionalAdvantage = (defender, {stumbling = false, rolling = false} = {}) => {
   let total = 0;
   const parts = [];
-  const isStumbling = stumbling || defender?.stumbling;
+  const isStumbling = stumbling || Boolean(defender?.stumbling);
   const isProne = defender?.posture === 'prone' || rolling || defender?.rolling;
   const isEnsnared = Boolean(defender?.ensnared);
 
