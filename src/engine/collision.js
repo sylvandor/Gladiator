@@ -499,25 +499,36 @@ export const checkVoluntaryBackwardStumble = (state, trace, rng) => {
   if (!gladiator) {
     return null;
   }
-  const result = checkBackwardObjectStumble(state, gladiator, gladiator.position, rng, {
-    sidestepHexes: trace.kind === 'sidestepBackward' ? trace.hexesBackward : 0,
-    backwardHexes: trace.kind === 'backward' ? trace.hexesBackward : 0,
-  });
-  if (result?.stumbled) {
-    gladiator.mustStumble = true;
+  const path = trace.originalPath ?? trace.path ?? [gladiator.position];
+  let last = null;
+  for (let index = 1; index < path.length; index += 1) {
+    const hex = path[index];
+    const result = checkBackwardObjectStumble(state, gladiator, hex, rng, {
+      sidestepHexes: trace.kind === 'sidestepBackward' ? index : 0,
+      backwardHexes: trace.kind === 'backward' ? index : 0,
+    });
+    if (result) {
+      last = result;
+    }
+    if (result?.stumbled) {
+      gladiator.mustStumble = true;
+    }
   }
-  return result;
+  return last;
 };
 
 const entryHexFor = (trace, contested) => {
-  const index = pathIndexOf(trace.path, contested);
+  const path = trace.originalPath ?? trace.path;
+  const start = trace.originalStart ?? trace.start;
+  const lastHexBeforeEnd = trace.originalLastHexBeforeEnd ?? trace.lastHexBeforeEnd;
+  const index = pathIndexOf(path, contested);
   if (index > 0) {
-    return cloneHex(trace.path[index - 1]);
+    return cloneHex(path[index - 1]);
   }
-  if (cubeEquals(trace.start, contested)) {
-    return cloneHex(trace.start);
+  if (cubeEquals(start, contested)) {
+    return cloneHex(start);
   }
-  return cloneHex(trace.lastHexBeforeEnd ?? trace.start);
+  return cloneHex(lastHexBeforeEnd ?? start);
 };
 
 const occupiedHexes = (state, exceptId = null) =>
@@ -600,8 +611,8 @@ const rollImpactPair = (state, traces, collision, ids, rng) => {
   return {impactA, impactB, rerolls};
 };
 
-const proneSurrender = (state, traces, collision) => {
-  const participants = collision.gladiatorIds.map((id) => ({
+const proneSurrender = (state, traces, collisionEvent, pairIds) => {
+  const participants = pairIds.map((id) => ({
     gladiator: findGladiator(state, id),
     trace: findTrace(traces, id),
   }));
@@ -617,10 +628,10 @@ const proneSurrender = (state, traces, collision) => {
   state.winnerId = other.gladiator.id;
   state.log.push({
     type: 'proneCollisionSurrender',
-    collisionId: collision.id,
+    collisionId: collisionEvent.id,
     winnerId: other.gladiator.id,
     loserId: prone.gladiator.id,
-    hex: collision.hex,
+    hex: collisionEvent.hex,
     rule: '7.4 / 19.1',
     note: 'Basic Game: the prone gladiator surrenders and the match ends. Advanced Game proceeds to Moment of Truth.',
   });
@@ -628,7 +639,7 @@ const proneSurrender = (state, traces, collision) => {
 };
 
 const resolvePair = (state, traces, collision, ids, rng, choices) => {
-  if (proneSurrender(state, traces, collision)) {
+  if (proneSurrender(state, traces, collision, ids)) {
     return {ended: true};
   }
 
@@ -640,7 +651,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const attackerTrace = findTrace(traces, attacker.id);
   const defenderTrace = findTrace(traces, defender.id);
   const contested = collision.kind === 'swap'
-    ? cloneHex(attackerTrace.end)
+    ? cloneHex(attackerTrace.originalEnd ?? attackerTrace.end)
     : cloneHex(collision.hex);
   const attackerEntry = entryHexFor(attackerTrace, contested);
   const defenderEntry = entryHexFor(defenderTrace, cubeEquals(defenderTrace.end, contested) ? contested : defenderTrace.start);
@@ -721,6 +732,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
     : null;
   event.stumble = stumble;
   event.objectStumble = objectStumble;
+  event.defenderDisplaced = defenderDisplaced;
   if (stumble.stumbled || objectStumble?.stumbled) {
     defender.mustStumble = true;
   }
@@ -782,6 +794,10 @@ const pairIds = (ids) => {
 export const resolveCollisions = (state, traces, rng, choices = {}) => {
   const working = applyStationaryStops(traces);
   working.forEach((trace) => {
+    trace.originalStart = cloneHex(trace.start);
+    trace.originalEnd = cloneHex(trace.end);
+    trace.originalPath = trace.path.map(cloneHex);
+    trace.originalLastHexBeforeEnd = cloneHex(trace.lastHexBeforeEnd);
     const gladiator = findGladiator(state, trace.gladiatorId);
     if (gladiator) {
       gladiator.position = cloneHex(trace.end);
