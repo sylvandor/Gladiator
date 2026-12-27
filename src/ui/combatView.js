@@ -39,6 +39,7 @@ export const defaultCombatDraft = (state, gladiatorId) => {
     return {
       attacks: (existing.attacks ?? []).map((attack) => ({...attack})),
       defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(existing.defense ?? {})},
+      twentyFiveDrmOrder: existing.twentyFiveDrmOrder ?? null,
     };
   }
   return emptyAllocation();
@@ -143,6 +144,9 @@ export const renderCombatPanel = (root, state, draft) => {
             <label>Order
               <input type="number" min="1" max="5" data-combat-order="${area.id}" data-target="${target?.id ?? ''}" value="${attack?.order ?? ''}" ${attack ? '' : 'disabled'} />
             </label>
+            ${(pool.twentyFiveDrmByTarget?.[target?.id] ?? 0) > 0
+              ? `<button type="button" data-combat-drm="${attack?.order ?? ''}" data-testid="combat-drm-${area.id}" ${attack ? '' : 'disabled'}>${allocation.twentyFiveDrmOrder === attack?.order ? '20.5 DRM' : 'Use 20.5 DRM'}</button>`
+              : ''}
           </div>
         `;
       }).join('')}
@@ -173,6 +177,14 @@ export const renderCombatPanel = (root, state, draft) => {
             ? attackTargets.map((target) => `vs ${escapeHtml(target.name)} ${formatBonus(pool.positionalByTarget?.[target.id] ?? 0)}`).join(' · ')
             : `${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}`
         }</li>
+        ${attackTargets.some((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+          ? `<li>PA is 8.2 CF unless two or more opponents attack; then 20.5 makes it a DRM on the attack you mark. Half CF still applies (8.31). ${
+            attackTargets
+              .filter((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+              .map((target) => `vs ${escapeHtml(target.name)} +${pool.twentyFiveDrmByTarget[target.id]}`)
+              .join(' · ')
+          }</li>`
+          : ''}
         <li>${canAttack ? `May attack ${attackTargets.length > 1 ? 'each engaged opponent' : 'the engaged opponent'} (8.1 / 20.1).` : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
         ${pool.zeroCfAttackOnly && pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
@@ -212,6 +224,7 @@ export const applyCombatDraftAdjust = (draft, kind, area, delta, targetId = null
   const next = {
     attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
     defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(draft.defense ?? {})},
+    twentyFiveDrmOrder: draft.twentyFiveDrmOrder ?? null,
   };
   const areaId = Number(area);
   if (kind === 'defense') {
@@ -247,13 +260,24 @@ export const applyCombatDraftOrder = (draft, area, order, targetId = null) => {
   const next = {
     attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
     defense: {...draft.defense},
+    twentyFiveDrmOrder: draft.twentyFiveDrmOrder ?? null,
   };
   const attack = next.attacks.find((entry) =>
     entry.area === Number(area) && (targetId ? entry.targetId === targetId : !entry.targetId),
   );
   if (attack) {
+    const previousOrder = attack.order;
     attack.order = Number(order) || attack.order;
+    if (next.twentyFiveDrmOrder === previousOrder) {
+      next.twentyFiveDrmOrder = attack.order;
+    }
   }
   next.attacks.sort((a, b) => a.order - b.order);
   return next;
 };
+
+export const applyCombatDraftDrm = (draft, order) => ({
+  attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
+  defense: {...draft.defense},
+  twentyFiveDrmOrder: Number(order) || null,
+});

@@ -21,6 +21,8 @@ import {
   prepareCampaignMatch,
   reduceCampaign,
   resolveCampaignAuction,
+  resolveCriticalHit,
+  resolveWoundCheck,
   rollCampaignPairing,
   selectCampaignFighter,
   serializeCampaign,
@@ -522,5 +524,145 @@ describe('M9 Campaign Game — 1981 sections 21 and 22', () => {
     expect(restored.gladiators.find((entry) => entry.id === first.id).freed).toBe(true);
     expect(reduceCampaign(null, {type: 'START_CAMPAIGN', payload: {seed: 1, mode: 'experience'}}).mode)
       .toBe('experience');
+  });
+});
+
+describe('M9 Campaign Codex review regressions', () => {
+  it('requires the second fighter before accepting armament and advancing to betting', () => {
+    let campaign = createCampaign({seed: 1981, mode: 'owning', playerCount: 2});
+    campaign = rollCampaignPairing(campaign);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === campaign.selection.firstOwnerId);
+    campaign = selectCampaignFighter(campaign, campaign.selection.firstOwnerId, first.id);
+    campaign = chooseCampaignArmament(campaign, campaign.selection.firstOwnerId, 'sword');
+    expect(() => chooseCampaignArmament(campaign, campaign.selection.secondOwnerId, 'trident'))
+      .toThrow(/gladiator/i);
+    expect(campaign.phase).toBe('select');
+    expect(campaign.selection.secondGladiatorId).toBeNull();
+  });
+
+  it('does not let one owner buy two auction lots with overlapping bids beyond the treasury', () => {
+    let campaign = createCampaign({seed: 3, mode: 'owning', playerCount: 2, matchLimit: 8});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    campaign = placeMandatoryBet(campaign, firstOwner);
+    campaign = placeMandatoryBet(campaign, secondOwner);
+    const prepared = prepareCampaignMatch(campaign);
+    campaign = applyCampaignMatchResult(prepared, finishedMatch({
+      winnerId: null,
+      fighters: [
+        fighter({id: 'g1', alive: false}),
+        fighter({id: 'g2', alive: false}),
+      ],
+    }));
+    expect(campaign.auction.lots).toHaveLength(2);
+    campaign.players.find((player) => player.id === firstOwner).sesterces = 10000;
+    const [lotA, lotB] = campaign.auction.lots;
+    campaign = bidOnAuctionLot(campaign, firstOwner, lotA.id, 7000);
+    expect(() => bidOnAuctionLot(campaign, firstOwner, lotB.id, 7000)).toThrow(/treasury/);
+    campaign.auction.lots.find((lot) => lot.id === lotB.id).bids[firstOwner] = 7000;
+    campaign = resolveCampaignAuction(campaign);
+    const buyer = campaign.players.find((player) => player.id === firstOwner);
+    expect(buyer.sesterces).toBeGreaterThanOrEqual(0);
+    expect(buyer.sesterces).toBe(3000);
+    expect(campaign.auction.lots.filter((lot) => lot.soldTo === firstOwner)).toHaveLength(1);
+  });
+
+  it('records fast-kill metadata for a first-attack severity kill and a critical K', () => {
+    const high = () => 0.999;
+    let severity = createMatch({
+      seed: 4,
+      gladiators: [
+        {type: 'medium', name: 'A', overrides: {armorRoll: 1, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'B', overrides: {armorRoll: 1, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    severity.turn = 1;
+    resolveWoundCheck(severity, {
+      attacker: severity.gladiators[0],
+      defender: severity.gladiators[1],
+      area: 2,
+      hitBonus: 12,
+      rng: high,
+    });
+    expect(severity.gladiators[1].alive).toBe(false);
+    expect(severity.gladiators[1].campaignKill).toMatchObject({kind: 'fast', turn: 1, hits: 1});
+
+    let critical = createMatch({
+      seed: 5,
+      gladiators: [
+        {type: 'medium', name: 'A', overrides: {armorRoll: 1, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'B', overrides: {armorRoll: 1, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    critical.turn = 1;
+    resolveCriticalHit(critical, {
+      attacker: critical.gladiators[0],
+      defender: critical.gladiators[1],
+      area: 1,
+      wounds: 3,
+      rng: high,
+    });
+    expect(critical.gladiators[1].alive).toBe(false);
+    expect(critical.gladiators[1].campaignKill).toMatchObject({kind: 'fast', turn: 1});
+    critical.winnerId = 'g1';
+    critical.status = 'ended';
+    const award = experienceForFighter(critical, 'g1');
+    expect(award.bonuses.some((bonus) => bonus.rule === '21.25' && bonus.points === 12)).toBe(true);
+  });
+
+  it('ranks only remaining owners when the match limit is reached', () => {
+    let campaign = createCampaign({seed: 12, mode: 'owning', playerCount: 3, matchLimit: 1});
+    campaign.players[0].sesterces = 30000;
+    campaign.players[0].eliminated = true;
+    campaign.gladiators.forEach((gladiator) => {
+      if (gladiator.ownerId === campaign.players[0].id) {
+        gladiator.alive = false;
+      }
+    });
+    campaign.players[1].sesterces = 11000;
+    campaign.players[2].sesterces = 10000;
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    campaign = placeMandatoryBet(campaign, firstOwner);
+    campaign = placeMandatoryBet(campaign, secondOwner);
+    const prepared = prepareCampaignMatch(campaign);
+    campaign = applyCampaignMatchResult(prepared, finishedMatch({
+      winnerId: 'g1',
+      fighters: [fighter({id: 'g1'}), fighter({id: 'g2'})],
+    }));
+    expect(campaign.status).toBe('ended');
+    expect(campaign.winnerId).not.toBe(campaign.players[0].id);
+    expect(campaign.players.find((player) => player.id === campaign.winnerId).eliminated).toBe(false);
+  });
+
+  it('eliminates an owner who cannot back a newly forced 5-1 wager', () => {
+    let campaign = createCampaign({seed: 8, mode: 'owning', playerCount: 2, matchLimit: 10});
+    campaign = rollCampaignPairing(campaign);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === campaign.selection.firstOwnerId);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === campaign.selection.secondOwnerId);
+    campaign = selectCampaignFighter(campaign, campaign.selection.firstOwnerId, first.id);
+    campaign = chooseCampaignArmament(campaign, campaign.selection.firstOwnerId, 'sword');
+    campaign = selectCampaignFighter(campaign, campaign.selection.secondOwnerId, second.id);
+    campaign = chooseCampaignArmament(campaign, campaign.selection.secondOwnerId, 'sword');
+    const forcedOwner = campaign.selection.firstOwnerId;
+    campaign.players.find((player) => player.id === forcedOwner).sesterces = 1000;
+    campaign = offerCampaignOdds(campaign, campaign.selection.secondOwnerId, 5);
+    const forced = campaign.players.find((player) => player.id === forcedOwner);
+    expect(forced.eliminated).toBe(true);
+    expect(campaign.status).toBe('ended');
   });
 });

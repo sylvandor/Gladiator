@@ -160,8 +160,8 @@ export const hasPositiveProneAttackAdvantage = (state, attacker, defender) => {
   return attackCf > defenseCf;
 };
 
-const armedAdjacentVictor = (state, defender) =>
-  livingFighters(state).find((gladiator) =>
+const armedAdjacentVictors = (state, defender) =>
+  livingFighters(state).filter((gladiator) =>
     areEnemies(state, defender, gladiator)
     && gladiator.conscious !== false
     && gladiator.posture !== 'prone'
@@ -170,7 +170,28 @@ const armedAdjacentVictor = (state, defender) =>
     && defender.position
     && cubeDistance(gladiator.position, defender.position) === 1
     && isInCombatFront(gladiator, defender),
-  ) ?? null;
+  );
+
+const momentOfTruthVictor = (state, defender) =>
+  armedAdjacentVictors(state, defender).find((victor) => {
+    const ensnaredMercy = Boolean(defender.ensnared)
+      && holdsMercyWeapon(victor)
+      && unusedCombatFactors(victor) > 0;
+    const helpless = ensnaredMercy
+      || defender.conscious === false
+      || unableToMoveThisPhase(defender);
+    if (!helpless) {
+      return false;
+    }
+    if (
+      !ensnaredMercy
+      && defender.conscious !== false
+      && !hasPositiveProneAttackAdvantage(state, victor, defender)
+    ) {
+      return false;
+    }
+    return true;
+  }) ?? null;
 
 export const otherActiveEnemies = (state, victorId, downedId) =>
   livingFighters(state).filter((gladiator) =>
@@ -188,7 +209,7 @@ export const findMomentOfTruthCases = (state) => {
     if (defender.posture !== 'prone') {
       return;
     }
-    const victor = armedAdjacentVictor(state, defender);
+    const victor = momentOfTruthVictor(state, defender);
     if (!victor) {
       return;
     }
@@ -196,19 +217,6 @@ export const findMomentOfTruthCases = (state) => {
     const ensnaredMercy = Boolean(defender.ensnared)
       && holdsMercyWeapon(victor)
       && unusedCombatFactors(victor) > 0;
-    const helpless = ensnaredMercy
-      || defender.conscious === false
-      || unableToMoveThisPhase(defender);
-    if (!helpless) {
-      return;
-    }
-    if (
-      !ensnaredMercy
-      && defender.conscious !== false
-      && !hasPositiveProneAttackAdvantage(state, victor, defender)
-    ) {
-      return;
-    }
     cases.push({
       loserId: defender.id,
       winnerId: victor.id,
@@ -342,6 +350,23 @@ export const beginMomentOfTruth = (state, {
     state.rngState = rng.getState();
   }
   return state;
+};
+
+export const takeNextProneCollision = (state) => {
+  const queue = [...(state.pending?.proneCollisions ?? [])];
+  while (queue.length) {
+    const first = queue.shift();
+    const loser = findGladiator(state, first?.loserId);
+    if (loser && isActiveFighter(loser)) {
+      state.pending = state.pending ?? {};
+      state.pending.proneCollisions = queue;
+      return first;
+    }
+  }
+  if (state.pending) {
+    state.pending.proneCollisions = [];
+  }
+  return null;
 };
 
 export const maybeBeginMomentOfTruth = (state, resume = null) => {

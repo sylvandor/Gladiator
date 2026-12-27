@@ -27,7 +27,7 @@ This document is a paraphrased technical specification for implementing Avalon H
 12. Shield & Weapon Loss (12.1–12.72)  
 13. Kneeling (13.1–13.3)  
 14. Stumble (14.1–14.6)  
-15. Prone (15.1–15.6)  
+15. Prone (15.1–15.7)  
 16. Endurance (16.1–16.4)  
 **Advanced Game**  
 17. Use of the Net (17.1–17.9)  
@@ -124,7 +124,7 @@ Setup: after the log sheets are filled out, place the gladiators in the center o
 
 4.1 The game is played in turns. Each turn has eight phases. Each phase consists of movement, then combat.
 
-4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases.
+4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases. If a gladiator falls prone mid-turn and later must write KN or RO (15.7), hotseat play pauses so that player can rewrite the current phase.
 
 Each phase, in order:
 
@@ -242,8 +242,8 @@ Each phase, in order:
   - 8.44 Multiple attacks resolve in the order written.
   - 8.45 If opposing gladiators attack in the same sub-phase, the attack that presently has the most CFs is resolved first. If the attacks have equal CF allocations they occur simultaneously, and neither attack affects the strength of the simultaneous opposing attack. Confirmed from printed 8.45.
 - 8.46 Damage applies immediately and may affect the opponent's next attack, even in the same sub-phase.
-- 8.461 CF lost from an attack is deducted from the gladiator's next unresolved attack(s) of that phase. If that deduction reduces an attack below the minimum needed, the attack is cancelled, but the Attack Sequence (8.42) stays the same.
-- 8.462 If a gladiator with no unresolved attacks, or whose unresolved attacks are cancelled, suffers a CF loss, the loss reduces defense. Excess loss beyond defense has no further effect that phase.
+- 8.461 CF lost from an attack is deducted from the gladiator's next unresolved attack(s) of that phase. If that deduction reduces an attack's CFs to 0 or less, the attack is cancelled, but the Attack Sequence (8.42) stays the same. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
+- 8.462 If a gladiator who has just suffered a CF loss has no more unresolved attacks that phase, or the CF loss was not fully matched by a corresponding loss of CFs on yet-to-be-resolved attacks, the unmatched loss reduces the defense CF allocation of the next body area to be attacked during that phase. Even a 0 defense allocation becomes the corresponding negative number. Printed example: a 3 CF loss cancels a remaining 1 CF attack, and a later 1 CF attack against an undefended head has net attacker advantage 3. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
 - 8.463 If a gladiator suffers a CF loss, but neither he nor his opponent(s) make any more attacks in that phase, there is no additional penalty. The gladiator starts the next movement phase at his new reduced CF. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
 - 8.5 Attack Resolution:
   - 8.51 If the CF comparison is less than zero, use the zero column of the CRT and deduct one from the dice roll for each CF that the comparison is less than 0. When attacker CF equals defender CF, use column 0 with no dice adjustment.
@@ -375,7 +375,7 @@ Each phase, in order:
 - 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
 - 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. The thrower picks the direction (12.41) and rolls a die for distance with no −1 modification (1981 12.5 / 12.42). This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase. Combat resolution begins after both sides lock and reveal allocations, so 12.53 defense CF can apply.
-  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head.
+  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head. Head defense CF reduce the stun dice total (12.53).
   - 12.52 A discarded weapon that lands in a gladiator's hex is attacked on the 0 column of the CRT. An undamaged trident uses column 5; a damaged trident uses column 0. Normal positional advantage modifiers apply to the dice roll. Defense CF on the announced body area still apply (12.53).
   - 12.53 Defense CF allocations to a body area still apply to a thrown weapon or shield even if that area was already attacked in the same phase.
 - 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by any gladiator adjacent to or in the same hex as the item, even if that hex is also occupied by an opposing gladiator. The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
@@ -411,8 +411,9 @@ Each phase, in order:
 - 15.3 A prone gladiator may not attack.
 - 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
 - 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
-- 15.6 A prone gladiator who is unable to move (the current phase is one in which he is not allowed to write movement orders) and is in the combat front of an adjacent opponent who can make any attack with a positive net attacker advantage after defense modification must surrender. A conscious prone gladiator who can still plot KN or RO is allowed to write movement orders. In the Advanced Game, see 19, The Moment of Truth.
+- 15.6 A prone gladiator who is unable to move (the current phase is one in which he is not allowed to write movement orders) and is in the combat front of an adjacent opponent who can make any attack with a positive net attacker advantage after defense modification must surrender. Falling prone during a phase in which he was allowed to write orders does not by itself force surrender; if he survives that phase, 15.7 requires KN or RO next. A conscious prone gladiator who can still plot KN or RO is allowed to write movement orders. In the Advanced Game, see 19, The Moment of Truth.
 - 15.4 still halves prone defense. Errata 18.3 applies to trident attacks while the Retiarius holds the net, not to prone defense.
+- 15.7 If a prone gladiator survives the phase in which he fell, the next standard move he is allowed to write must be KN or RO (13.1). In hotseat play, if that later phase was pre-plotted as something other than KN or RO, resolution pauses and that player rewrites the current phase as KN or RO before it is revealed.
 
 ## 16. Endurance
 
@@ -420,6 +421,7 @@ Each phase, in order:
 - 16.2 Each gladiator checks for endurance CF loss at the start of each game turn beginning with the second turn.
 - 16.3 Roll a die, add the current turn number, and subtract CON. Modify by −1 for light and +1 for heavy. A result of 6 or greater loses one CF. Update Display 9.
   - **16.3 Endurance Loss**: (die + Turn #) − CON ≥ 6. Light −1, heavy +1.
+  - An endurance CF loss rechecks 9.36 consciousness when the gladiator has stun factors.
 - 16.4 A gladiator may exceed movement allowance for a turn by one phase. When checking endurance, add one to the current turn number. Movement allowance for the next turn is reduced by two phases.
 
 ## 17. Use of the Net (Advanced)
@@ -525,7 +527,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 19.21 If net attack CFs minus defense CFs is 0 or less, the result is automatically Down. If the net total is greater than 61, use the "61 or more" column.
 - 19.22 Down: the helpless gladiator is immediately killed by the victor.
 - 19.23 Up: the downed gladiator is granted mercy (missus) and may leave the arena alive.
-- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal.
+- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. Other fighters who are not the victor or the downed gladiator still finish that phase. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal. Confirmed from 1981 rulebook PDF p.13 / printed p.12.
 
 ## 20. Team Combat
 

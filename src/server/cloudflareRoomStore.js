@@ -8,6 +8,18 @@ import {RoomStoreConflictError} from './roomStore.js';
 export class CloudflareRoomStore {
   constructor(binding) {
     this.binding = binding;
+    this.writes = new Map();
+  }
+
+  enqueue(code, task) {
+    const previous = this.writes.get(code) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(task);
+    this.writes.set(code, next);
+    return next.finally(() => {
+      if (this.writes.get(code) === next) {
+        this.writes.delete(code);
+      }
+    });
   }
 
   async getRoom(code) {
@@ -24,9 +36,27 @@ export class CloudflareRoomStore {
     return {room, etag: String(room.version), version: room.version};
   }
 
-  async putRoom(code, room, {expectedVersion} = {}) {
+  async putRoom(code, room, options = {}) {
+    return this.enqueue(code, () => this.writeRoom(code, room, options));
+  }
+
+  async writeRoom(code, room, {expectedVersion, etag} = {}) {
+    if (typeof this.binding?.putIfVersion === 'function') {
+      const written = await this.binding.putIfVersion(code, room, expectedVersion);
+      if (written === false || written?.ok === false || written?.modified === false) {
+        throw new RoomStoreConflictError();
+      }
+      return {room, etag: String(room.version), version: room.version};
+    }
+
     const current = await this.getRoom(code);
     if (expectedVersion != null && current && Number(current.room.version) !== Number(expectedVersion)) {
+      throw new RoomStoreConflictError();
+    }
+    if (etag != null && current && String(current.etag) !== String(etag)) {
+      throw new RoomStoreConflictError();
+    }
+    if (expectedVersion != null && !current && Number(expectedVersion) !== 0) {
       throw new RoomStoreConflictError();
     }
     const payload = JSON.stringify(room);

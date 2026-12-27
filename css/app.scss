@@ -283,6 +283,10 @@ select {
 .seed-panel summary {
   cursor: pointer;
   color: var(--muted);
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.35rem 0;
 }
 
 .seed-panel label,

@@ -576,8 +576,11 @@ const checkOwningVictory = (state) => {
   }
 
   if ((state.matchCount ?? 0) >= (state.matchLimit ?? campaign.ownership.defaultMatchLimit)) {
-    const ranked = [...state.players].sort((left, right) => right.sesterces - left.sesterces);
+    const ranked = [...remaining].sort((left, right) => right.sesterces - left.sesterces);
     const winner = ranked[0];
+    if (!winner) {
+      return state;
+    }
     state.phase = CAMPAIGN_PHASES.ENDED;
     state.status = 'ended';
     state.winnerId = winner.id;
@@ -818,6 +821,9 @@ export const chooseCampaignArmament = (state, ownerId, armament) => {
   if (!next.selection.firstArmament) {
     throw new Error('The highest roller chooses armament first (22.3).');
   }
+  if (!next.selection.secondGladiatorId) {
+    throw new Error('Choose a gladiator before armament.');
+  }
   const allowed = new Set([refusedArmament(next.selection.firstArmament), 'sword']);
   if (!allowed.has(armament)) {
     throw new Error('The second owner must take the refused armament or the short sword (22.3).');
@@ -842,6 +848,25 @@ export const offerCampaignOdds = (state, ownerId, odds) => {
     next.bets.odds = odds;
     next.bets.oddsOfferedBy = ownerId;
     next.bets.mandatory = [];
+  }
+  const paired = [next.selection?.firstOwnerId, next.selection?.secondOwnerId].filter(Boolean);
+  paired.forEach((pairedId) => {
+    if (pairedId === ownerId) {
+      return;
+    }
+    const opponent = findPlayer(next, pairedId);
+    if (opponent && !opponent.eliminated && opponent.sesterces < forcedBetForOwner(next, pairedId)) {
+      opponent.eliminated = true;
+      pushLog(next, {
+        type: 'ownerEliminated',
+        playerId: opponent.id,
+        reason: 'cannotBackWagers',
+        rule: '22.6',
+      });
+    }
+  });
+  if (next.mode === CAMPAIGN_MODES.OWNING) {
+    checkOwningVictory(next);
   }
   return next;
 };
@@ -1142,7 +1167,10 @@ export const bidOnAuctionLot = (state, ownerId, lotId, amount) => {
   if (!lot || !player || player.eliminated) {
     throw new Error('That auction bid is not legal.');
   }
-  if (amount < 1 || player.sesterces < amount) {
+  const committedElsewhere = next.auction.lots
+    .filter((entry) => entry.id !== lotId)
+    .reduce((sum, entry) => sum + (Number(entry.bids?.[ownerId]) || 0), 0);
+  if (amount < 1 || player.sesterces < amount + committedElsewhere) {
     throw new Error('Bid must be positive and within the treasury.');
   }
   lot.bids[ownerId] = amount;
@@ -1158,7 +1186,10 @@ export const resolveCampaignAuction = (state) => {
     const ranked = Object.entries(lot.bids)
       .map(([ownerId, amount]) => ({ownerId, amount}))
       .sort((left, right) => right.amount - left.amount || left.ownerId.localeCompare(right.ownerId));
-    const winner = ranked[0];
+    const winner = ranked.find((entry) => {
+      const bidder = findPlayer(next, entry.ownerId);
+      return bidder && !bidder.eliminated && bidder.sesterces >= entry.amount;
+    });
     if (!winner) {
       return;
     }

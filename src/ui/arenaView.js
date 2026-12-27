@@ -7,6 +7,7 @@ import {
   setArenaHoverHex,
   setArenaShowCoords,
 } from './arenaRenderer.js';
+import {gladiatorSelectOptions} from './format.js';
 
 const notationFromDraft = (draft) => {
   if (!draft) {
@@ -101,9 +102,13 @@ export const bindArenaSelection = (canvas, getState, onSelect, onRender) => {
 
 export const syncGladiatorSelect = (select, state, selectedIndex) => {
   const current = String(selectedIndex);
-  select.innerHTML = state.gladiators.map((gladiator, index) =>
-    `<option value="${index}">${index + 1} · ${gladiator.name}</option>`,
-  ).join('');
+  select.replaceChildren();
+  for (const option of gladiatorSelectOptions(state.gladiators)) {
+    const element = document.createElement('option');
+    element.value = option.value;
+    element.textContent = option.label;
+    select.appendChild(element);
+  }
   select.value = current;
 };
 
