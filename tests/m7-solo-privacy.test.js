@@ -2,10 +2,12 @@ import {describe, expect, it} from 'vitest';
 import {
   acknowledgeHandoff,
   advanceAiControllers,
+  chooseAiTurnPlot,
   createMatch,
   lockCombatAllocation,
   lockGladiatorPlot,
   plotTurnPhaseOrder,
+  resolveCombatPhase,
   resolveNextPhase,
 } from '../src/engine/index.js';
 import {matchActionActorId, soloActorId, soloViewerId, viewerState} from '../src/ui/plotView.js';
@@ -136,5 +138,74 @@ describe('solo secret viewer', () => {
   it('blocks solo movement until secret plots are locked and revealed', () => {
     const state = humanVsAiMatch();
     expect(() => reduce(state, {type: 'ADVANCE_PHASE_STEP'})).toThrow(/lock in secret plots/);
+  });
+
+  it('plans later AI phases as armed after an elected recovery', () => {
+    const state = humanVsAiMatch();
+    const ai = state.gladiators.find((gladiator) => gladiator.id === 'g2');
+    const unarmed = {
+      ...state,
+      droppedItems: [{
+        id: 'item-1',
+        kind: 'weapon',
+        ownerId: 'g2',
+        position: {...ai.position},
+      }],
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g2'
+          ? {...gladiator, weapon: {...gladiator.weapon, held: false, dropped: true}}
+          : gladiator
+      )),
+    };
+    const plot = chooseAiTurnPlot(unarmed, 'g2', {rng: () => 0});
+    const recoverPhase = Object.entries(plot.recovers).find(([, recover]) => recover)?.[0];
+    expect(recoverPhase).toBeTruthy();
+    const later = Object.entries(plot.phases)
+      .filter(([phase]) => Number(phase) > Number(recoverPhase))
+      .map(([, notation]) => notation);
+    expect(later.some((notation) => String(notation).includes('R'))).toBe(false);
+  });
+
+  it('plots a full solo turn after a conscious prone fighter survives rollover', () => {
+    let state = humanVsAiMatch();
+    state = lockHumanTurn(state, 'g1', {1: 'X', 2: 'X', 3: 'X', 4: 'X', 5: 'X', 6: 'X'});
+    state = advanceAiControllers(state);
+    for (let step = 0; step < 40 && state.turn === 1 && state.status !== 'ended'; step += 1) {
+      state = advanceAiControllers(state);
+      if (state.plotting?.stage === 'handoff' || state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff') {
+        state = acknowledgeHandoff(state);
+        continue;
+      }
+      if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
+        const gladiatorId = state.combat.currentGladiatorId;
+        if (gladiatorId && !state.combat.locked?.[gladiatorId]) {
+          state = lockCombatAllocation(state, gladiatorId, {attacks: [], defense: {}});
+        }
+        continue;
+      }
+      if (state.combat?.revealed && state.combat.stage !== 'resolved') {
+        state = resolveCombatPhase(state);
+        continue;
+      }
+      if (state.plotting?.stage === 'resolution' || state.phaseStep === 'combat') {
+        state = resolveNextPhase(state);
+      }
+    }
+    expect(state.turn).toBe(2);
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1'
+          ? {...gladiator, posture: 'prone', mustStumble: true, conscious: true}
+          : gladiator
+      )),
+    };
+    if (state.plotting.stage === 'handoff') {
+      state = acknowledgeHandoff(state);
+    }
+    expect(state.plotting.replot).toBeFalsy();
+    state = plotTurnPhaseOrder(state, 'g1', 1, 'KN');
+    state = plotTurnPhaseOrder(state, 'g1', 2, 'F');
+    expect(state.plots.g1[2].notation).toBe('F');
   });
 });
