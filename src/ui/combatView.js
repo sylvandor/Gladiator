@@ -126,7 +126,7 @@ export const renderCombatPanel = (root, state, draft) => {
   const attackRows = BODY_AREAS.map((area) => {
     const attack = attackByArea[area.id];
     return `
-      <div class="combat-row">
+      <div class="combat-row" data-combat-area="${area.id}" data-combat-kind="attack">
         <span>${area.id} ${escapeHtml(area.name)}</span>
         ${stepper('attack', area.id, attack?.cf ?? 0)}
         <label>Order
@@ -137,7 +137,7 @@ export const renderCombatPanel = (root, state, draft) => {
   }).join('');
 
   const defenseRows = BODY_AREAS.map((area) => `
-    <div class="combat-row">
+    <div class="combat-row" data-combat-area="${area.id}" data-combat-kind="defense">
       <span>${area.id} ${escapeHtml(area.name)}</span>
       ${stepper('defense', area.id, allocation.defense?.[area.id] ?? 0)}
     </div>

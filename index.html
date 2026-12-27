@@ -144,7 +144,11 @@
 
     <div class="match-layout">
       <div class="arena-panel">
-        <canvas id="canvas" width="710" height="710"></canvas>
+        <div class="arena-toolbar">
+          <button type="button" id="toggle-hex-coords" aria-pressed="false">Hex coords</button>
+          <p class="arena-legend"><span class="legend-front">Front</span><span class="legend-flank">Flank</span><span class="legend-rear">Rear</span><span class="legend-path">Move</span></p>
+        </div>
+        <canvas id="canvas" width="710" height="710" aria-label="Arena hex map"></canvas>
         <div class="dice-tray">
           <span>Dice</span>
           <button class="die-btn" id="roll-1" type="button">1</button>

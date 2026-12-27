@@ -1,41 +1,102 @@
-import {clear, drawGladiator, drawGrid, gladiatorAtCanvasPoint} from '../../js/gladiator/grid.js';
-import {gladiatorColor} from '../engine/index.js';
+import {previewOrderGeometry} from '../engine/index.js';
+import {
+  arenaShowCoords,
+  gladiatorAtCanvasPoint as hitGladiator,
+  hexAtCanvasPoint,
+  renderArenaCanvas,
+  setArenaHoverHex,
+  setArenaShowCoords,
+} from './arenaRenderer.js';
 
-export const renderArena = (state, selectedIndex) => {
-  clear();
-  drawGrid();
+const notationFromDraft = (draft) => {
+  if (!draft) {
+    return '';
+  }
+  const tokens = [];
+  (draft.turnsBefore ?? []).forEach((turn) => tokens.push(`(${turn})`));
+  if (draft.quick) {
+    tokens.push('(Q)');
+  }
+  if (draft.standard === 'RO' && draft.rollDirection) {
+    tokens.push(`RO-${draft.rollDirection}`);
+  } else if (draft.standard) {
+    tokens.push(draft.standard);
+  }
+  (draft.turnsAfter ?? []).forEach((turn) => tokens.push(`(${turn})`));
+  return tokens.join('');
+};
 
-  (state.droppedItems ?? []).forEach((item) => {
-    if (item.position) {
-      drawGladiator(item.kind === 'shield' ? 'S' : item.kind === 'net' ? 'N' : 'W', item.position, 0, {
-        selected: false,
-        color: '#6d5c4b',
-      });
-    }
-  });
+const pathPreviewFor = (state, selectedIndex, orderDraft) => {
+  const gladiator = state.gladiators?.[selectedIndex];
+  const notation = notationFromDraft(orderDraft);
+  if (!gladiator?.position || !notation) {
+    return [];
+  }
+  try {
+    return previewOrderGeometry(gladiator, notation).path ?? [];
+  } catch {
+    return [];
+  }
+};
 
-  state.gladiators.forEach((gladiator, index) => {
-    drawGladiator(index + 1, gladiator.position, gladiator.facing, {
-      selected: index === selectedIndex,
-      color: gladiatorColor(index),
-      posture: gladiator.posture,
-      stun: gladiator.stun ?? 0,
-      conscious: gladiator.conscious !== false,
-    });
+export const renderArena = (state, selectedIndex, options = {}) => {
+  const canvas = options.canvas ?? document.getElementById('canvas');
+  if (!canvas) {
+    return;
+  }
+  renderArenaCanvas(canvas, state, selectedIndex, {
+    path: pathPreviewFor(state, selectedIndex, options.orderDraft),
   });
 };
 
-export const bindArenaSelection = (canvas, getState, onSelect) => {
+export const bindArenaSelection = (canvas, getState, onSelect, onRender) => {
+  const redraw = () => {
+    if (typeof onRender === 'function') {
+      onRender();
+    }
+  };
+
   canvas.addEventListener('click', (event) => {
     const state = getState();
     if (!state?.gladiators?.length) {
       return;
     }
-    const index = gladiatorAtCanvasPoint(state.gladiators, event.clientX, event.clientY);
+    const index = hitGladiator(canvas, state.gladiators, event.clientX, event.clientY);
     if (index != null) {
       onSelect(index);
     }
   });
+
+  let lastHoverKey = '';
+  canvas.addEventListener('pointermove', (event) => {
+    const hex = hexAtCanvasPoint(canvas, event.clientX, event.clientY);
+    const key = hex ? `${hex.q},${hex.r},${hex.s}` : '';
+    if (key === lastHoverKey) {
+      return;
+    }
+    lastHoverKey = key;
+    setArenaHoverHex(hex);
+    redraw();
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    setArenaHoverHex(null);
+    redraw();
+  });
+
+  const toggle = document.getElementById('toggle-hex-coords');
+  toggle?.addEventListener('click', () => {
+    setArenaShowCoords(!arenaShowCoords());
+    toggle.classList.toggle('is-selected', arenaShowCoords());
+    toggle.setAttribute('aria-pressed', arenaShowCoords() ? 'true' : 'false');
+    redraw();
+  });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => redraw());
+    observer.observe(canvas);
+  }
+  window.addEventListener('resize', redraw);
 };
 
 export const syncGladiatorSelect = (select, state, selectedIndex) => {
@@ -45,3 +106,5 @@ export const syncGladiatorSelect = (select, state, selectedIndex) => {
   ).join('');
   select.value = current;
 };
+
+export {gladiatorAtCanvasPoint} from './arenaRenderer.js';

@@ -130,8 +130,15 @@ export const startApp = () => {
   let lobby = null;
   let pollTimer = null;
   let pollInFlight = false;
+  let focusedArea = null;
 
   const selectedGladiator = () => game.gladiators[selectedIndex];
+
+  const refreshArenaPreview = () => {
+    if (view === 'match') {
+      renderArena(viewerState(game), selectedIndex, {canvas, orderDraft});
+    }
+  };
 
   const showHint = (message) => {
     hint.hidden = !message;
@@ -411,8 +418,13 @@ export const startApp = () => {
     }
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
-    renderArena(visible, selectedIndex);
-    renderLogSheets(logRoot, visible, selectedIndex);
+    renderArena(visible, selectedIndex, {canvas, orderDraft});
+    renderLogSheets(logRoot, visible, selectedIndex, focusedArea);
+    if (focusedArea) {
+      combatRoot.querySelectorAll(`[data-combat-area="${focusedArea}"]`).forEach((row) => {
+        row.classList.add('is-focused');
+      });
+    }
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
@@ -496,6 +508,18 @@ export const startApp = () => {
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
+  };
+
+  const focusBodyArea = (index, areaId) => {
+    focusedArea = Number(areaId);
+    if (!(isSecretPlay(game) && game.plotting?.stage !== 'resolution')) {
+      selectedIndex = index;
+    }
+    renderMatch();
+    const combatRow = combatRoot.querySelector(`[data-combat-area="${focusedArea}"]`);
+    combatRow?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    const woundRow = logRoot.querySelector(`.log-sheet.is-active .wound-row[data-area="${focusedArea}"]`);
+    woundRow?.scrollIntoView({block: 'nearest'});
   };
 
   const applyAiProgress = () => {
@@ -1062,6 +1086,7 @@ export const startApp = () => {
       }
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.roll) {
@@ -1069,24 +1094,28 @@ export const startApp = () => {
       orderDraft.rollDirection = button.dataset.roll;
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.special === 'Q') {
       orderDraft.quick = !orderDraft.quick;
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.turnBefore) {
       orderDraft.turnsBefore = [...orderDraft.turnsBefore, button.dataset.turnBefore];
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.turnAfter) {
       orderDraft.turnsAfter = [...orderDraft.turnsAfter, button.dataset.turnAfter];
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.kick) {
@@ -1094,6 +1123,7 @@ export const startApp = () => {
       orderDraft.kick = orderDraft.kick === kick ? null : kick;
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.lay) {
@@ -1101,6 +1131,7 @@ export const startApp = () => {
       orderDraft.layHex = Number(button.dataset.lay);
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
       return;
     }
     if (button.dataset.special) {
@@ -1110,6 +1141,7 @@ export const startApp = () => {
       }
       syncOrderButtons();
       refreshDraftHint();
+      refreshArenaPreview();
     }
   });
 
@@ -1222,10 +1254,30 @@ export const startApp = () => {
   });
 
   logRoot.addEventListener('click', (event) => {
+    const areaTarget = event.target.closest('[data-action="focus-area"]');
+    if (areaTarget) {
+      const card = areaTarget.closest('[data-index]');
+      focusBodyArea(Number(card?.dataset.index ?? areaTarget.dataset.index), areaTarget.dataset.area);
+      return;
+    }
     const card = event.target.closest('[data-action="select-gladiator"]');
     if (card) {
+      focusedArea = null;
       selectGladiator(Number(card.dataset.index));
     }
+  });
+
+  logRoot.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') {
+      return;
+    }
+    const areaTarget = event.target.closest('[data-action="focus-area"]');
+    if (!areaTarget) {
+      return;
+    }
+    event.preventDefault();
+    const card = areaTarget.closest('[data-index]');
+    focusBodyArea(Number(card?.dataset.index ?? areaTarget.dataset.index), areaTarget.dataset.area);
   });
 
   const openJoinLobby = async (code) => {
@@ -1314,7 +1366,11 @@ export const startApp = () => {
     }
   });
 
-  bindArenaSelection(canvas, () => game, selectGladiator);
+  bindArenaSelection(canvas, () => game, selectGladiator, () => {
+    if (view === 'match') {
+      renderArena(viewerState(game), selectedIndex, {canvas, orderDraft});
+    }
+  });
   bindDiceUi();
   victoryRoot?.addEventListener('click', (event) => {
     if (event.target.closest('[data-action="play-again"]')) {
