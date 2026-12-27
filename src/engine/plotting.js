@@ -574,27 +574,40 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   const next = clone(state);
   ensurePlottingState(next);
   const plotsRevealed = next.playMode !== PLAY_MODES.HOTSEAT || Boolean(next.plotting.revealed);
-  if (plotsRevealed) {
-    return redactCombatAllocations(next, gladiatorId);
+  if (!plotsRevealed) {
+    Object.keys(next.plots ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        next.plots[id] = hiddenTurnPlots();
+      }
+    });
   }
-
-  Object.keys(next.plots ?? {}).forEach((id) => {
-    if (id !== gladiatorId) {
-      next.plots[id] = hiddenTurnPlots();
-    }
-  });
 
   next.log = (next.log ?? []).map((entry) => {
     if (!SECRET_LOG_TYPES.has(entry.type)) {
+      return entry;
+    }
+    if (plotsRevealed && entry.type !== 'combatAllocated' && entry.type !== 'combatAllocationLocked') {
       return entry;
     }
     if (!entry.gladiatorId || entry.gladiatorId === gladiatorId) {
       return entry;
     }
     if (entry.type === 'combatAllocated') {
+      if (!combatAllocationsHidden(next)) {
+        return entry;
+      }
       return {
         ...entry,
         allocation: null,
+        hidden: true,
+      };
+    }
+    if (entry.type === 'combatAllocationLocked') {
+      if (!combatAllocationsHidden(next)) {
+        return entry;
+      }
+      return {
+        ...entry,
         hidden: true,
       };
     }

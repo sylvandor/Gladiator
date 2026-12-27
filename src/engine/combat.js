@@ -426,7 +426,27 @@ const defenseAgainst = (combatState, defenderId, area) => {
   return defense;
 };
 
-const resolveOneAttack = (state, combatState, attack, rng) => {
+const applyMissPenalty = (state, combatState, attackerId, rawCf) => {
+  combatState.attacks.forEach((other) => {
+    if (other.attackerId === attackerId && !other.resolved) {
+      other.cancelled = true;
+    }
+  });
+  const nextIncoming = combatState.attacks.find((other) =>
+    other.defenderId === attackerId && !other.resolved && !other.cancelled,
+  );
+  combatState.offBalance[attackerId] = nextIncoming
+    ? {area: nextIncoming.area, amount: rawCf}
+    : null;
+  state.log.push({
+    type: 'combatMissOffBalance',
+    gladiatorId: attackerId,
+    deductedDefense: rawCf,
+    rule: '8.6 M',
+  });
+};
+
+const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = false} = {}) => {
   const attacker = findGladiator(state, attack.attackerId);
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
@@ -470,24 +490,8 @@ const resolveOneAttack = (state, combatState, attack, rng) => {
   state.log.push(event);
   combatState.results.push(event);
 
-  if (crt.result === 'M') {
-    combatState.attacks.forEach((other) => {
-      if (other.attackerId === attacker.id && !other.resolved) {
-        other.cancelled = true;
-      }
-    });
-    const nextIncoming = combatState.attacks.find((other) =>
-      other.defenderId === attacker.id && !other.resolved && !other.cancelled,
-    );
-    combatState.offBalance[attacker.id] = nextIncoming
-      ? {area: nextIncoming.area, amount: rawCf}
-      : null;
-    state.log.push({
-      type: 'combatMissOffBalance',
-      gladiatorId: attacker.id,
-      deductedDefense: rawCf,
-      rule: '8.6 M',
-    });
+  if (crt.result === 'M' && !deferMissPenalty) {
+    applyMissPenalty(state, combatState, attacker.id, rawCf);
   }
 
   return event;
@@ -574,6 +578,7 @@ export const resolveNextCombatAttack = (state) => {
   }
 
   const simultaneous = group.length > 1;
+  const deferredMisses = [];
   group.forEach((attack) => {
     attack.simultaneous = simultaneous;
     if (attack.cancelled || currentAttackCf(attack) <= 0) {
@@ -588,7 +593,13 @@ export const resolveNextCombatAttack = (state) => {
       });
       return;
     }
-    resolveOneAttack(next, combatState, attack, rng);
+    const event = resolveOneAttack(next, combatState, attack, rng, {deferMissPenalty: simultaneous});
+    if (simultaneous && event?.result === 'M') {
+      deferredMisses.push({attackerId: attack.attackerId, rawCf: event.allocatedCf});
+    }
+  });
+  deferredMisses.forEach(({attackerId, rawCf}) => {
+    applyMissPenalty(next, combatState, attackerId, rawCf);
   });
 
   writeCombatState(next, combatState);
