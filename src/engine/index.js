@@ -221,9 +221,12 @@ export {
   shieldBoxes,
 } from './damage.js';
 export {
-  handsInUse,
   holdsWeapon,
   holdsShield,
+  weaponRecoveredThisPhase,
+} from './possessions.js';
+export {
+  handsInUse,
   dropHeldItem,
   recoveryModifiers,
   attemptRecovery,

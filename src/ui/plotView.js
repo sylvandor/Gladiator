@@ -29,6 +29,16 @@ export const setOnlineViewerId = (gladiatorId) => {
 
 export const getOnlineViewerId = () => onlineViewerId;
 
+const combatAllocationActive = (state) =>
+  state.plotting?.stage === 'combatHandoff' || state.plotting?.stage === 'combatAllocating';
+
+const currentActorId = (state) => (
+  state.netEscape?.currentGladiatorId
+  ?? (combatAllocationActive(state)
+    ? (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId)
+    : (state.plotting?.currentGladiatorId ?? state.combat?.currentGladiatorId))
+);
+
 const livingHumans = (state) =>
   (state.gladiators ?? []).filter((gladiator) =>
     gladiator.controller !== 'ai' && gladiator.alive !== false,
@@ -96,10 +106,7 @@ export const viewerState = (state) => {
     ? (onlineViewerId ?? state.gladiators[0]?.id)
     : (state.playMode === 'solo'
       ? soloViewerId(state)
-      : (state.netEscape?.currentGladiatorId
-        ?? state.combat?.currentGladiatorId
-        ?? state.plotting?.currentGladiatorId
-        ?? state.gladiators[0]?.id));
+      : (currentActorId(state) ?? state.gladiators[0]?.id));
   if (!isSecretPlay(state)) {
     return state;
   }
@@ -121,13 +128,7 @@ export const currentPlotter = (state) => {
   if (state.playMode === 'online') {
     return state.gladiators.find((gladiator) => gladiator.id === onlineViewerId) ?? null;
   }
-  return state.gladiators.find((gladiator) =>
-    gladiator.id === (
-      state.netEscape?.currentGladiatorId
-      ?? state.combat?.currentGladiatorId
-      ?? state.plotting?.currentGladiatorId
-    ),
-  ) ?? null;
+  return state.gladiators.find((gladiator) => gladiator.id === currentActorId(state)) ?? null;
 };
 
 export const renderPrivacyCurtain = (root, state) => {

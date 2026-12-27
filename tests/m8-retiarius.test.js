@@ -40,6 +40,7 @@ import {
   serializeGameState,
   setSetupAdvancedGame,
   throwHeldItem,
+  holdsWeapon,
   tridentAttackCf,
   updateSetupGladiator,
   validateAllocation,
@@ -1054,6 +1055,91 @@ describe('M8 Codex review regressions', () => {
     state.netEscape = {stage: 'drag', drag: {}, allocations: {}, locked: {}};
     expect(() => allocateDragCf(state, 'g1', 8)).toThrow(/exceed remaining CFs 7/);
     expect(allocateDragCf(state, 'g1', 7).netEscape.drag.g1.cf).toBe(7);
+  });
+
+  it('adds the 9.34 negative-CF bonus to net CRT rolls', () => {
+    let state = pendingNet(adjacentRetiarius(), '(TN)');
+    state = withGladiator(state, 'g2', {cf: {current: -3, max: state.gladiators[1].cf.max}});
+    resolvePendingNetAttacks(state, diceRng([1, 1, 1]));
+    const resolved = state.log.find((entry) => entry.type === 'netAttackResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.negativeCfBonus).toBe(3);
+    expect(resolved.modifiedRoll).toBe(resolved.dice + resolved.drmTotal + 3);
+  });
+
+  it('uses 8.12 rotation context for net-attack positional modifiers', () => {
+    const south = neighborInDirection(origin, 3);
+    let open = startedMatch();
+    open = placeFacing(open, 'g1', south, 0);
+    open = placeFacing(open, 'g2', origin, 0);
+    const rotated = {
+      ...open,
+      combat: {
+        engagements: [{
+          gladiatorIds: ['g1', 'g2'],
+          rotated: {g1: true},
+          preRotationFacing: {g2: 0},
+        }],
+      },
+    };
+    const openPa = netAttackModifiers(open, open.gladiators[0], open.gladiators[1], 'TN')
+      .find((entry) => entry.reason.includes('positional'));
+    const rotatedPa = netAttackModifiers(rotated, rotated.gladiators[0], rotated.gladiators[1], 'TN')
+      .find((entry) => entry.reason.includes('positional'));
+    expect(openPa?.drm ?? 0).toBeGreaterThan(0);
+    expect(rotatedPa).toBeUndefined();
+  });
+
+  it('adds both 9.34 and Net Loss to thrown-weapon CRT rolls', () => {
+    let state = adjacentRetiarius();
+    state = {
+      ...state,
+      phaseStep: 'combat',
+      combat: {
+        revealed: true,
+        stage: 'resolving',
+        attacks: [],
+        allocations: {g2: {defense: {2: 0}, attacks: [], hidden: false}},
+        engagements: [{gladiatorIds: ['g1', 'g2']}],
+      },
+    };
+    state = withGladiator(state, 'g2', {
+      position: neighborInDirection(state.gladiators[0].position, state.gladiators[0].facing, 1),
+      cf: {current: -2, max: state.gladiators[1].cf.max},
+      netLoss: 2,
+    });
+    state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 1, area: 2});
+    const hit = state.log.find((entry) => entry.type === 'thrownWeaponHit');
+    expect(hit).toBeTruthy();
+    expect(hit.negativeCfBonus).toBe(2);
+    expect(hit.netLossBonus).toBe(2);
+    expect(hit.modifiedRoll).toBe(hit.dice + hit.diceModifier + 4);
+  });
+
+  it('promotes a spare weapon after the held trident breaks', () => {
+    const state = adjacentRetiarius();
+    state.gladiators[0].spareWeapon = {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false};
+    state.gladiators[1].characteristics = {...characteristics, st: 6};
+    const broken = resolveTridentBreakCheck(state, {
+      attacker: state.gladiators[0],
+      defender: state.gladiators[1],
+      rng: diceRng([6, 6, 1, 1, 6]),
+    });
+    expect(broken.broken).toBe(true);
+    expect(state.gladiators[0].weapon.kind).toBe('sword');
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(state.droppedItems.some((item) => item.weaponKind === 'trident' && item.broken)).toBe(true);
+  });
+
+  it('treats a held spare weapon as armed for capture and 17.9 net use', () => {
+    let state = adjacentRetiarius();
+    state = withGladiator(state, 'g2', {
+      weapon: {kind: 'sword', held: false, dropped: true},
+      spareWeapon: {kind: 'sword', held: true, dropped: false},
+      shield: {...state.gladiators[1].shield, present: true, dropped: false},
+    });
+    expect(holdsWeapon(state.gladiators[1])).toBe(true);
+    expect(validateOrder(state, {...state.gladiators[1], type: 'medium', net: {held: true, dropped: false}}, 'X(TN)').ok).toBe(false);
   });
 });
 

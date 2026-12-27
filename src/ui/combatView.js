@@ -2,6 +2,9 @@ import {
   BODY_AREAS,
   availableCombatFactors,
   canAttackTarget,
+  holdsShield,
+  holdsWeapon,
+  weaponRecoveredThisPhase,
   emptyAllocation,
   opponentOf,
   swordCombatFront,
@@ -158,8 +161,8 @@ export const renderCombatPanel = (root, state, draft) => {
         <li>Positional advantage ${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}</li>
         <li>${canAttack ? 'May attack the engaged opponent (8.1).' : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
-        ${pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
-        ${actor.weapon?.recoveredThisPhase ? '<li>Recovered weapon attacks are halved this phase (12.63).</li>' : ''}
+        ${pool.zeroCfAttackOnly && pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
+        ${weaponRecoveredThisPhase(actor) ? '<li>Recovered weapon attacks are halved this phase (12.63).</li>' : ''}
         ${actor.posture === 'kneeling' ? '<li>Kneeling attacks are halved (13.3).</li>' : ''}
         ${actor.posture === 'prone' ? '<li>Prone: you cannot attack; defense is halved (15.3, 15.4).</li>' : ''}
         ${actor.ensnared ? '<li>Ensnared: you cannot attack this phase (17.35).</li>' : ''}
@@ -169,8 +172,8 @@ export const renderCombatPanel = (root, state, draft) => {
         ${actor.weapon?.kind === 'trident' && actor.net?.held ? '<li>Trident attacks are halved while holding the net; defense CFs are not halved (18.3, errata 18.3).</li>' : ''}
         ${actor.weapon?.kind === 'trident' && (actor.weapon?.broken || actor.weapon?.damaged) ? '<li>Broken trident: attack range is 1 hex (18.6).</li>' : ''}
         ${actor.weapon?.useless ? '<li>The broken trident fragment is useless (18.6).</li>' : ''}
-        ${(!actor.weapon?.held || actor.weapon?.dropped) ? '<li>Unarmed: you cannot attack until you recover a weapon (12.2).</li>' : ''}
-        ${(!actor.shield?.present || actor.shield?.dropped) ? '<li>No shield: S results are treated as P (8.6).</li>' : ''}
+        ${!holdsWeapon(actor) ? '<li>Unarmed: you cannot attack until you recover a weapon (12.2).</li>' : ''}
+        ${!holdsShield(actor) ? '<li>No shield: S results are treated as P (8.6).</li>' : ''}
       </ul>
       <div class="combat-columns">
         <div>

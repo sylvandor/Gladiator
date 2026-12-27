@@ -1,6 +1,7 @@
 import {armor, shieldDamage} from '../data/index.js';
 import {BODY_AREAS} from './setupDraft.js';
 import {turnMoveAllowance} from './endurance.js';
+import {heldShieldItem, heldWeaponItem} from './possessions.js';
 
 export const GLADIATOR_COLORS = ['#9b2c2c', '#1f4e79', '#1f7a4d', '#6b3fa0'];
 
@@ -116,13 +117,14 @@ export const formatStunStatus = (stun) => {
 export const gladiatorColor = (index) => GLADIATOR_COLORS[index % GLADIATOR_COLORS.length];
 
 const shieldTrackFor = (gladiator) => {
-  const size = gladiator.shield?.size;
+  const shield = heldShieldItem(gladiator) ?? gladiator.shield;
+  const size = shield?.size;
   const display = size ? shieldDamage.displays[size] : null;
   if (!display) {
     return [];
   }
   const boxes = display.printedLeftToRight.slice(1);
-  const checked = gladiator.shield?.checked ?? 0;
+  const checked = shield?.checked ?? 0;
   return boxes.map((label, index) => ({
     label: String(label),
     checked: index >= boxes.length - checked,
@@ -175,24 +177,27 @@ export const logSheetModel = (gladiator, index = 0) => {
     injuries: gladiator.injuries ?? [],
     helmetLost: Boolean(gladiator.helmetLost),
     mortal: Boolean(gladiator.mortal),
-    shieldChecked: gladiator.shield?.checked ?? 0,
-    shieldRuined: Boolean(gladiator.shield?.ruined),
+    shieldChecked: (heldShieldItem(gladiator) ?? gladiator.shield)?.checked ?? 0,
+    shieldRuined: Boolean((heldShieldItem(gladiator) ?? gladiator.shield)?.ruined),
     shieldTrack: shieldTrackFor(gladiator),
     stun: gladiator.stun ?? 0,
     stunLabel: formatStunStatus(gladiator.stun),
     mustStumble: Boolean(gladiator.mustStumble),
     enduranceLosses: gladiator.endurance?.losses ?? 0,
     exceededAllowance: Boolean(gladiator.endurance?.exceededAllowance),
-    weaponLabel: formatWeaponStatus(gladiator.weapon),
+    weaponLabel: formatWeaponStatus(heldWeaponItem(gladiator) ?? gladiator.weapon),
     netLabel: formatNetStatus(gladiator),
     ensnared: Boolean(gladiator.ensnared),
     netFree: gladiator.netFree ?? 0,
     netLoss: gladiator.netLoss ?? 0,
-    shieldLabel: formatShieldStatus(gladiator.shield),
-    shieldSize: gladiator.shield?.size ?? null,
+    shieldLabel: formatShieldStatus(heldShieldItem(gladiator) ?? gladiator.shield),
+    shieldSize: (heldShieldItem(gladiator) ?? gladiator.shield)?.size ?? null,
     woundCapacity: gladiator.woundCapacity,
     areas: BODY_AREAS.map((area) => {
-      const piece = gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
+      const helmetGone = area.id === 1 && (gladiator.helmetLost || gladiator.helmet === false);
+      const piece = helmetGone
+        ? null
+        : gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
       return {
         id: area.id,
         name: area.name,

@@ -35,7 +35,7 @@ export const gladiatorsNeedingProneReplot = (state) => {
     (gladiator.posture ?? 'standing') === 'prone'
     && !gladiator.ensnared
     && allowedToWriteOrdersNow(gladiator)
-    && Boolean(plottedEntry(state, gladiator.id, state.phase))
+    && Boolean(state.plotting?.revealed)
     && !isProneReplotOrder(plottedNotation(state, gladiator.id, state.phase)),
   );
 };
@@ -151,17 +151,22 @@ const lockedMap = (state) => {
   return locked;
 };
 
-export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => ({
-  stage: isSimultaneousSecretPlayMode(playMode)
-    ? PLOTTING_STAGES.PLOTTING
-    : (isSecretPlayMode(playMode) ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX),
-  currentGladiatorId: isPassTheDevicePlayMode(playMode)
-    ? (livingPlotters(state)[0]?.id ?? null)
-    : null,
-  locked: lockedMap(state),
-  revealed: !isSecretPlayMode(playMode),
-  reactionTimeSeconds: null,
-});
+export const defaultPlottingState = (state, playMode = PLAY_MODES.SANDBOX) => {
+  const plotters = livingPlotters(state);
+  const secret = isSecretPlayMode(playMode);
+  const emptySecretTurn = secret && plotters.length === 0;
+  return {
+    stage: emptySecretTurn
+      ? PLOTTING_STAGES.RESOLUTION
+      : isSimultaneousSecretPlayMode(playMode)
+        ? PLOTTING_STAGES.PLOTTING
+        : (secret ? PLOTTING_STAGES.HANDOFF : PLOTTING_STAGES.SANDBOX),
+    currentGladiatorId: isPassTheDevicePlayMode(playMode) ? (plotters[0]?.id ?? null) : null,
+    locked: lockedMap(state),
+    revealed: !secret || emptySecretTurn,
+    reactionTimeSeconds: null,
+  };
+};
 
 export const ensurePlottingState = (state) => {
   const next = state;
@@ -535,10 +540,11 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   }
 
   const parsed = notation ? parseOrder(notation) : null;
+  const storedNotation = parsed?.notation ?? '';
   const recover = recoverRequested || parsed?.family === 'R';
-  next.plots[gladiatorId][phaseNumber] = notation || recover
+  next.plots[gladiatorId][phaseNumber] = storedNotation || recover
     ? {
-      notation,
+      notation: storedNotation,
       recover,
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
@@ -550,7 +556,7 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
       gladiatorId,
       turn: next.turn,
       phase: phaseNumber,
-      notation,
+      notation: storedNotation,
     },
   ];
   return next;

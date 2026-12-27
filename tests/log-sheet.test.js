@@ -60,6 +60,31 @@ describe('log sheet selectors', () => {
     expect(sheet.hex).toBe(formatHex(state.gladiators[0].position));
   });
 
+  it('shows no head armor on the log sheet after a helmet is lost', () => {
+    const state = createMatch({
+      seed: 9,
+      gladiators: [
+        {type: 'medium', name: 'Flamma', overrides: {armorRoll: 4, characteristicRolls: [1, 1]}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristicRolls: [1, 1]}},
+      ],
+    });
+    const before = logSheetModel(state.gladiators[0], 0);
+    expect(before.areas[0].armor.rating).toBe('A complete');
+    const lost = {
+      ...state.gladiators[0],
+      helmet: false,
+      helmetLost: true,
+    };
+    const sheet = logSheetModel(lost, 0);
+    expect(sheet.helmetLost).toBe(true);
+    expect(sheet.areas[0].armor).toEqual({
+      code: '—',
+      rating: 'None',
+      detail: 'No armor',
+    });
+    expect(sheet.areas[1].armor.code).toBe(before.areas[1].armor.code);
+  });
+
   it('hides unexecuted phase orders on the log sheet until the phase resolves', () => {
     let state = createMatch({
       seed: 1,
