@@ -368,7 +368,12 @@ export const validateTurnPlot = (state, gladiatorId) => {
       phaseErrors.push(...validation.errors);
     } else {
       phaseErrors.push(...notationOnlyErrors(order));
-      if (gladiator.mustStumble && phase === 1 && order.family !== 'S') {
+      if (
+        gladiator.mustStumble
+        && (gladiator.posture ?? 'standing') !== 'prone'
+        && phase === 1
+        && order.family !== 'S'
+      ) {
         phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
       }
       if (orderConsumesAllowance(order, gladiator) && used >= maxPhases && order.family !== 'S') {
