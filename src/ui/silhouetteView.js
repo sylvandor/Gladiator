@@ -41,7 +41,8 @@ const ARMOR_SHAPES = {
 };
 
 export const renderBodySilhouette = (sheet, focusedArea = null) => {
-  const regions = silhouetteModel(sheet);
+  const model = sheet ?? {};
+  const regions = silhouetteModel(model);
   const parts = regions.map((region) => {
     const focused = Number(focusedArea) === region.areaId;
     return `
@@ -62,8 +63,8 @@ export const renderBodySilhouette = (sheet, focusedArea = null) => {
   }).join('');
 
   return `
-    <figure class="body-silhouette" data-gladiator-index="${sheet.index}">
-      <svg viewBox="0 0 120 180" role="img" aria-label="${escapeHtml(sheet.name)} body-area silhouette">
+    <figure class="body-silhouette" data-gladiator-index="${model.index ?? ''}">
+      <svg viewBox="0 0 120 180" role="img" aria-label="${escapeHtml(model.name)} body-area silhouette">
         <ellipse class="silhouette-shadow" cx="60" cy="168" rx="28" ry="6" />
         ${parts}
       </svg>

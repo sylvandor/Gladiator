@@ -76,55 +76,58 @@ export const shieldVisual = (shield) => {
 };
 
 export const postureVisual = (gladiator = {}) => {
-  if (gladiator.alive === false) {
+  const fighter = gladiator ?? {};
+  if (fighter.alive === false) {
     return 'dead';
   }
-  if (gladiator.conscious === false) {
+  if (fighter.conscious === false) {
     return 'unconscious';
   }
-  if (gladiator.posture === 'prone') {
+  if (fighter.posture === 'prone') {
     return 'prone';
   }
-  if (gladiator.posture === 'kneeling') {
+  if (fighter.posture === 'kneeling') {
     return 'kneeling';
   }
   return 'standing';
 };
 
 export const tokenState = (gladiator = {}, index = 0) => {
+  const fighter = gladiator ?? {};
   const palette = playerPalette(index);
-  const posture = postureVisual(gladiator);
-  const stun = Number(gladiator.stun ?? 0);
+  const posture = postureVisual(fighter);
+  const stun = Number(fighter.stun ?? 0);
   return {
     index,
     palette,
-    initials: gladiatorInitials(gladiator.name, String(index + 1)),
-    name: gladiator.name ?? `Gladiator ${index + 1}`,
-    cf: gladiator.cf?.current ?? gladiator.cfCurrent ?? 0,
-    facing: Number.isFinite(Number(gladiator.facing))
-      ? ((Number(gladiator.facing) % 6) + 6) % 6
+    initials: gladiatorInitials(fighter.name, String(index + 1)),
+    name: fighter.name ?? `Gladiator ${index + 1}`,
+    cf: fighter.cf?.current ?? fighter.cfCurrent ?? 0,
+    facing: Number.isFinite(Number(fighter.facing))
+      ? ((Number(fighter.facing) % 6) + 6) % 6
       : 0,
-    facingAngle: facingAngle(gladiator.facing ?? 0),
+    facingAngle: facingAngle(fighter.facing ?? 0),
     posture,
     stunned: stun > 0 && posture !== 'dead' && posture !== 'unconscious',
     stun,
-    weapon: weaponVisual(gladiator.weapon),
-    shield: shieldVisual(gladiator.shield),
-    netHeld: Boolean(gladiator.net?.held) && !gladiator.net?.dropped,
+    weapon: weaponVisual(fighter.weapon),
+    shield: shieldVisual(fighter.shield),
+    netHeld: Boolean(fighter.net?.held) && !fighter.net?.dropped,
     dimmed: posture === 'dead' || posture === 'unconscious',
     crossed: posture === 'dead' || posture === 'unconscious',
   };
 };
 
 export const droppedItemVisual = (item = {}, owner = null) => {
-  const kind = item.kind === 'shield' || item.kind === 'net' ? item.kind : 'weapon';
-  const weaponKind = item.weaponKind ?? owner?.weapon?.kind ?? 'sword';
-  const shieldSize = item.size ?? owner?.shield?.size ?? 'large';
+  const dropped = item ?? {};
+  const kind = dropped.kind === 'shield' || dropped.kind === 'net' ? dropped.kind : 'weapon';
+  const weaponKind = dropped.weaponKind ?? owner?.weapon?.kind ?? 'sword';
+  const shieldSize = dropped.size ?? owner?.shield?.size ?? 'large';
   return {
     kind,
     weaponKind: weaponKind === 'trident' || weaponKind === 'spear' ? weaponKind : 'sword',
     shieldSize: shieldSize === 'small' ? 'small' : 'large',
-    ruined: Boolean(item.ruined),
+    ruined: Boolean(dropped.ruined),
     label: kind === 'shield' ? 'Dropped shield' : kind === 'net' ? 'Dropped net' : 'Dropped weapon',
   };
 };
@@ -152,29 +155,31 @@ export const woundSeverityColor = (wounds, capacity) =>
   WOUND_SEVERITY_COLORS[woundSeverity(wounds, capacity)];
 
 export const armorOverlayState = (area = {}, {helmetLost = false} = {}) => {
-  const code = area.armor?.code ?? '—';
+  const piece = area ?? {};
+  const code = piece.armor?.code ?? '—';
   const present = Boolean(code && code !== '—');
-  const complete = String(area.armor?.rating ?? '').includes('complete');
+  const complete = String(piece.armor?.rating ?? '').includes('complete');
   return {
     present,
     complete,
-    helmet: area.id === 1 && present && !helmetLost,
+    helmet: piece.id === 1 && present && !helmetLost,
     code,
   };
 };
 
 export const silhouetteModel = (sheet = {}) => {
-  const areas = Object.fromEntries((sheet.areas ?? []).map((area) => [area.id, area]));
+  const model = sheet ?? {};
+  const areas = Object.fromEntries((model.areas ?? []).map((area) => [area.id, area]));
   return SILHOUETTE_REGIONS.map((region) => {
     const area = areas[region.areaId] ?? {id: region.areaId, wounds: 0, armor: {code: '—', rating: 'None'}};
-    const severity = woundSeverity(area.wounds, sheet.woundCapacity);
+    const severity = woundSeverity(area.wounds, model.woundCapacity);
     return {
       ...region,
       wounds: area.wounds ?? 0,
-      capacity: sheet.woundCapacity ?? 0,
+      capacity: model.woundCapacity ?? 0,
       severity,
       color: WOUND_SEVERITY_COLORS[severity],
-      armor: armorOverlayState(area, {helmetLost: sheet.helmetLost}),
+      armor: armorOverlayState(area, {helmetLost: model.helmetLost}),
     };
   });
 };
@@ -214,7 +219,8 @@ export const display8Categories = (areaId, wounds = 0, capacity = 0) => {
 };
 
 export const combatFrontage = (facing = 0) => {
-  const index = ((Number(facing) % 6) + 6) % 6;
+  const numeric = Number(facing);
+  const index = Number.isFinite(numeric) ? ((numeric % 6) + 6) % 6 : 0;
   return {
     front: [(index + 5) % 6, index, (index + 1) % 6],
     flank: [(index + 2) % 6, (index + 4) % 6],

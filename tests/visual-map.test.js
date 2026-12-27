@@ -96,6 +96,11 @@ describe('visual token mapping', () => {
     expect(hexHoverLabel({})).toBe('');
     expect(tokenState({}, 0).weapon.held).toBe(false);
     expect(tokenState({}, 0).shield.held).toBe(false);
+    expect(tokenState(null, 0).posture).toBe('standing');
+    expect(silhouetteModel(null)).toHaveLength(8);
+    expect(armorOverlayState(null).present).toBe(false);
+    expect(droppedItemVisual(null).kind).toBe('weapon');
+    expect(combatFrontage(Number.NaN)).toEqual({front: [5, 0, 1], flank: [2, 4], rear: [3]});
   });
 });
 

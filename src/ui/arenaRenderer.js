@@ -17,9 +17,9 @@ import {
 } from './visualMap.js';
 
 const HEXES = printedMapHexes(6);
-const TOKEN_SCALE = 1.38;
+const TOKEN_SCALE = 1.02;
 
-const tokenScale = () => TOKEN_SCALE * (renderCssScale < 0.72 ? 1.16 : 1);
+const tokenScale = () => TOKEN_SCALE;
 
 const mapFrame = () => {
   const points = HEXES.flatMap((hex) => {
