@@ -171,8 +171,8 @@ const pairingPanel = (campaign) => {
       <h3>${escapeHtml(secondOwner?.name)}</h3>
       <div class="campaign-actions">${pickButtons(secondOwner.id, campaign.selection.secondGladiatorId)}</div>
       <div class="campaign-actions">
-        <button type="button" class="count-btn${campaign.selection.secondArmament === 'sword' ? ' is-selected' : ''}" data-campaign="armament" data-owner="${secondOwner.id}" data-armament="sword" ${campaign.selection.firstArmament ? '' : 'disabled'}>Sword</button>
-        <button type="button" class="count-btn${campaign.selection.secondArmament === 'trident' ? ' is-selected' : ''}" data-campaign="armament" data-owner="${secondOwner.id}" data-armament="trident" ${campaign.selection.firstArmament === 'sword' ? '' : 'disabled'}>Trident</button>
+        <button type="button" class="count-btn${campaign.selection.secondArmament === 'sword' ? ' is-selected' : ''}" data-campaign="armament" data-owner="${secondOwner.id}" data-armament="sword" ${campaign.selection.firstArmament && campaign.selection.secondGladiatorId ? '' : 'disabled'}>Sword</button>
+        <button type="button" class="count-btn${campaign.selection.secondArmament === 'trident' ? ' is-selected' : ''}" data-campaign="armament" data-owner="${secondOwner.id}" data-armament="trident" ${campaign.selection.firstArmament === 'sword' && campaign.selection.secondGladiatorId ? '' : 'disabled'}>Trident</button>
       </div>
     </section>
   `;

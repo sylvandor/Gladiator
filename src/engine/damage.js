@@ -155,6 +155,20 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
   return entry;
 };
 
+const recordCampaignKill = (state, gladiator, area) => {
+  if (!gladiator || gladiator.campaignKill) {
+    return;
+  }
+  const hits = Math.max(1, gladiator.woundHits?.[area] ?? 1);
+  gladiator.campaignKill = {
+    area,
+    turn: state.turn ?? 1,
+    hits,
+    kind: hits <= 1 ? 'fast' : 'slow',
+    momentOfTruth: false,
+  };
+};
+
 export const killGladiator = (state, gladiator, reason, rule) => {
   if (gladiator.alive === false) {
     return;
@@ -313,6 +327,7 @@ const applyCriticalEffect = (state, context, code) => {
     return effect;
   }
   if (code === 'K') {
+    recordCampaignKill(state, defender, context.area);
     killGladiator(state, defender, 'Critical hit', '9.5 K');
     effect.note = 'Killed instantly';
     return effect;
@@ -451,6 +466,7 @@ export const resolveWoundCheck = (state, {
   };
 
   if (row.wounds === 'kill') {
+    recordCampaignKill(state, defender, area);
     killGladiator(state, defender, 'Wound severity kill', '9.1');
     detail.killed = true;
     pushLog(state, detail);
