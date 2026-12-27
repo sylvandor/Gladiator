@@ -676,6 +676,7 @@ const SECRET_LOG_TYPES = new Set([
   'phaseOrderPlotted',
   'turnPlotCleared',
   'turnPlotLocked',
+  'proneReplotLocked',
   'combatAllocated',
   'combatAllocationLocked',
 ]);

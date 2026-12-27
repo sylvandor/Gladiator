@@ -18,6 +18,11 @@ export const recoverImpliedByNotation = (notation) => {
   }
 };
 
+export const restoredPlotAssignment = (plot) => ({
+  notation: plot?.notation ?? '',
+  recover: Boolean(plot?.recover),
+});
+
 export const PLAYER_COUNT_OPTIONS = [
   {value: 2, label: '2 Gladiators · Basic 1v1'},
   {value: 3, label: '3 Gladiators'},
