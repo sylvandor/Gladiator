@@ -253,7 +253,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
   return modifiers;
 };
 
-const firstOpponentInFront = (state, attacker, range) => {
+const tossOpponentsInFront = (state, attacker, range) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== attacker.id && gladiator.alive !== false && gladiator.position,
   );
@@ -261,7 +261,17 @@ const firstOpponentInFront = (state, attacker, range) => {
   inFront.sort((left, right) =>
     cubeDistance(attacker.position, left.position) - cubeDistance(attacker.position, right.position),
   );
-  return inFront[0] ?? null;
+  return inFront;
+};
+
+const firstOpponentInFront = (state, attacker, range) =>
+  tossOpponentsInFront(state, attacker, range)[0] ?? null;
+
+const chosenTossTarget = (state, attacker, targetId) => {
+  if (!targetId) {
+    return firstOpponentInFront(state, attacker, 3);
+  }
+  return tossOpponentsInFront(state, attacker, 3).find((target) => target.id === targetId) ?? null;
 };
 
 const swingTarget = (state, attacker) => {
@@ -544,7 +554,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
 
     let target = null;
     if (kind === 'TN') {
-      target = firstOpponentInFront(state, attacker, 3);
+      target = chosenTossTarget(state, attacker, pending.targetId);
     } else if (kind === 'SN') {
       target = swingTarget(state, attacker);
     } else if (kind === 'LN') {

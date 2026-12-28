@@ -5,7 +5,7 @@ import {
   facingToward,
   neighborInDirection,
 } from './hex.js';
-import {heldWeaponItem, holdsWeapon} from './possessions.js';
+import {holdsWeapon, weaponInUse} from './possessions.js';
 
 const normalizeFacing = (facing) => ((facing % 6) + 6) % 6;
 
@@ -16,7 +16,7 @@ export const tridentRangeFor = (gladiator) => {
   if (!holdsWeapon(gladiator)) {
     return 1;
   }
-  const weapon = heldWeaponItem(gladiator);
+  const weapon = weaponInUse(gladiator);
   if (weapon?.kind === 'trident') {
     if (weapon?.useless) {
       return 1;
@@ -30,7 +30,7 @@ export const tridentRangeFor = (gladiator) => {
 };
 
 export const attackRangeFor = (gladiator) => {
-  if (heldWeaponItem(gladiator)?.kind === 'trident' || gladiator?.type === 'retiarius') {
+  if (weaponInUse(gladiator)?.kind === 'trident' || gladiator?.type === 'retiarius') {
     return tridentRangeFor(gladiator);
   }
   return 1;
