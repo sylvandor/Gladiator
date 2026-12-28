@@ -17,6 +17,7 @@ import {handsInUse} from './equipment.js';
 import {beginMomentOfTruth} from './missus.js';
 import {holdsShield, holdsWeapon} from './possessions.js';
 import {executedOrderIsStumble} from './allocation.js';
+import {areEnemies} from './teams.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -742,6 +743,7 @@ export const allocateNetFree = (state, gladiatorId, netFree) => {
 const adjacentArmedOpponent = (state, gladiator) =>
   (state.gladiators ?? []).find((other) =>
     other.id !== gladiator.id
+    && areEnemies(state, gladiator, other)
     && other.alive !== false
     && !other.leftArena
     && !other.appealSitOut

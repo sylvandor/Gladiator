@@ -888,7 +888,32 @@ export const offerCampaignOdds = (state, ownerId, odds) => {
   if (next.mode === CAMPAIGN_MODES.OWNING) {
     checkOwningVictory(next);
   }
-  return next;
+  return cancelPairingIfPairedOwnerEliminated(next);
+};
+
+const cancelPairingIfPairedOwnerEliminated = (state) => {
+  const pairedIds = [state.selection?.firstOwnerId, state.selection?.secondOwnerId].filter(Boolean);
+  const pairedEliminated = pairedIds.some((ownerId) => findPlayer(state, ownerId)?.eliminated);
+  if (!pairedEliminated) {
+    return state;
+  }
+  // Printed rules do not cover a paired owner leaving during betting.
+  // Implementation decision: void the pairing and its wagers without charging anyone.
+  state.bets = {odds: 1, mandatory: [], side: [], oddsOfferedBy: null};
+  state.selection = null;
+  state.pairing = null;
+  if (state.status === 'ended') {
+    return state;
+  }
+  if (activePlayers(state).length >= 2) {
+    state.phase = CAMPAIGN_PHASES.PAIRING;
+    pushLog(state, {
+      type: 'pairingCancelled',
+      reason: 'ownerEliminated',
+      rule: '22.3 / 22.6',
+    });
+  }
+  return state;
 };
 
 const forcedBetForOwner = (state, ownerId) => {
