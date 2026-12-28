@@ -57,6 +57,7 @@ import {
   abandonNet,
   dropGrabbedNet,
   allocateDragCf,
+  lockDragCf,
   serializeGameState,
   setSetupAdvancedGame,
   setSetupCombatMode,
@@ -2518,6 +2519,81 @@ describe('fix-pass multiplayer regressions', () => {
     const view = viewerState(state);
     expect(view.netEscape.allocations.g2.hidden).toBe(true);
     expect(view.netEscape.allocations.g2.netFree).toBeUndefined();
+  });
+
+  it('clears a finished prone replot after the last replotter is dispatched', () => {
+    let state = startedMatch({count: 3, playMode: 'online', advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', neighborInDirection(origin, 1), 4, {posture: 'prone'});
+    state.plotting = {
+      ...state.plotting,
+      revealed: false,
+      stage: 'plotting',
+      locked: {g1: true, g2: true, g3: false},
+      replot: {phase: state.phase, gladiatorIds: ['g3']},
+      currentGladiatorId: null,
+    };
+    state = voluntarySurrender(state, 'g3');
+    expect(state.phaseStep).toBe('missus');
+    state = chooseMissusDispatch(state);
+    if (state.phaseStep === 'missus') {
+      state = continueAfterMissus(state);
+    }
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.plotting.revealed).toBe(true);
+    expect(() => resolveNextPhase(state)).not.toThrow();
+  });
+
+  it('drops drag choices whose target is no longer ensnared or in play', () => {
+    let state = createMatch({
+      seed: 7,
+      playMode: 'online',
+      advancedGame: true,
+      gladiators: Array.from({length: 4}, (_, index) => fighter(index, {
+        type: index % 2 === 0 ? 'retiarius' : 'medium',
+        name: ['Spartacus', 'Crixus', 'Flamma', 'Commodus'][index],
+      })),
+    });
+    const east = neighborInDirection(origin, 1);
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', east, 4, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g4', neighborInDirection(east, 1), 1, {
+      ensnared: true,
+      ensnaredBy: 'g3',
+    });
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    state = lockNetFree(state, 'g2', 0);
+    state = lockNetFree(state, 'g4', 0);
+    expect(state.netEscape.stage).toBe('drag');
+    expect(state.netEscape.drag.g3.targetId).toBe('g4');
+    state = voluntarySurrender(state, 'g4');
+    expect(state.phaseStep).toBe('missus');
+    state = chooseMissusDispatch(state);
+    if (state.phaseStep === 'missus') {
+      state = continueAfterMissus(state);
+    }
+    expect(state.gladiators.find((entry) => entry.id === 'g4').alive).toBe(false);
+    expect(state.phaseStep).toBe('netEscape');
+    expect(state.netEscape.stage).toBe('drag');
+    expect(state.netEscape.drag.g1.targetId).toBe('g2');
+    expect(state.netEscape.drag.g3).toBeUndefined();
+    state = lockDragCf(state, 'g1', 0);
+    expect(state.log.some((entry) => entry.type === 'netDragResolved' && entry.targetId === 'g4')).toBe(false);
+    expect(state.log.some((entry) => entry.type === 'netDragResolved' && entry.targetId === 'g2')).toBe(true);
   });
 });
 

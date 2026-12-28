@@ -3,16 +3,20 @@ import {
   acknowledgeHandoff,
   advanceAiControllers,
   availableCombatFactors,
+  beginCombatPhase,
   chooseAiCombatAction,
   chooseAiCombatAllocation,
   chooseAiPhasePlot,
   chooseAiTurnPlot,
+  commitAiCombatAllocation,
   createMatch,
+  cube,
   dropItem,
   getRedactedStateForPlayer,
   commitAiTurnPlot,
   lockCombatAllocation,
   lockGladiatorPlot,
+  neighborInDirection,
   plotTurnPhaseOrder,
   resolveCombatPhase,
   resolveNextPhase,
@@ -296,6 +300,43 @@ describe('solo AI heuristics', () => {
         + Object.values(choice.allocation.defense).reduce((sum, value) => sum + value, 0);
       expect(spent).toBeLessThanOrEqual(pool.available);
     });
+  });
+
+  it('attacks a legal 9.33 opponent when a 0-CF AI has positional CF against only one of two foes', () => {
+    const origin = cube(0, 0, 0);
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'solo',
+      gladiators: [
+        {type: 'medium', name: 'Spartacus', controller: 'ai', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', controller: 'human', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'light', name: 'Flamma', controller: 'human', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    state = {
+      ...state,
+      gladiators: state.gladiators.map((gladiator) => {
+        if (gladiator.id === 'g1') {
+          return {...gladiator, position: origin, facing: 0, cf: {current: 0, max: 15}, stun: 0};
+        }
+        if (gladiator.id === 'g2') {
+          return {...gladiator, position: neighborInDirection(origin, 5), facing: 2};
+        }
+        return {...gladiator, position: neighborInDirection(origin, 0), facing: 3};
+      }),
+    };
+    state = beginCombatPhase(state).state;
+    const pool = availableCombatFactors(state, 'g1');
+    expect(pool.zeroCfAttackOnly).toBe(true);
+    expect(pool.positionalByTarget.g2).toBe(0);
+    expect(pool.positionalByTarget.g3).toBe(1);
+
+    const choice = chooseAiCombatAllocation(state, 'g1', {rng: createSeededRng(7), style: 'balanced'});
+    const validation = validateAllocation(state, 'g1', choice.allocation);
+    expect(validation.ok, validation.errors.join(' ')).toBe(true);
+    expect(choice.allocation.attacks.every((attack) => attack.targetId === 'g3')).toBe(true);
+    expect(choice.allocation.attacks.reduce((sum, attack) => sum + attack.cf, 0)).toBe(pool.available);
+    expect(() => commitAiCombatAllocation(state, 'g1', {rng: createSeededRng(7), style: 'balanced'})).not.toThrow();
   });
 
   it('changes plotting or allocation tendencies across cautious, balanced, and aggressive styles', () => {
