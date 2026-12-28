@@ -50,6 +50,7 @@ import {
   redactRoomForSeat,
   reduce,
   resolveCombatPhase,
+  resolveNextCombatAttack,
   resolveNextPhase,
   resolvePendingNetAttacks,
   resolveNetAttacksHook,
@@ -72,6 +73,7 @@ import {
   verifySetupShield,
   voluntarySurrender,
   needsNetEscapeWindow,
+  applyCombatCfLossDuringPhase,
 } from '../src/engine/index.js';
 import {resolveNetDrags} from '../src/engine/net.js';
 import {renderVictory} from '../src/ui/app.js';
@@ -2810,6 +2812,136 @@ describe('fix-pass multiplayer regressions', () => {
         expectActionRejected(state, `${name} ${label}`, action);
       });
     });
+  });
+
+  const momentOfTruthOpen = (state) =>
+    Boolean(state.missus) || (state.pending?.momentOfTruthQueue ?? []).length > 0;
+
+  const expectMissusStepInvariant = (state, label) => {
+    if (!momentOfTruthOpen(state)) {
+      expect(state.phaseStep, label).not.toBe('missus');
+    }
+  };
+
+  const onlineAdvance = (state, actionId) => applyOnlineAction({
+    version: 1,
+    status: 'playing',
+    seats: [{seatToken: 'seat-1', gladiatorId: 'g1', playerId: 'p1', joined: true}],
+    state,
+    appliedActionIds: [],
+  }, {
+    seatToken: 'seat-1',
+    expectedVersion: 1,
+    actionId,
+    action: {type: 'advanceStep'},
+  });
+
+  const setupOnlyEnsnared = ({stage = 'freeing'} = {}) => {
+    let state = startedMatch({count: 3, playMode: 'online', advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    if (stage === 'drag') {
+      state = lockNetFree(state, 'g2', 0);
+      expect(state.netEscape.stage).toBe('drag');
+    }
+    return state;
+  };
+
+  const finishMissus = (state, choice) => {
+    if (state.missus?.stage === 'choice') {
+      state = choice === 'appeal' ? chooseMissusAppeal(state) : chooseMissusDispatch(state);
+    } else if (state.missus?.stage === 'appeal') {
+      state = chooseMissusAppeal(state);
+    }
+    if (state.phaseStep === 'missus' && state.missus) {
+      state = continueAfterMissus(state);
+    }
+    return state;
+  };
+
+  it('continues to combat after the only ensnared fighter is removed during net escape', () => {
+    const cases = [
+      ['freeing-dispatch', 'freeing', 'dispatch'],
+      ['freeing-appeal', 'freeing', 'appeal'],
+      ['drag-dispatch', 'drag', 'dispatch'],
+    ];
+    cases.forEach(([label, stage, choice]) => {
+      let state = setupOnlyEnsnared({stage});
+      state = voluntarySurrender(state, 'g2');
+      expect(state.phaseStep, label).toBe('missus');
+      expect(state.missus.resume, label).toBe('netEscape');
+      state = finishMissus(state, choice);
+      expect(state.gladiators.find((entry) => entry.id === 'g2').alive, label).toBe(false);
+      expectMissusStepInvariant(state, label);
+      expect(state.phaseStep, label).toBe('combat');
+      expect(state.netEscape, label).toBeNull();
+      expect(() => onlineAdvance(state, `after-${label}`), label).not.toThrow(/Moment of Truth/);
+    });
+  });
+
+  it('keeps unmatched 8.462 CF loss when 20.3 ignores rear-attack defense', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g1'), state.gladiators.find((entry) => entry.id === 'g2'), 1)).toBe(true);
+    expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g1'), state.gladiators.find((entry) => entry.id === 'g3'), 1)).toBe(false);
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [{area: 2, cf: 3, order: 1, targetId: 'g1'}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g3', {
+      attacks: [{area: 2, cf: 1, order: 1, targetId: 'g1'}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = resolveNextCombatAttack(state);
+    expect(state.combat.results[0].attackerId).toBe('g2');
+    state = applyCombatCfLossDuringPhase(state, 'g1', 3, 'wound');
+    expect(state.combat.defense.g1[2]).toBe(-3);
+    state = resolveCombatPhase(state);
+    const rear = state.combat.results.find((entry) => entry.attackerId === 'g3');
+    expect(rear).toMatchObject({
+      allocatedCf: 1,
+      defenseCf: -3,
+      comparison: 4,
+    });
+  });
+
+  it('still ignores allocated defense against a rear attack under 20.3', () => {
+    let state = startedMatch({count: 3});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [],
+      defense: {1: 0, 2: 2, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g3', {
+      attacks: [{area: 2, cf: 1, order: 1, targetId: 'g1'}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = resolveCombatPhase(state);
+    const rear = state.combat.results.find((entry) => entry.attackerId === 'g3');
+    expect(rear.defenseCf).toBe(0);
+    expect(rear.comparison).toBe(1);
   });
 });
 

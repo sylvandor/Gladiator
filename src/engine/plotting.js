@@ -742,7 +742,20 @@ const resumeSecretPlottingAfterMissus = (state) => {
   return reconcilePlottingAfterFighterRemoved(next);
 };
 
-export const continueAfterMissus = (state) => {
+const momentOfTruthOpen = (state) =>
+  Boolean(state?.missus) || (state?.pending?.momentOfTruthQueue ?? []).length > 0;
+
+const assertMissusStepHasOpenCase = (state) => {
+  if (state?.phaseStep === 'missus' && !momentOfTruthOpen(state)) {
+    throw new Error('The Moment of Truth step cannot remain without a pending or queued case.');
+  }
+  return state;
+};
+
+export const continueAfterMissus = (state) =>
+  assertMissusStepHasOpenCase(continueAfterMissusUnlocked(state));
+
+const continueAfterMissusUnlocked = (state) => {
   let next = clone(state);
   if (next.status === 'ended') {
     next.missus = null;
