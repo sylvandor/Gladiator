@@ -47,7 +47,9 @@ export const voluntarySurrender = (state, gladiatorId) => {
       reason: 'voluntary',
       resume: !next.plotting?.revealed
         ? 'plotting'
-        : ((next.phaseStep === 'combat' || next.combat) ? 'combat' : 'movement'),
+        : (next.phaseStep === 'netEscape' || next.netEscape)
+          ? 'netEscape'
+          : ((next.phaseStep === 'combat' || next.combat) ? 'combat' : 'movement'),
     });
     return next;
   }

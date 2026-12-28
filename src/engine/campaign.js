@@ -979,9 +979,17 @@ export const placeSideBet = (state, {
   if (!backer || !layer || backerId === layerId) {
     throw new Error('A side bet needs two different owners.');
   }
+  if (backer.eliminated || layer.eliminated) {
+    throw new Error('Eliminated owners cannot place or take part in side bets (22.6).');
+  }
   if (amount < 1) {
     throw new Error('Side bets must be at least 1 sesterce.');
   }
+  const numericOdds = Number(odds);
+  if (!Number.isFinite(numericOdds) || numericOdds <= 0) {
+    throw new Error('Side-bet odds must be a finite number greater than zero.');
+  }
+  odds = numericOdds;
   const reservedFor = (playerId) => {
     const mandatory = (next.bets?.mandatory ?? []).find((bet) => bet.ownerId === playerId);
     const paired = [next.selection?.firstOwnerId, next.selection?.secondOwnerId].includes(playerId);

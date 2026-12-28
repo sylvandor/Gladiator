@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {
   acknowledgeMissusVerdict,
   advanceAiControllers,
+  advancePhase,
   applyMultiOpponentPivots,
   applyOnlineAction,
   availableCombatFactors,
@@ -47,6 +48,7 @@ import {
   resolveCombatPhase,
   resolveNextPhase,
   resolvePendingNetAttacks,
+  resolveNetAttacksHook,
   serializeGameState,
   setSetupAdvancedGame,
   setSetupCombatMode,
@@ -1886,6 +1888,76 @@ describe('fix-pass multiplayer regressions', () => {
     expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g3'), state.gladiators.find((entry) => entry.id === 'g1'), 2)).toBe(true);
     const pivots = applyMultiOpponentPivots(state);
     expect(pivots.find((entry) => entry.gladiatorId === 'g1')?.rule).toBe('20.1');
+  });
+
+  it('resumes net escape after an Advanced surrender dispatch without replaying movement', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    const twoSouth = neighborInDirection(south, 3);
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 3);
+    state = plotPhaseOrder(state, 'g1', 'X');
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = plotPhaseOrder(state, 'g3', 'F');
+    state = executeMovementStep(state);
+    state = advancePhase(state);
+    expect(state.phaseStep).toBe('netEscape');
+    expect(cubeEquals(state.gladiators.find((entry) => entry.id === 'g3').position, twoSouth)).toBe(true);
+    const afterMove = {...state.gladiators.find((entry) => entry.id === 'g3').position};
+    const moved = state.gladiators.find((entry) => entry.id === 'g3').phasesMovedThisTurn;
+    state = voluntarySurrender(state, 'g3');
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus.resume).toBe('netEscape');
+    state = chooseMissusDispatch(state);
+    if (state.phaseStep === 'missus') {
+      state = continueAfterMissus(state);
+    }
+    expect(state.phaseStep).toBe('netEscape');
+    expect(cubeEquals(state.gladiators.find((entry) => entry.id === 'g3').position, afterMove)).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === 'g3').phasesMovedThisTurn).toBe(moved);
+  });
+
+  it('keeps a dead prone body as a backward-stumble obstacle (14.2)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', south, 0, {
+      alive: false,
+      conscious: false,
+      posture: 'prone',
+    });
+    state = placeFacing(state, 'g3', neighborInDirection(north, 0), 3);
+    state = plotPhaseOrder(state, 'g1', 'B');
+    state = plotPhaseOrder(state, 'g3', 'X');
+    state = executeMovementStep(state);
+    expect(state.log.some((entry) =>
+      entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === 'g1',
+    )).toBe(true);
+  });
+
+  it('lets the player choose a legal net-toss target when more than one is in front (17.3)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    const twoNorth = neighborInDirection(north, 0);
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', twoNorth, 3);
+    state = plotPhaseOrder(state, 'g1', {notation: 'X(TN)', targetId: 'g3'});
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = plotPhaseOrder(state, 'g3', 'X');
+    expect(state.plots.g1[state.phase].targetId).toBe('g3');
+    state = executeMovementStep(state);
+    expect(state.pending.netActions[0].targetId).toBe('g3');
+    state = resolveNetAttacksHook(state);
+    expect(state.log.find((entry) => entry.type === 'netAttackResolved')?.targetId).toBe('g3');
   });
 });
 

@@ -10,6 +10,7 @@ import {
   availableCombatFactors,
   beginCombatPhase,
   beginNetEscapeWindow,
+  attackRangeFor,
   canAttackTarget,
   canPlotNetAttack,
   canStartMatch,
@@ -1241,6 +1242,53 @@ describe('fix-pass net and trident regressions', () => {
     state = throwHeldItem(state, {gladiatorId: 'g1', kind: 'weapon', direction: 4, area: 2});
     expect(holdsWeapon(state.gladiators[0])).toBe(true);
     expect(state.combat.attacks.find((attack) => attack.attackerId === 'g1')?.cancelled).toBeFalsy();
+  });
+
+  it('uses a usable spare weapon for range when the held primary is a useless trident fragment (18.6)', () => {
+    let state = startedMatch();
+    state = placeFacing(state, 'g1', origin, 0, {
+      net: {held: false, dropped: true},
+      weapon: {kind: 'trident', held: true, dropped: false, broken: true, damaged: true, useless: true},
+      spareWeapon: {kind: 'trident', held: true, dropped: false, broken: false, damaged: false, useless: false},
+    });
+    state = placeFacing(state, 'g2', twoNorth, 3);
+    expect(holdsWeapon(state.gladiators[0])).toBe(true);
+    expect(attackRangeFor(state.gladiators[0])).toBe(2);
+    expect(canAttackTarget(state.gladiators[0], state.gladiators[1])).toBe(true);
+
+    state.gladiators[0].spareWeapon = {kind: 'sword', held: true, dropped: false};
+    expect(attackRangeFor(state.gladiators[0])).toBe(1);
+    expect(canAttackTarget(state.gladiators[0], state.gladiators[1])).toBe(false);
+  });
+
+  it('honors a chosen legal net-toss target and keeps the nearest default (17.3)', () => {
+    let state = createMatch({
+      seed: 1981,
+      gladiators: [
+        {type: 'retiarius', name: 'Retiarius', overrides: {armorRoll: 4, characteristics}},
+        {type: 'medium', name: 'Near', overrides: {armorRoll: 4, characteristics}},
+        {type: 'medium', name: 'Far', overrides: {armorRoll: 4, characteristics}},
+      ],
+    });
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', twoNorth, 3);
+    const toss = (source) => pendingNet(JSON.parse(JSON.stringify(source)), '(TN)', {
+      executed: {
+        g1: {1: {notation: 'X(TN)', startPosition: origin, position: origin, startFacing: 0, facing: 0, path: [origin]}},
+        g2: {1: {notation: 'X', startPosition: north, position: north, startFacing: 3, facing: 3, path: [north]}},
+        g3: {1: {notation: 'X', startPosition: twoNorth, position: twoNorth, startFacing: 3, facing: 3, path: [twoNorth]}},
+      },
+    });
+
+    const chosen = toss(state);
+    chosen.pending.netActions[0].targetId = 'g3';
+    resolvePendingNetAttacks(chosen, diceRng([1, 1, 1]));
+    expect(chosen.log.find((entry) => entry.type === 'netAttackResolved')?.targetId).toBe('g3');
+
+    const nearest = toss(state);
+    resolvePendingNetAttacks(nearest, diceRng([1, 1, 1]));
+    expect(nearest.log.find((entry) => entry.type === 'netAttackResolved')?.targetId).toBe('g2');
   });
 
   it('cancels later two-hex attacks after a trident break promotes a spare sword (18.2)', () => {

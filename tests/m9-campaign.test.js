@@ -905,4 +905,68 @@ describe('M9 Campaign Codex review regressions', () => {
     expect(campaign.winnerId).toBeNull();
     expect(campaign.victory.reason).toBe('noActiveOwners');
   });
+
+  it('excludes eliminated owners from side bets and the side-bet selectors (22.6)', () => {
+    let campaign = createCampaign({seed: 3, mode: 'owning', playerCount: 4, matchLimit: 8});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const spectators = campaign.players.filter((player) => player.id !== firstOwner && player.id !== secondOwner);
+    const eliminated = spectators[0];
+    const remaining = spectators[1];
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    const eliminatedOwner = campaign.players.find((player) => player.id === eliminated.id);
+    eliminatedOwner.eliminated = true;
+    eliminatedOwner.sesterces = 4000;
+    expect(() => placeSideBet(campaign, {
+      backerId: eliminated.id,
+      layerId: remaining.id,
+      gladiatorId: second.id,
+      amount: 50,
+      odds: 1,
+    })).toThrow(/eliminated|cannot bet|side bet/i);
+    expect(() => placeSideBet(campaign, {
+      backerId: remaining.id,
+      layerId: eliminated.id,
+      gladiatorId: second.id,
+      amount: 50,
+      odds: 1,
+    })).toThrow(/eliminated|cannot bet|side bet/i);
+    const root = {innerHTML: ''};
+    renderCampaignView(root, campaign);
+    const side = root.innerHTML.split('Side bet')[1] ?? '';
+    expect(side).not.toContain(eliminated.name);
+    expect(side).toContain(remaining.name);
+  });
+
+  it('rejects side-bet odds that are zero, negative, or not a finite number', () => {
+    let campaign = createCampaign({seed: 3, mode: 'owning', playerCount: 3, matchLimit: 8});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const spectator = campaign.players.find((player) => player.id !== firstOwner && player.id !== secondOwner);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    const attempt = (odds) => placeSideBet(campaign, {
+      backerId: spectator.id,
+      layerId: firstOwner,
+      gladiatorId: second.id,
+      amount: 50,
+      odds,
+    });
+    expect(() => attempt(0)).toThrow(/odds/i);
+    expect(() => attempt(-2)).toThrow(/odds/i);
+    expect(() => attempt(Number.NaN)).toThrow(/odds/i);
+    expect(() => attempt(Number.POSITIVE_INFINITY)).toThrow(/odds/i);
+    expect(attempt(2).bets.side).toHaveLength(1);
+  });
 });
