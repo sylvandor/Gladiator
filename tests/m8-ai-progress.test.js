@@ -1,11 +1,17 @@
 import {describe, expect, it} from 'vitest';
 import {
   advanceAiControllers,
+  applyOnlineAction,
   chooseMissusAppeal,
   chooseMissusDispatch,
+  commitAiCombatAllocation,
+  commitAiNetEscape,
+  commitAiTurnPlot,
   continueAfterMissus,
   createMatch,
+  createOnlineRoom,
   createSeededRng,
+  joinOnlineRoom,
   resolveCombatPhase,
   resolveNextPhase,
   voluntarySurrender,
@@ -64,6 +70,15 @@ const maybeSurrender = (state, step, rng) => {
   }
 };
 
+const momentOfTruthOpen = (state) =>
+  Boolean(state.missus) || (state.pending?.momentOfTruthQueue ?? []).length > 0;
+
+const assertMissusStepInvariant = (state, seed, step) => {
+  if (!momentOfTruthOpen(state) && state.phaseStep === 'missus') {
+    throw new Error(`Match ${seed} left the Moment of Truth step with no pending or queued case at step ${step}`);
+  }
+};
+
 const playUntilProgressStops = (state, {seed, surrenderRng, limit = 700}) => {
   let next = state;
   let last = fingerprint(next);
@@ -93,6 +108,7 @@ const playUntilProgressStops = (state, {seed, surrenderRng, limit = 700}) => {
       next = resolveNextPhase(next);
     }
 
+    assertMissusStepInvariant(next, seed, step);
     const current = fingerprint(next);
     if (current === last) {
       stalled += 1;
@@ -105,6 +121,116 @@ const playUntilProgressStops = (state, {seed, surrenderRng, limit = 700}) => {
     }
   }
   return next;
+};
+
+const ONLINE_CODES = ['GLAD-7K2M', 'GLAD-8N3P', 'GLAD-9Q4R', 'GLAD-2S5T', 'GLAD-3U6V', 'GLAD-4W7X'];
+
+const onlineRoomFromMatch = (state, seed, code) => {
+  let room = createOnlineRoom({
+    code,
+    matchOptions: {
+      seed,
+      playMode: 'online',
+      advancedGame: state.advancedGame,
+      gladiators: state.gladiators.map((gladiator, index) => ({
+        id: gladiator.id,
+        playerId: `p${index + 1}`,
+        name: gladiator.name,
+        type: gladiator.type,
+        controller: 'ai',
+        overrides: {armorRoll: 4, characteristics},
+      })),
+    },
+  });
+  for (let index = 1; index < state.gladiators.length; index += 1) {
+    room = joinOnlineRoom(room).room;
+  }
+  room.state = {
+    ...room.state,
+    gladiators: room.state.gladiators.map((gladiator) => ({...gladiator, controller: 'ai'})),
+  };
+  return room;
+};
+
+const applyOnlineAdvance = (room, actionId) => applyOnlineAction(room, {
+  seatToken: room.seats[0].seatToken,
+  expectedVersion: room.version,
+  actionId,
+  action: {type: 'advanceStep'},
+}).room;
+
+const driveOnlineAiChoices = (state, {seed, step}) => {
+  let next = state;
+  if (next.phaseStep === 'missus' && next.missus && !next.missus.resolved) {
+    return advanceAiControllers(next, {rng: createSeededRng(seed + step + 13)});
+  }
+  if (!next.plotting?.revealed && next.plotting?.stage === 'plotting') {
+    livingIds(next).forEach((gladiatorId) => {
+      if (!next.plotting.locked?.[gladiatorId]) {
+        next = commitAiTurnPlot(next, gladiatorId, {rng: createSeededRng(seed + step)});
+      }
+    });
+  }
+  if (next.phaseStep === 'netEscape' && next.netEscape) {
+    const pending = next.netEscape.stage === 'drag'
+      ? Object.keys(next.netEscape.drag ?? {}).filter((id) => !next.netEscape.drag[id]?.locked)
+      : livingIds(next).filter((id) => next.gladiators.find((gladiator) => gladiator.id === id)?.ensnared
+        && !next.netEscape.locked?.[id]);
+    pending.forEach((gladiatorId) => {
+      next = commitAiNetEscape(next, gladiatorId);
+    });
+  }
+  if (next.phaseStep === 'combat' && next.combat && !next.combat.revealed && next.combat.stage !== 'resolved') {
+    const engagedIds = [...new Set((next.combat.engagements ?? []).flatMap((engagement) => engagement.gladiatorIds ?? []))];
+    engagedIds.forEach((gladiatorId) => {
+      const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
+      if (
+        gladiator
+        && gladiator.alive !== false
+        && !gladiator.leftArena
+        && !gladiator.appealSitOut
+        && gladiator.conscious !== false
+        && !next.combat.locked?.[gladiatorId]
+      ) {
+        next = commitAiCombatAllocation(next, gladiatorId, {rng: createSeededRng(seed + step + 7)});
+      }
+    });
+  }
+  if (next.phaseStep === 'combat' && next.combat?.stage === 'resolved') {
+    next = advanceAiControllers(next, {rng: createSeededRng(seed + step + 31)});
+  }
+  return next;
+};
+
+const playOnlineUntilProgressStops = (room, {seed, surrenderRng, limit = 700}) => {
+  let nextRoom = room;
+  let last = fingerprint(nextRoom.state);
+  let stalled = 0;
+  for (let step = 1; step <= limit && nextRoom.state.status !== 'ended'; step += 1) {
+    let state = maybeSurrender(nextRoom.state, step, surrenderRng);
+    state = driveOnlineAiChoices(state, {seed, step});
+    nextRoom = {...nextRoom, state};
+    assertMissusStepInvariant(nextRoom.state, seed, step);
+    const canAdvance = nextRoom.state.status !== 'ended' && (
+      (nextRoom.state.phaseStep === 'missus' && (nextRoom.state.missus?.stage === 'verdict' || nextRoom.state.missus?.resolved))
+      || (nextRoom.state.plotting?.revealed && nextRoom.state.phaseStep !== 'netEscape' && nextRoom.state.phaseStep !== 'missus'
+        && !(nextRoom.state.phaseStep === 'combat' && nextRoom.state.combat && !nextRoom.state.combat.revealed))
+    );
+    if (canAdvance) {
+      nextRoom = applyOnlineAdvance(nextRoom, `adv-${seed}-${step}`);
+    }
+    const current = fingerprint(nextRoom.state);
+    if (current === last) {
+      stalled += 1;
+      if (stalled >= 3) {
+        throw new Error(`Online match ${seed} stopped making progress at step ${step}: ${current}`);
+      }
+    } else {
+      stalled = 0;
+      last = current;
+    }
+  }
+  return nextRoom.state;
 };
 
 describe('seeded multiplayer AI progress', () => {
@@ -125,6 +251,18 @@ describe('seeded multiplayer AI progress', () => {
         surrenderRng: createSeededRng(seed + 900),
       });
       expect(finished.status, `seed ${seed} ${count}p ${advancedGame ? 'advanced' : 'basic'} ended`).toBe('ended');
+    });
+  });
+
+  it('keeps 3- and 4-player Basic and Advanced matches moving through the online advance path', {timeout: 30000}, () => {
+    cases.forEach(({seed, count, advancedGame}, index) => {
+      const started = startAiMatch({seed, count, advancedGame});
+      const room = onlineRoomFromMatch({...started, advancedGame, gladiators: started.gladiators}, seed, ONLINE_CODES[index]);
+      const finished = playOnlineUntilProgressStops(room, {
+        seed,
+        surrenderRng: createSeededRng(seed + 900),
+      });
+      expect(finished.status, `online seed ${seed} ${count}p ${advancedGame ? 'advanced' : 'basic'} ended`).toBe('ended');
     });
   });
 });
