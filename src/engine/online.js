@@ -278,11 +278,12 @@ const writeTurnPlot = (state, gladiatorId, plots = {}) => {
     }
     const notation = typeof entry === 'string' ? entry : (entry.notation ?? '');
     const recover = Boolean(typeof entry === 'object' && entry.recover);
+    const targetId = typeof entry === 'object' ? (entry.targetId ?? null) : null;
     next = plotTurnPhaseOrder(
       next,
       gladiatorId,
       phase,
-      recover ? {notation, recover: true} : notation,
+      recover || targetId ? {notation, recover, targetId} : notation,
     );
   }
   return next;
@@ -378,6 +379,7 @@ export const applyOnlineAction = (room, {
           {
             notation: action.notation ?? action.payload?.notation ?? action.payload?.order ?? '',
             recover: Boolean(action.recover ?? action.payload?.recover),
+            targetId: action.targetId ?? action.payload?.targetId ?? null,
           },
         );
         break;

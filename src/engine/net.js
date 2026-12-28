@@ -872,6 +872,39 @@ export const resolveNetEscapes = (state) => {
   return next;
 };
 
+export const resumeNetEscapeAfterMissus = (state) => {
+  if (!needsNetEscapeWindow(state)) {
+    return leaveNetEscapeWindow(state);
+  }
+  state.phaseStep = 'netEscape';
+  if (!state.netEscape) {
+    return beginNetEscapeWindow(state);
+  }
+  const trappedIds = new Set(ensnaredGladiators(state).map((gladiator) => gladiator.id));
+  Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
+    if (!trappedIds.has(id)) {
+      delete state.netEscape.allocations[id];
+      delete state.netEscape.locked[id];
+    }
+  });
+  trappedIds.forEach((id) => {
+    state.netEscape.allocations[id] = state.netEscape.allocations[id] ?? {netFree: 0, locked: false};
+    state.netEscape.locked[id] = Boolean(state.netEscape.locked[id]);
+  });
+  if (state.netEscape.stage === 'drag') {
+    Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
+      const retiarius = findGladiator(state, id);
+      if (!retiarius || retiarius.alive === false || retiarius.leftArena) {
+        delete state.netEscape.drag[id];
+      }
+    });
+    if (Object.keys(state.netEscape.drag).length === 0) {
+      return leaveNetEscapeWindow(state);
+    }
+  }
+  return startNetEscapeAllocationTurn(state);
+};
+
 const leaveNetEscapeWindow = (state) => {
   state.netEscape = null;
   if (state.phaseStep !== 'missus') {

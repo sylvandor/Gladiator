@@ -20,6 +20,8 @@ import {
   validateOrder,
   validateTurnPlot,
   verifySetupShield,
+  cubeDistance,
+  isInCombatFront,
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {
@@ -76,6 +78,7 @@ const emptyDraftOrder = () => ({
   kick: null,
   net: null,
   layHex: null,
+  targetId: null,
 });
 
 const notationFromDraft = (draft) => {
@@ -372,6 +375,39 @@ export const startApp = () => {
     const rn = document.querySelector('[data-special="RN"]');
     if (rn) {
       rn.disabled = Boolean(actor?.ensnared);
+    }
+    const tossRoot = document.getElementById('net-toss-targets');
+    if (tossRoot) {
+      const tossActor = isSecretPlay(game) ? currentPlotter(game) : actor;
+      const targets = tossActor?.position
+        ? (game.gladiators ?? [])
+          .filter((gladiator) =>
+            gladiator.id !== tossActor.id
+            && gladiator.alive !== false
+            && !gladiator.leftArena
+            && !gladiator.appealSitOut
+            && gladiator.position
+            && isInCombatFront(tossActor, gladiator, 3),
+          )
+          .sort((left, right) =>
+            cubeDistance(tossActor.position, left.position) - cubeDistance(tossActor.position, right.position),
+          )
+        : [];
+      const showTargets = orderDraft.net === 'TN' && targets.length > 1;
+      tossRoot.hidden = !showTargets;
+      if (showTargets) {
+        if (!targets.some((target) => target.id === orderDraft.targetId)) {
+          orderDraft.targetId = targets[0].id;
+        }
+        tossRoot.innerHTML = targets.map((target) => `
+          <button type="button" data-toss-target="${escapeHtml(target.id)}" class="${target.id === orderDraft.targetId ? 'is-selected' : ''}">
+            Toss at ${escapeHtml(target.name)}
+          </button>
+        `).join('');
+      } else {
+        tossRoot.innerHTML = '';
+        orderDraft.targetId = orderDraft.net === 'TN' ? (targets[0]?.id ?? null) : null;
+      }
     }
     preview.textContent = `Draft: ${notationFromDraft(orderDraft) || '—'}`;
   };
@@ -713,6 +749,7 @@ export const startApp = () => {
         phase: selectedPhase,
         notation,
         recover,
+        targetId: orderDraft.targetId,
       }).catch((error) => {
         plotHistory.pop();
         showHint(error.message);
@@ -727,6 +764,7 @@ export const startApp = () => {
           phase: selectedPhase,
           notation,
           recover,
+          targetId: orderDraft.targetId,
         },
       }));
     } catch (error) {
@@ -1269,6 +1307,7 @@ export const startApp = () => {
             phase: last.phase,
             notation: restored.notation,
             recover: restored.recover,
+            targetId: restored.targetId,
           },
         });
         recoverDraft = restored.recover;
@@ -1411,10 +1450,20 @@ export const startApp = () => {
       refreshArenaPreview();
       return;
     }
+    if (button.dataset.tossTarget) {
+      orderDraft.targetId = button.dataset.tossTarget;
+      syncOrderButtons();
+      refreshDraftHint();
+      refreshArenaPreview();
+      return;
+    }
     if (button.dataset.special) {
       orderDraft.net = orderDraft.net === button.dataset.special ? null : button.dataset.special;
       if (orderDraft.net !== 'LN') {
         orderDraft.layHex = null;
+      }
+      if (orderDraft.net !== 'TN') {
+        orderDraft.targetId = null;
       }
       syncOrderButtons();
       refreshDraftHint();
@@ -1444,6 +1493,7 @@ export const startApp = () => {
           gladiatorId: gladiator.id,
           notation,
           recover: recoverDraft || recoverImpliedByNotation(notation),
+          targetId: orderDraft.targetId,
         },
       });
       showHint('');

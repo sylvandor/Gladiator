@@ -311,6 +311,7 @@ export {
   resolvePendingNetAttacks,
   needsNetEscapeWindow,
   beginNetEscapeWindow,
+  resumeNetEscapeAfterMissus,
   acknowledgeNetEscapeHandoff,
   allocateNetFree,
   lockNetFree,

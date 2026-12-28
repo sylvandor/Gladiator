@@ -21,6 +21,7 @@ export const recoverImpliedByNotation = (notation) => {
 export const restoredPlotAssignment = (plot) => ({
   notation: plot?.notation ?? '',
   recover: Boolean(plot?.recover),
+  targetId: plot?.targetId ?? null,
 });
 
 export const AI_PROGRESS_FAILED = 'AI_PROGRESS_FAILED';

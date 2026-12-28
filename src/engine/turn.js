@@ -144,6 +144,7 @@ const normalizePlotInput = (orderInput) => {
   return {
     notation: order.notation,
     recover: Boolean(orderInput.recover) || order.family === 'R',
+    targetId: orderInput.targetId ?? null,
   };
 };
 
@@ -173,6 +174,7 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   next.plots[gladiatorId][next.phase] = {
     notation: validation.order.notation,
     recover: input.recover || validation.order.family === 'R',
+    targetId: validation.order.net === '(TN)' ? (input.targetId ?? null) : null,
     plottedAt: {turn: next.turn, phase: next.phase},
   };
   next.log = [
@@ -342,10 +344,12 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
     });
   }
   if (order.net) {
+    const plotted = plottedOrder(state, gladiator.id);
     state.pending.netActions.push({
       gladiatorId: gladiator.id,
       action: order.net,
       layHex: order.layHex,
+      targetId: order.net === '(TN)' ? (plotted?.targetId ?? null) : null,
       hook: 'M8',
       rule: '4.35 / 17',
     });
