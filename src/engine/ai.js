@@ -596,44 +596,88 @@ const areaThreat = (gladiator, area) => {
 
 const halfCap = (available) => (available === 1 ? 1 : Math.floor(available / 2));
 
-const legalFallbackAllocation = (state, gladiatorId, preferredArea = 2) => {
+const emptyCombatAllocation = () => ({attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}});
+
+const targetAttackLimit = (pool, targetId) =>
+  Math.max(0, (pool.base ?? 0) + Math.max(0, pool.positionalByTarget?.[targetId] ?? 0));
+
+const legalAttackOpponents = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
-  const opponent = opponentOf(state, gladiatorId) ?? nearestOpponent(state, gladiator);
   const pool = availableCombatFactors(state, gladiatorId);
-  const canAttack = canAttackTarget(gladiator, opponent);
-  const cap = halfCap(pool.available);
-  const empty = {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}};
-  if (pool.zeroCfAttackOnly && canAttack && pool.available > 0) {
-    const attacks = [];
-    let remaining = pool.available;
-    [preferredArea, 1, 2, 3, 4, 5].forEach((area) => {
-      if (remaining <= 0 || attacks.some((attack) => attack.area === area)) {
-        return;
+  return opponentsOf(state, gladiatorId).filter((opponent) =>
+    canAttackTarget(gladiator, opponent) && targetAttackLimit(pool, opponent.id) > 0,
+  );
+};
+
+const spendAttackOnly = (available, targetId, preferredArea = 2) => {
+  const cap = halfCap(available);
+  const attacks = [];
+  let remaining = available;
+  [preferredArea, 1, 2, 3, 4, 5].forEach((area) => {
+    if (remaining <= 0 || cap < 1 || attacks.some((attack) => attack.area === area)) {
+      return;
+    }
+    const cf = Math.min(cap, remaining);
+    attacks.push({area, cf, order: attacks.length + 1, targetId});
+    remaining -= cf;
+  });
+  return {attacks, defense: emptyCombatAllocation().defense};
+};
+
+const validatedAllocation = (state, gladiatorId, allocation) => {
+  const checked = validateAllocation(state, gladiatorId, allocation);
+  return checked.ok ? checked.allocation : null;
+};
+
+const guaranteedLegalAllocation = (state, gladiatorId, preferredArea = 2) => {
+  const gladiator = findGladiator(state, gladiatorId);
+  const pool = availableCombatFactors(state, gladiatorId);
+  const targets = legalAttackOpponents(state, gladiatorId);
+  const empty = emptyCombatAllocation();
+
+  if (pool.available > 0) {
+    for (const target of targets) {
+      const limit = targetAttackLimit(pool, target.id);
+      if (pool.zeroCfAttackOnly && limit < pool.available) {
+        continue;
       }
-      const cf = Math.min(cap, remaining);
-      attacks.push({area, cf, order: attacks.length + 1});
-      remaining -= cf;
-    });
-    return validateAllocation(state, gladiatorId, {attacks, defense: empty.defense}).allocation;
-  }
-  if (canAttack && pool.available > 0) {
-    const cf = Math.min(cap, Math.max(1, Math.floor(pool.available / 2) || 1));
-    const drafted = {
-      attacks: [{area: preferredArea, cf, order: 1}],
-      defense: distributeDefense(Math.max(0, pool.available - cf), gladiator, STYLE_PROFILES.balanced),
-    };
-    const checked = validateAllocation(state, gladiatorId, drafted);
-    if (checked.ok) {
-      return checked.allocation;
+      if (pool.zeroCfAttackOnly) {
+        const checked = validatedAllocation(
+          state,
+          gladiatorId,
+          spendAttackOnly(pool.available, target.id, preferredArea),
+        );
+        if (checked) {
+          return checked;
+        }
+        continue;
+      }
+      const cap = halfCap(Math.min(pool.available, limit));
+      const cf = Math.min(cap, Math.max(1, Math.floor(pool.available / 2) || 1));
+      if (cf >= 1) {
+        const drafted = {
+          attacks: [{area: preferredArea, cf, order: 1, targetId: target.id}],
+          defense: distributeDefense(Math.max(0, pool.available - cf), gladiator, STYLE_PROFILES.balanced),
+        };
+        const checked = validatedAllocation(state, gladiatorId, drafted);
+        if (checked) {
+          return checked;
+        }
+      }
     }
   }
+
   const defenseOnly = {
     attacks: [],
     defense: distributeDefense(Math.min(pool.available, pool.defenseMax), gladiator, STYLE_PROFILES.balanced),
   };
-  const defenseCheck = validateAllocation(state, gladiatorId, defenseOnly);
-  return defenseCheck.ok ? defenseCheck.allocation : empty;
+  return validatedAllocation(state, gladiatorId, defenseOnly)
+    ?? validatedAllocation(state, gladiatorId, empty)
+    ?? empty;
 };
+
+const legalFallbackAllocation = (state, gladiatorId, preferredArea = 2) =>
+  guaranteedLegalAllocation(state, gladiatorId, preferredArea);
 
 const distributeDefense = (amount, gladiator, profile) => {
   const defense = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
@@ -659,22 +703,32 @@ const distributeDefense = (amount, gladiator, profile) => {
 export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
   const redacted = redactedForAi(state, gladiatorId);
   const gladiator = findGladiator(redacted, gladiatorId);
-  const engaged = opponentsOf(redacted, gladiatorId).filter((entry) => canAttackTarget(gladiator, entry));
+  const engaged = legalAttackOpponents(redacted, gladiatorId);
   const opponent = engaged[0] ?? opponentOf(redacted, gladiatorId) ?? nearestOpponent(redacted, gladiator);
   const pool = availableCombatFactors(redacted, gladiatorId);
   const profile = profileFor(redacted, gladiatorId, options.style);
   const rng = aiRngFor(redacted, gladiatorId, options.rng);
-  const canAttack = engaged.length > 0 || canAttackTarget(gladiator, opponent);
+  const canAttack = engaged.length > 0;
   const cap = halfCap(pool.available);
   const allocation = {attacks: [], defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0}};
+  const style = resolveAiStyle(options.style ?? gladiator.aiStyle);
 
   if (pool.available <= 0) {
-    return {allocation, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+    return {
+      allocation: validatedAllocation(redacted, gladiatorId, allocation) ?? guaranteedLegalAllocation(redacted, gladiatorId),
+      style,
+      redacted: true,
+    };
   }
 
   if (!canAttack) {
     allocation.defense = distributeDefense(Math.min(pool.available, pool.defenseMax), gladiator, profile);
-    return {allocation, style: resolveAiStyle(options.style ?? gladiator.aiStyle), redacted: true};
+    return {
+      allocation: validatedAllocation(redacted, gladiatorId, allocation)
+        ?? guaranteedLegalAllocation(redacted, gladiatorId),
+      style,
+      redacted: true,
+    };
   }
 
   if (engaged.length > 1) {
@@ -711,10 +765,13 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
     if (multiCheck.ok) {
       return {
         allocation: multiCheck.allocation,
-        style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+        style,
         redacted: true,
       };
     }
+    allocation.attacks = [];
+    allocation.defense = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+    allocation.twentyFiveDrmOrder = null;
   }
 
   let attackBudget = pool.zeroCfAttackOnly
@@ -771,17 +828,16 @@ export const chooseAiCombatAllocation = (state, gladiatorId, options = {}) => {
 
   const validation = validateAllocation(redacted, gladiatorId, allocation);
   if (!validation.ok) {
-    const fallback = legalFallbackAllocation(redacted, gladiatorId, rankedAreas[0]?.area ?? 2);
     return {
-      allocation: fallback,
-      style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+      allocation: legalFallbackAllocation(redacted, gladiatorId, rankedAreas[0]?.area ?? 2),
+      style,
       redacted: true,
     };
   }
 
   return {
     allocation: validation.allocation,
-    style: resolveAiStyle(options.style ?? gladiator.aiStyle),
+    style,
     redacted: true,
   };
 };
@@ -947,11 +1003,23 @@ export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
 
 export const commitAiCombatAllocation = (state, gladiatorId, options = {}) => {
   let next = state;
-  if (next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff') {
+  if (next.combat?.stage === 'handoff') {
     next = acknowledgeCombatHandoff(next);
   }
   const choice = chooseAiCombatAllocation(next, gladiatorId, options);
-  next = lockCombatAllocation(next, gladiatorId, choice.allocation);
+  try {
+    next = lockCombatAllocation(next, gladiatorId, choice.allocation);
+  } catch (error) {
+    console.error({
+      code: 'AI_COMBAT_ALLOCATION_REJECTED',
+      errorClass: error?.name ?? 'Error',
+    });
+    next = lockCombatAllocation(
+      next,
+      gladiatorId,
+      guaranteedLegalAllocation(next, gladiatorId),
+    );
+  }
   next.log = [
     ...(next.log ?? []),
     {
@@ -1118,13 +1186,13 @@ export const advanceAiControllers = (state, options = {}) => {
       next = commitAiNetEscape(next, pendingId);
       continue;
     }
-    if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff' || next.plotting?.stage === 'netEscapeHandoff' || next.combat?.stage === 'handoff' || next.netEscape?.handoff)) {
+    if (isSecretPlayMode(next) && (next.plotting?.stage === 'handoff' || next.plotting?.stage === 'netEscapeHandoff' || next.combat?.stage === 'handoff' || next.netEscape?.handoff)) {
       if (!shouldSkipHandoff(next)) {
         return next;
       }
       next = next.netEscape?.handoff || next.plotting?.stage === 'netEscapeHandoff'
         ? acknowledgeNetEscapeHandoff(next)
-        : next.combat?.stage === 'handoff' || next.plotting?.stage === 'combatHandoff'
+        : next.combat?.stage === 'handoff'
           ? acknowledgeCombatHandoff(next)
           : acknowledgeHandoff(next);
       continue;
