@@ -806,7 +806,7 @@ export const chooseAiCombatAction = (state, gladiatorId, options = {}) => {
   const rng = aiRngFor(redacted, gladiatorId, options.rng);
   const style = resolveAiStyle(options.style ?? gladiator.aiStyle);
 
-  if (!gladiator || gladiator.alive === false || redacted.status === 'ended') {
+  if (!gladiator || gladiator.alive === false || gladiator.leftArena || redacted.status === 'ended') {
     return {type: 'none', style, redacted: true};
   }
 
@@ -1141,6 +1141,7 @@ export const advanceAiControllers = (state, options = {}) => {
       const pendingAi = (next.gladiators ?? []).find((gladiator) =>
         isAiControlled(gladiator)
         && gladiator.alive !== false
+        && !gladiator.leftArena
         && !(next.aiActionsTaken?.[gladiator.id]?.turn === next.turn
           && next.aiActionsTaken?.[gladiator.id]?.phase === next.phase),
       );
