@@ -1250,6 +1250,14 @@ export const bidOnAuctionLot = (state, ownerId, lotId, amount) => {
   return next;
 };
 
+export const submitAuctionBids = (state, bids = []) => {
+  let next = state;
+  (bids ?? []).forEach((bid) => {
+    next = bidOnAuctionLot(next, bid.ownerId, bid.lotId, bid.amount);
+  });
+  return next;
+};
+
 export const resolveCampaignAuction = (state) => {
   const next = clone(state);
   if (!next.auction?.open) {

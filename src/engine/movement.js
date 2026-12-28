@@ -161,6 +161,30 @@ export const previewOrderGeometry = (gladiator, orderInput) => {
   };
 };
 
+export const poseAfterEarlierPlots = (gladiator, plots, selectedPhase) => {
+  let position = gladiator?.position ?? null;
+  let facing = gladiator?.facing ?? 0;
+  const phaseLimit = Number(selectedPhase) || 1;
+  for (let phase = 1; phase < phaseLimit; phase += 1) {
+    const plot = plots?.[phase] ?? plots?.[String(phase)];
+    if (!plot || plot.hidden) {
+      continue;
+    }
+    const notation = plot.notation ?? '';
+    if (!notation || !position) {
+      continue;
+    }
+    try {
+      const preview = previewOrderGeometry({position, facing}, notation);
+      position = preview.position;
+      facing = preview.facing;
+    } catch {
+      // Keep the last legal pose when an earlier draft cannot be previewed.
+    }
+  }
+  return {position, facing};
+};
+
 export const poseAtKick = (gladiator, orderInput) => {
   const order = parseOrder(orderInput);
   let facing = gladiator.facing;

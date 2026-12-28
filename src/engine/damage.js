@@ -275,11 +275,18 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
   const killed = after >= capacity;
   if (killed) {
     const hits = gladiator.woundHits?.[area] ?? 1;
+    const killingWoundFromAttack = options.recordHit !== false;
+    let kind = null;
+    if (killingWoundFromAttack && hits <= 1) {
+      kind = 'fast';
+    } else if (hits > 1) {
+      kind = 'slow';
+    }
     gladiator.campaignKill = {
       area,
       turn: state.turn ?? 1,
       hits,
-      kind: hits <= 1 ? 'fast' : 'slow',
+      kind,
       momentOfTruth: false,
     };
     killGladiator(state, gladiator, `All wound boxes checked in area ${area}`, '9.32');

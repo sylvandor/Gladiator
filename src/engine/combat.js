@@ -768,7 +768,9 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
   const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
-  const singleDefender = attackersAgainst(combatState, defender.id).size >= 2;
+  const allocation = state.combat?.allocations?.[attacker.id] ?? {};
+  const convertedForThisDefender = convertedTwentyFiveAppliesTo(allocation, combatState, defender.id);
+  const singleDefender = convertedForThisDefender || attackersAgainst(combatState, defender.id).size >= 2;
   const outsideSingleFront = singleDefender
     && !isInCombatFront(defender, attacker, attackRangeFor(defender));
   let positionalDrm = 0;
@@ -882,6 +884,21 @@ const attackersAgainst = (combatState, defenderId) =>
       .filter((attack) => attack.defenderId === defenderId && !attack.cancelled)
       .map((attack) => attack.attackerId),
   );
+
+const convertedTwentyFiveAppliesTo = (allocation, combatState, defenderId) => {
+  if (!allocation?.twentyFiveApplied) {
+    return false;
+  }
+  if (Array.isArray(allocation.twentyFiveDefenderIds)) {
+    return allocation.twentyFiveDefenderIds.includes(defenderId);
+  }
+  const originalAttackers = new Set(
+    (combatState.attacks ?? [])
+      .filter((attack) => attack.defenderId === defenderId)
+      .map((attack) => attack.attackerId),
+  );
+  return originalAttackers.size >= 2;
+};
 
 const isSingleGladiator = (combatState, gladiatorId) =>
   attackersAgainst(combatState, gladiatorId).size >= 2;

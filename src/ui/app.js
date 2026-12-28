@@ -4,7 +4,7 @@ import {
   advanceAiControllers,
   canStartMatch,
   applyCampaignMatchResult,
-  bidOnAuctionLot,
+  submitAuctionBids,
   campaignMatchOptions,
   chooseCampaignArmament,
   createCampaign,
@@ -24,6 +24,9 @@ import {
   spendExperience,
   remainingAllowance,
   remainingTurnPlotAllowance,
+  itemsReachableOnPath,
+  poseAfterEarlierPlots,
+  previewOrderGeometry,
   rollSetupGladiator,
   setSetupPlayerCount,
   setSetupPlayMode,
@@ -96,6 +99,7 @@ import {
 } from './actionCatalog.js';
 
 let recoverDraft = false;
+let recoverItemDraft = null;
 let netEscapeDraft = {netFree: 0, cf: 0};
 
 const emptyDraftOrder = () => ({
@@ -206,7 +210,7 @@ export const startApp = () => {
 
   const refreshArenaPreview = () => {
     if (view === 'match') {
-      renderArena(viewerState(game), selectedIndex, {canvas, orderDraft});
+      renderMatch();
     }
   };
 
@@ -338,6 +342,7 @@ export const startApp = () => {
     applyOnlinePayload(payload, {enterMatch: true});
     orderDraft = emptyDraftOrder();
     recoverDraft = false;
+    recoverItemDraft = null;
     showHint('');
     renderMatch();
     return payload;
@@ -678,11 +683,13 @@ export const startApp = () => {
     }
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
-    renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft);
+    const recoverChoice = recoverChoiceModel();
+    renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft, recoverChoice);
     const recoverToggle = document.getElementById('attempt-recovery');
     if (recoverToggle) {
       recoverToggle.checked = recoverDraft;
     }
+    syncRecoverItemChoice();
     renderResolutionBar(resolutionRoot, game);
     if (!renderMissusPanel(combatRoot, game) && !renderNetEscapePanel(combatRoot, game, {
       ...netEscapeDraft,
@@ -705,7 +712,7 @@ export const startApp = () => {
 
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
-    renderArena(visible, selectedIndex, {canvas, orderDraft});
+    renderArena(visible, selectedIndex, {canvas, orderDraft, selectedPhase});
     const teamLegend = game.combatMode === 'team';
     const teamA = document.getElementById('legend-team-a');
     const teamB = document.getElementById('legend-team-b');
@@ -973,11 +980,82 @@ export const startApp = () => {
     }
   };
 
+  const recoverItemLabel = (item) => {
+    if (item?.kind === 'shield') {
+      return `${item.shieldSize === 'small' ? 'Small' : 'Large'} shield`;
+    }
+    if (item?.kind === 'net') {
+      return 'Net';
+    }
+    return item?.weaponKind === 'trident' ? 'Trident' : 'Sword';
+  };
+
+  const reachableRecoveryItems = () => {
+    const gladiator = isSecretPlay(game) ? currentPlotter(game) : selectedGladiator();
+    if (!gladiator?.position) {
+      return [];
+    }
+    const pose = (isSecretPlay(game) && !game.plotting?.revealed)
+      ? poseAfterEarlierPlots(gladiator, game.plots?.[gladiator.id], selectedPhase)
+      : {position: gladiator.position, facing: gladiator.facing};
+    const notation = notationFromDraft(orderDraft);
+    let path = [pose.position].filter(Boolean);
+    if (notation) {
+      try {
+        path = previewOrderGeometry({...gladiator, ...pose}, notation).path ?? path;
+      } catch {
+        path = [pose.position].filter(Boolean);
+      }
+    }
+    return itemsReachableOnPath(game, path);
+  };
+
+  const recoverChoiceModel = () => {
+    const items = reachableRecoveryItems();
+    const wantsRecover = recoverDraft || recoverImpliedByNotation(notationFromDraft(orderDraft));
+    if (recoverItemDraft && !items.some((item) => item.id === recoverItemDraft)) {
+      recoverItemDraft = items[0]?.id ?? null;
+    }
+    if (wantsRecover && items.length >= 1 && !recoverItemDraft) {
+      recoverItemDraft = items[0].id;
+    }
+    return {
+      items,
+      show: wantsRecover && items.length > 1,
+      selectedId: recoverItemDraft,
+    };
+  };
+
+  const syncRecoverItemChoice = () => {
+    const choice = recoverChoiceModel();
+    const wrap = document.getElementById('recover-item-wrap');
+    const select = document.getElementById('recover-item');
+    if (!wrap || !select) {
+      return choice;
+    }
+    const plotting = isSecretPlay(game)
+      && game.plotting?.stage === 'plotting'
+      && !game.plotting?.revealed;
+    wrap.hidden = plotting || !choice.show;
+    select.replaceChildren();
+    choice.items.forEach((item) => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = recoverItemLabel(item);
+      select.appendChild(option);
+    });
+    if (choice.selectedId) {
+      select.value = choice.selectedId;
+    }
+    return choice;
+  };
+
   const applyGame = (next) => {
     game = next;
     applyAiProgress();
     orderDraft = emptyDraftOrder();
     recoverDraft = false;
+    recoverItemDraft = null;
     showHint('');
     persistAutosave();
     renderMatch();
@@ -994,6 +1072,7 @@ export const startApp = () => {
       previous: game.plots?.[gladiator.id]?.[selectedPhase] ?? null,
     });
     const recover = recoverDraft || recoverImpliedByNotation(notation);
+    const recoverItemId = recover ? (recoverItemDraft ?? recoverChoiceModel().selectedId ?? null) : null;
     if (game.playMode === 'online') {
       submitOnline({
         type: 'plotPhase',
@@ -1001,6 +1080,7 @@ export const startApp = () => {
         phase: selectedPhase,
         notation,
         recover,
+        recoverItemId,
         targetId: orderDraft.targetId,
       }).catch((error) => {
         plotHistory.pop();
@@ -1016,6 +1096,7 @@ export const startApp = () => {
           phase: selectedPhase,
           notation,
           recover,
+          recoverItemId,
           targetId: orderDraft.targetId,
         },
       }));
@@ -1519,6 +1600,9 @@ export const startApp = () => {
 
   const syncRecoverDraft = (checked) => {
     recoverDraft = Boolean(checked);
+    if (!recoverDraft) {
+      recoverItemDraft = null;
+    }
     const sandboxToggle = document.getElementById('attempt-recovery');
     const plotToggle = document.getElementById('attempt-recovery-plot');
     if (sandboxToggle) {
@@ -1527,15 +1611,23 @@ export const startApp = () => {
     if (plotToggle) {
       plotToggle.checked = recoverDraft;
     }
+    renderMatch();
   };
 
   document.getElementById('attempt-recovery')?.addEventListener('change', (event) => {
     syncRecoverDraft(event.target.checked);
   });
 
+  document.getElementById('recover-item')?.addEventListener('change', (event) => {
+    recoverItemDraft = event.target.value || null;
+  });
+
   plotStripRoot.addEventListener('change', (event) => {
     if (event.target?.id === 'attempt-recovery-plot') {
       syncRecoverDraft(event.target.checked);
+    }
+    if (event.target?.id === 'recover-item-plot') {
+      recoverItemDraft = event.target.value || null;
     }
   });
 
@@ -1573,11 +1665,15 @@ export const startApp = () => {
       }
       selectedPhase = last.phase;
       if (game.playMode === 'online') {
+        const restored = restoredPlotAssignment(last.previous);
         submitOnline({
           type: 'plotPhase',
           gladiatorId: gladiator.id,
           phase: last.phase,
-          notation: last.previous,
+          notation: restored.notation,
+          recover: restored.recover,
+          recoverItemId: restored.recoverItemId,
+          targetId: restored.targetId,
         }).catch((error) => showHint(error.message));
         return;
       }
@@ -1590,10 +1686,12 @@ export const startApp = () => {
             phase: last.phase,
             notation: restored.notation,
             recover: restored.recover,
+            recoverItemId: restored.recoverItemId,
             targetId: restored.targetId,
           },
         });
         recoverDraft = restored.recover;
+        recoverItemDraft = restored.recoverItemId;
         orderDraft = emptyDraftOrder();
         showHint('');
         persistAutosave();
@@ -1794,6 +1892,9 @@ export const startApp = () => {
           gladiatorId: gladiator.id,
           notation,
           recover: recoverDraft || recoverImpliedByNotation(notation),
+          recoverItemId: (recoverDraft || recoverImpliedByNotation(notation))
+            ? (recoverItemDraft ?? recoverChoiceModel().selectedId ?? null)
+            : null,
           targetId: orderDraft.targetId,
         },
       });
@@ -2070,7 +2171,7 @@ export const startApp = () => {
 
   bindArenaSelection(canvas, () => game, selectGladiator, () => {
     if (view === 'match') {
-      renderArena(viewerState(game), selectedIndex, {canvas, orderDraft});
+      renderArena(viewerState(game), selectedIndex, {canvas, orderDraft, selectedPhase});
     }
   });
   bindDiceUi();
@@ -2184,13 +2285,18 @@ export const startApp = () => {
           odds: Number(campaignRoot.querySelector('[data-side="odds"]')?.value ?? 1),
         });
       } else if (action === 'resolve-auction') {
+        const bids = [];
         campaignRoot.querySelectorAll('[data-bid-lot]').forEach((input) => {
           const amount = Number(input.value);
           if (amount > 0) {
-            campaign = bidOnAuctionLot(campaign, input.dataset.bidOwner, input.dataset.bidLot, amount);
+            bids.push({
+              ownerId: input.dataset.bidOwner,
+              lotId: input.dataset.bidLot,
+              amount,
+            });
           }
         });
-        campaign = resolveCampaignAuction(campaign);
+        campaign = resolveCampaignAuction(submitAuctionBids(campaign, bids));
       } else if (action === 'launch-match') {
         campaignError = '';
         launchCampaignMatch();

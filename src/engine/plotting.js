@@ -517,6 +517,7 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
 
   const gladiator = findGladiator(next, gladiatorId);
   const recoverRequested = Boolean(orderInput && typeof orderInput === 'object' && orderInput.recover);
+  const recoverItemId = orderInput && typeof orderInput === 'object' ? (orderInput.recoverItemId ?? null) : null;
   const notation = orderInput == null || orderInput === ''
     ? ''
     : (typeof orderInput === 'string'
@@ -566,6 +567,7 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
     ? {
       notation: storedNotation,
       recover,
+      recoverItemId: recover ? recoverItemId : null,
       targetId: parsed?.net === '(TN)' ? targetId : null,
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
