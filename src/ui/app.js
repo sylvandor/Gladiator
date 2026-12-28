@@ -246,9 +246,11 @@ export const startApp = () => {
     renderArena(visible, selectedIndex);
     renderLogSheets(logRoot, visible, selectedIndex);
 
-    document.getElementById('turn-phase-label').textContent = hotseat && !resolving
-      ? `Turn ${game.turn} · Secret plotting`
-      : `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
+    document.getElementById('turn-phase-label').textContent = game.status === 'ended'
+      ? `Match ended · ${game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'Surrender'}`
+      : hotseat && !resolving
+        ? `Turn ${game.turn} · Secret plotting`
+        : `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
 
     if (plotting && gladiator) {
       const allowance = remainingTurnPlotAllowance(game, gladiator.id);
@@ -344,12 +346,20 @@ export const startApp = () => {
   const autoPlayTurn = () => {
     stopAutoPlay();
     const step = () => {
-      if (game.playMode !== 'hotseat' || game.plotting?.stage !== 'resolution') {
+      if (
+        game.status === 'ended'
+        || game.playMode !== 'hotseat'
+        || game.plotting?.stage !== 'resolution'
+      ) {
         stopAutoPlay();
         return;
       }
       resolvePhase();
-      if (game.playMode === 'hotseat' && game.plotting?.stage === 'resolution') {
+      if (
+        game.status !== 'ended'
+        && game.playMode === 'hotseat'
+        && game.plotting?.stage === 'resolution'
+      ) {
         autoPlayTimer = setTimeout(step, 650);
       }
     };
@@ -604,6 +614,18 @@ export const startApp = () => {
     }
   });
 
+  resolutionRoot.addEventListener('click', (event) => {
+    const choiceButton = event.target.closest('[data-collision-choice]');
+    if (!choiceButton) {
+      return;
+    }
+    game = {
+      ...game,
+      collisionChoices: {default: choiceButton.dataset.collisionChoice},
+    };
+    renderMatch();
+  });
+
   matchRoot.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) {
@@ -716,7 +738,7 @@ export const startApp = () => {
 
   document.getElementById('advance-phase').addEventListener('click', () => {
     try {
-      game = reduce(game, {type: 'ADVANCE_PHASE'});
+      game = reduce(game, {type: 'ADVANCE_PHASE', payload: {collisionChoices: game.collisionChoices ?? {}}});
       orderDraft = emptyDraftOrder();
       showHint('');
       renderMatch();

@@ -129,5 +129,8 @@ describe('canonical JSON tables', () => {
     expect(tables.shieldDamage.startingDamagePoints).toBe(17);
     expect(tables.shieldDamage.tablesCard).toContain('>= N');
     expect(tables.collision.drms.find((entry) => entry.condition === 'Gladiator has large shield').drm).toBe(2);
+    expect(tables.collision.drms.find((entry) => entry.id === 'hexSidestepForward').drm).toBe(1);
+    expect(tables.collision.drms.find((entry) => entry.id === 'stumbling').drm).toBe(-2);
+    expect(tables.collision.drms.find((entry) => entry.id === 'stun').drm).toBe(-1);
   });
 });

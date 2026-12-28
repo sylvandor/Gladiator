@@ -119,8 +119,20 @@ export const renderResolutionBar = (root, state) => {
         <button type="button" class="primary-btn" id="resolve-phase" data-testid="resolve-phase">Resolve Next Phase</button>
         <button type="button" id="auto-play-turn" data-testid="auto-play-turn">Auto-Play Turn</button>
       </div>
+      <div class="phase-actions collision-choice" data-testid="collision-choice">
+        <span>If a collision attacker wins: </span>
+        <button type="button" id="collision-occupy" data-collision-choice="occupy" class="${(state.collisionChoices?.default ?? 'occupy') === 'occupy' ? 'is-selected' : ''}">Occupy &amp; push</button>
+        <button type="button" id="collision-vacate" data-collision-choice="vacate" class="${state.collisionChoices?.default === 'vacate' ? 'is-selected' : ''}">Vacate hex</button>
+      </div>
     </section>
   `;
+};
+
+const formatDrm = (value) => {
+  if (!value) {
+    return '';
+  }
+  return value > 0 ? `+${value}` : `${value}`;
 };
 
 const logLine = (entry, state) => {
@@ -149,6 +161,39 @@ const logLine = (entry, state) => {
       return `${name ?? 'Gladiator'} executed ${entry.notation || 'no movement'}.`;
     case 'illegalOrderTreatedAsNoMovement':
       return `${name ?? 'Gladiator'} wrote an illegal order (${entry.notation}); treated as no movement (6.6).`;
+    case 'collisionsDetected': {
+      const parts = (entry.collisions ?? []).map((collision) => {
+        const names = (collision.gladiatorIds ?? []).map((id) =>
+          state.gladiators.find((gladiator) => gladiator.id === id)?.name ?? id,
+        );
+        return `${collision.kind} (${names.join(' vs ')})`;
+      });
+      return `Collision detected: ${parts.join('; ')} (7.2–7.4).`;
+    }
+    case 'collisionResolved': {
+      const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
+      const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
+      const attackerIf = entry.impactFactors?.[entry.attackerId];
+      const defenderIf = entry.impactFactors?.[entry.defenderId];
+      const push = entry.pushbackHex
+        ? `(${entry.pushbackHex.q}, ${entry.pushbackHex.r}, ${entry.pushbackHex.s})`
+        : 'none';
+      const stumble = entry.stumble?.stumbled || entry.objectStumble?.stumbled
+        ? 'stumble next phase'
+        : 'no stumble';
+      return `Collision: ${attacker} IF ${attackerIf?.impactFactor} (d${attackerIf?.dieRoll}${formatDrm(attackerIf?.drmTotal)}) vs ${defender} IF ${defenderIf?.impactFactor} (d${defenderIf?.dieRoll}${formatDrm(defenderIf?.drmTotal)}). ${entry.choice === 'vacate' ? `${attacker} vacated` : `${defender} pushed to ${push}`}. Stun ${entry.stun?.stun ?? 0} on ${entry.stun?.rolls?.join('+')}+${entry.stun?.collisionDrm}=${entry.stun?.total}. ${stumble} (errata 7.53).`;
+    }
+    case 'collisionStumbleCheck':
+      return `${name ?? 'Gladiator'} stumble check: d${entry.roll} − stun ${entry.stun} = ${entry.total}${entry.stumbled ? ', stumble next phase' : ', holds footing'} (14.1, errata 7.53).`;
+    case 'backwardObjectStumbleCheck':
+      return `${name ?? 'Gladiator'} backward-object stumble check: ${entry.total}${entry.stumbled ? ', stumble next phase' : ', clear'} (14.2).`;
+    case 'proneCollisionSurrender': {
+      const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} is prone and must surrender to ${winner} (7.4).`;
+    }
+    case 'secondaryCollision':
+      return 'Pushback caused a secondary collision (7.2).';
     case 'mapRecentered':
       return 'Map edge reached: all gladiators shifted equally toward the center (6.7).';
     case 'phaseAdvanced':
@@ -167,7 +212,7 @@ export const renderActionLog = (root, state) => {
   const lines = (view.log ?? [])
     .map((entry) => logLine(entry, view))
     .filter(Boolean)
-    .slice(-16);
+    .slice(-24);
   root.innerHTML = `
     <section class="action-log" data-testid="action-log" aria-label="Turn and phase action log">
       <h2>Turn / Phase Action Log</h2>

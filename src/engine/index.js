@@ -134,6 +134,17 @@ export {
   matchLogSheets,
   turnPlotFor,
 } from './selectors.js';
+export {
+  buildMovementTrace,
+  detectCollisions,
+  applyStationaryStops,
+  computeImpactFactor,
+  impactModifiers,
+  positionalAdvantageAllowed,
+  resolveCollisions,
+  oppositeHex,
+  movementKind,
+} from './collision.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {tables} from '../data/index.js';

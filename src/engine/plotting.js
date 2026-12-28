@@ -283,7 +283,12 @@ export const validateTurnPlot = (state, gladiatorId) => {
       phaseErrors.push(...validation.errors);
     } else {
       phaseErrors.push(...notationOnlyErrors(order));
-      if (gladiator.mustStumble && phase === 1 && order.family !== 'S') {
+      if (
+        gladiator.mustStumble
+        && (gladiator.posture ?? 'standing') !== 'prone'
+        && phase === 1
+        && order.family !== 'S'
+      ) {
         phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
       }
       if (orderConsumesAllowance(order, gladiator) && used >= allowance && order.family !== 'S') {
@@ -493,6 +498,9 @@ export const revealCurrentPhaseOrders = (state) => {
 
 export const resolveNextPhase = (state) => {
   const current = ensurePlottingState(initializeMatchProgress(clone(state)));
+  if (current.status === 'ended') {
+    return current;
+  }
   if (current.playMode === PLAY_MODES.HOTSEAT) {
     if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
@@ -500,8 +508,16 @@ export const resolveNextPhase = (state) => {
   }
 
   let next = revealCurrentPhaseOrders(current);
-  next = advancePhase(next);
+  next = advancePhase(next, {collisionChoices: current.collisionChoices ?? {}});
+  next.collisionChoices = current.collisionChoices ?? next.collisionChoices;
 
+  if (next.status === 'ended') {
+    if (next.playMode === PLAY_MODES.HOTSEAT) {
+      next.plotting.stage = 'ended';
+      next.plotting.revealed = true;
+    }
+    return next;
+  }
   if (next.playMode === PLAY_MODES.HOTSEAT && next.plotting?.revealed) {
     next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
     next.plotting.revealed = true;

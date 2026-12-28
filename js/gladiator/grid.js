@@ -69,7 +69,10 @@ export const drawGladiator = (gladiator, coord, dir, options = {}) => {
 
   drawPos(x, y, options);
   drawNumber(gladiator, x, y, options.color);
-  drawDirection(x, y, dir, options.color);
+  if (options.posture !== 'prone') {
+    drawDirection(x, y, dir, options.color);
+  }
+  drawStatusMarks(x, y, options);
 }
 
 const drawNumber = (gladiator, x, y, color) => {
@@ -82,12 +85,34 @@ const drawNumber = (gladiator, x, y, color) => {
   ctx.fillStyle = '#222';
 }
 
+const drawStatusMarks = (x, y, options = {}) => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  if (options.stun) {
+    ctx.fillStyle = '#8b1e1e';
+    ctx.font = `${Math.max(10, side / 3)}px Georgia`;
+    ctx.fillText(`S${options.stun}`, x + side / 3, y - side / 3);
+  }
+  if (options.posture === 'kneeling' || options.posture === 'prone' || options.conscious === false) {
+    ctx.fillStyle = '#2a2118';
+    ctx.font = `${Math.max(9, side / 3.4)}px Georgia`;
+    const label = options.conscious === false ? 'KO' : (options.posture === 'prone' ? 'PR' : 'KN');
+    ctx.fillText(label, x - side / 2, y + side / 2);
+  }
+};
+
 const drawPos = (x, y, options = {}) => {
   const canvas = document.getElementById('canvas');
   const ctx = canvas.getContext('2d');
 
   ctx.beginPath();
-  ctx.arc(x, y, side / 2, 0, 2 * Math.PI);
+  if (options.posture === 'prone') {
+    ctx.ellipse(x, y, side / 1.6, side / 3.2, 0, 0, 2 * Math.PI);
+  } else if (options.posture === 'kneeling') {
+    ctx.arc(x, y, side / 2.4, 0, 2 * Math.PI);
+  } else {
+    ctx.arc(x, y, side / 2, 0, 2 * Math.PI);
+  }
   if (options.selected) {
     ctx.fillStyle = 'rgba(196, 163, 90, 0.28)';
     ctx.fill();
