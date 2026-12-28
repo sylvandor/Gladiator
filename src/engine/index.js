@@ -145,6 +145,44 @@ export {
   oppositeHex,
   movementKind,
 } from './collision.js';
+export {
+  combatFrontHexes,
+  swordCombatFront,
+  isInCombatFront,
+  engagementBetween,
+  detectEngagements,
+  applyCombatRotations,
+  canAttackTarget,
+} from './frontage.js';
+export {
+  diagramPositionalAdvantage,
+  positionalAdvantageForAttack,
+  cumulativePositionalAdvantage,
+  rotateCubeTowardFacingZero,
+  allDiagramCells,
+} from './positional.js';
+export {
+  availableCombatFactors,
+  validateAllocation,
+  normalizeAllocation,
+  emptyAllocation,
+  positionalAdvantageForGladiator,
+  opponentOf,
+} from './allocation.js';
+export {
+  beginCombatPhase,
+  allocateCombatFactors,
+  lockCombatAllocation,
+  acknowledgeCombatHandoff,
+  resolveCombatPhase,
+  resolveNextCombatAttack,
+  applyCombatCfLoss,
+  applyCombatCfLossDuringPhase,
+  attackSubPhases,
+  crtColumnAndModifier,
+  resolveCrtAttack,
+  combatSnapshot,
+} from './combat.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {tables} from '../data/index.js';

@@ -1,4 +1,5 @@
-import {collision, positionalAdvantage} from '../data/index.js';
+import {collision} from '../data/index.js';
+import {positionalAdvantageForAttack} from './positional.js';
 import {
   cube,
   cubeDistance,
@@ -245,24 +246,28 @@ export const positionalAdvantageBonus = (attacker, defender, allowed) => {
     return {total: 0, diagram: 0, cumulative: 0, suppressedByErrata75: true};
   }
 
-  let cumulative = 0;
-  if (defender.stumbling) {
-    cumulative += positionalAdvantage.cumulative['8.21_stumble'];
-  }
-  if (defender.posture === 'prone' || defender.rolling) {
-    cumulative += positionalAdvantage.cumulative['8.22_prone'];
-  }
-  if (defender.ensnared) {
-    cumulative += positionalAdvantage.cumulative['8.23_ensnared'];
-  }
+  const pa = positionalAdvantageForAttack(attacker, defender, {
+    stumbling: Boolean(defender.stumbling),
+    rolling: Boolean(defender.rolling),
+  });
 
   return {
-    total: cumulative,
-    diagram: 0,
-    diagramVerified: Boolean(positionalAdvantage.diagram?.verified),
-    cumulative,
+    total: pa.total,
+    diagram: pa.diagram,
+    diagramVerified: true,
+    cumulative: pa.cumulative,
     suppressedByErrata75: false,
   };
+};
+
+const preContactHex = (trace) => {
+  if (!trace) {
+    return null;
+  }
+  if (trace.leftHex) {
+    return cloneHex(trace.originalLastHexBeforeEnd ?? trace.lastHexBeforeEnd ?? trace.start);
+  }
+  return cloneHex(trace.originalStart ?? trace.start ?? null);
 };
 
 const shieldDrm = (gladiator) => {
@@ -335,8 +340,21 @@ export const impactModifiers = (gladiator, trace, opponent, opponentTrace, colli
 
   const allowed = positionalAdvantageAllowed(trace, opponentTrace, collision);
   const pa = positionalAdvantageBonus(
-    {...gladiator, stumbling: trace.stumbling, rolling: trace.rolling},
-    {...opponent, stumbling: opponentTrace.stumbling, rolling: opponentTrace.rolling, posture: opponent.posture},
+    {
+      ...gladiator,
+      position: preContactHex(trace) ?? gladiator.position,
+      facing: trace.startFacing ?? gladiator.facing,
+      stumbling: trace.stumbling,
+      rolling: trace.rolling,
+    },
+    {
+      ...opponent,
+      position: preContactHex(opponentTrace) ?? opponent.position,
+      facing: opponentTrace.startFacing ?? opponent.facing,
+      stumbling: opponentTrace.stumbling,
+      rolling: opponentTrace.rolling,
+      posture: opponent.posture,
+    },
     allowed,
   );
   if (pa.total) {

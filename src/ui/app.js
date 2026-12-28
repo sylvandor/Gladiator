@@ -17,6 +17,13 @@ import {
   verifySetupShield,
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
+import {
+  applyCombatDraftAdjust,
+  applyCombatDraftOrder,
+  combatActor,
+  defaultCombatDraft,
+  renderCombatPanel,
+} from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
 import {reactionTimerAction, setupChangeRequiresRender} from './format.js';
 import {
@@ -77,6 +84,7 @@ export const startApp = () => {
   const curtainRoot = document.getElementById('privacy-curtain');
   const plotStripRoot = document.getElementById('plot-strip-root');
   const resolutionRoot = document.getElementById('resolution-root');
+  const combatRoot = document.getElementById('combat-root');
   const actionLogRoot = document.getElementById('action-log-root');
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
@@ -93,6 +101,8 @@ export const startApp = () => {
   let reactionTimer = null;
   let reactionDeadline = null;
   let reactionPlotterId = null;
+  let combatDraft = null;
+  let combatDraftOwner = null;
 
   const selectedGladiator = () => game.gladiators[selectedIndex];
 
@@ -234,12 +244,23 @@ export const startApp = () => {
     const hotseat = game.playMode === 'hotseat';
     const plotting = hotseat && game.plotting?.stage === 'plotting';
     const resolving = hotseat && game.plotting?.stage === 'resolution';
-    const handoff = hotseat && game.plotting?.stage === 'handoff';
+    const handoff = hotseat && (game.plotting?.stage === 'handoff' || game.plotting?.stage === 'combatHandoff' || game.combat?.stage === 'handoff');
+    const combatAllocating = game.phaseStep === 'combat' && game.combat && game.combat.stage !== 'resolved';
+    const combatActorNow = combatAllocating ? combatActor(game) : null;
+    if (combatAllocating && combatActorNow && combatDraftOwner !== combatActorNow.id) {
+      combatDraft = defaultCombatDraft(visible, combatActorNow.id);
+      combatDraftOwner = combatActorNow.id;
+    }
+    if (!combatAllocating) {
+      combatDraft = null;
+      combatDraftOwner = null;
+    }
 
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
     renderPlotStrip(plotStripRoot, game, selectedPhase);
     renderResolutionBar(resolutionRoot, game);
+    renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
@@ -248,9 +269,11 @@ export const startApp = () => {
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'Surrender'}`
-      : hotseat && !resolving
-        ? `Turn ${game.turn} · Secret plotting`
-        : `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
+      : combatAllocating
+        ? `Turn ${game.turn} · Phase ${game.phase} / 8 · combat`
+        : hotseat && !resolving
+          ? `Turn ${game.turn} · Secret plotting`
+          : `Turn ${game.turn} · Phase ${game.phase} / 8 · ${game.phaseStep ?? 'plot'}`;
 
     if (plotting && gladiator) {
       const allowance = remainingTurnPlotAllowance(game, gladiator.id);
@@ -271,12 +294,12 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || resolving;
+    arenaControls.hidden = handoff || resolving || combatAllocating;
     sandboxActions.hidden = hotseat;
-    gladiatorPicker.hidden = hotseat;
+    gladiatorPicker.hidden = hotseat || combatAllocating;
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
-    matchRoot.classList.toggle('is-resolving', resolving);
+    matchRoot.classList.toggle('is-resolving', resolving || Boolean(game.combat));
     syncOrderButtons();
     if (plotting) {
       startReactionTimer();
@@ -359,6 +382,7 @@ export const startApp = () => {
         game.status !== 'ended'
         && game.playMode === 'hotseat'
         && game.plotting?.stage === 'resolution'
+        && game.phaseStep !== 'combat'
       ) {
         autoPlayTimer = setTimeout(step, 650);
       }
@@ -507,6 +531,14 @@ export const startApp = () => {
   });
 
   curtainRoot.addEventListener('click', (event) => {
+    if (event.target.closest('#combat-handoff-ready')) {
+      try {
+        applyGame(reduce(game, {type: 'ACKNOWLEDGE_COMBAT_HANDOFF'}));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
     if (!event.target.closest('#handoff-ready')) {
       return;
     }
@@ -517,6 +549,72 @@ export const startApp = () => {
     } catch (error) {
       showHint(error.message);
     }
+  });
+
+  combatRoot.addEventListener('click', (event) => {
+    const adjust = event.target.closest('[data-combat-adjust]');
+    if (adjust) {
+      combatDraft = applyCombatDraftAdjust(
+        combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
+        adjust.dataset.combatAdjust,
+        adjust.dataset.area,
+        Number(adjust.dataset.delta),
+      );
+      renderMatch();
+      return;
+    }
+
+    const button = event.target.closest('button');
+    if (!button) {
+      return;
+    }
+    const actor = combatActor(game);
+    if (button.id === 'combat-clear') {
+      combatDraft = defaultCombatDraft({...game, combat: {...game.combat, allocations: {}}}, actor?.id);
+      renderMatch();
+      return;
+    }
+    if (button.id === 'combat-lock' && actor) {
+      try {
+        applyGame(reduce(game, {
+          type: 'LOCK_COMBAT_ALLOCATION',
+          payload: {gladiatorId: actor.id, allocation: combatDraft},
+        }));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
+    if (button.id === 'combat-resolve') {
+      try {
+        applyGame(reduce(game, {type: 'RESOLVE_COMBAT_PHASE'}));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
+    if (button.id === 'combat-continue') {
+      try {
+        applyGame(reduce(game, {
+          type: game.playMode === 'hotseat' ? 'RESOLVE_NEXT_PHASE' : 'ADVANCE_PHASE',
+        }));
+      } catch (error) {
+        showHint(error.message);
+      }
+    }
+  });
+
+  combatRoot.addEventListener('change', (event) => {
+    const orderInput = event.target.closest('[data-combat-order]');
+    if (!orderInput) {
+      return;
+    }
+    combatDraft = applyCombatDraftOrder(
+      combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
+      orderInput.dataset.combatOrder,
+      orderInput.value,
+    );
+    renderMatch();
   });
 
   plotStripRoot.addEventListener('click', (event) => {

@@ -488,6 +488,11 @@ select {
 .mode-bar,
 .plot-strip,
 .resolution-bar,
+.combat-panel {
+  text-align: left;
+}
+
+.combat-panel,
 .action-log {
   margin-bottom: 1rem;
   padding: 0.9rem;
@@ -541,6 +546,7 @@ select {
 .privacy-curtain__card h2,
 .plot-strip h2,
 .resolution-bar h2,
+.combat-panel h2,
 .action-log h2 {
   margin: 0.2rem 0 0.6rem;
 }
@@ -655,11 +661,67 @@ select {
 #match-root.is-handoff #plot-strip-root,
 #match-root.is-handoff #action-log-root,
 #match-root.is-handoff #resolution-root,
+#match-root.is-handoff #combat-root,
 #match-root.is-handoff #mode-bar-root {
   visibility: hidden;
 }
 
+.combat-panel__header,
+.combat-columns,
+.combat-row,
+.combat-stepper,
+.combat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.combat-panel__header {
+  justify-content: space-between;
+}
+
+.combat-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0.8rem 0;
+}
+
+.combat-row {
+  justify-content: space-between;
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.combat-stepper button {
+  min-width: 2rem;
+}
+
+.combat-meta,
+.combat-results {
+  display: block;
+  margin: 0.4rem 0 0.8rem;
+  padding-left: 1.1rem;
+  color: var(--muted);
+}
+
+.combat-meta li,
+.combat-results li {
+  display: list-item;
+  margin: 0.2rem 0;
+  text-align: left;
+}
+
+.combat-row input {
+  width: 3.2rem;
+  margin-left: 0.3rem;
+}
+
 @media (max-width: 860px) {
+  .combat-columns {
+    grid-template-columns: 1fr;
+  }
   .match-layout {
     grid-template-columns: 1fr;
   }

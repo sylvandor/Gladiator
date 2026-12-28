@@ -301,7 +301,7 @@ describe('turn and phase sequence', () => {
     expect(types.indexOf('movementExecuted')).toBeGreaterThan(types.indexOf('phaseOrderPlotted'));
     expect(types.indexOf('stunRecoveryHook')).toBeGreaterThan(types.indexOf('movementExecuted'));
     expect(types.indexOf('netAttacksHook')).toBeGreaterThan(types.indexOf('stunRecoveryHook'));
-    expect(types.indexOf('combatHook')).toBeGreaterThan(types.indexOf('netAttacksHook'));
+    expect(types.indexOf('combatSkipped')).toBeGreaterThan(types.indexOf('netAttacksHook'));
   });
 
   it.each([

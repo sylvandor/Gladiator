@@ -67,8 +67,8 @@ const logSheetCard = (sheet, selected) => `
     </table>
     <section class="plot-block">
       <h3>Attack &amp; Defense</h3>
-      <div class="alloc-row"><span>Attack</span>${[1, 2, 3, 4, 5].map((n) => `<i>${n}</i>`).join('')}</div>
-      <div class="alloc-row"><span>Defense</span>${[1, 2, 3, 4, 5].map((n) => `<i>${n}</i>`).join('')}</div>
+      <div class="alloc-row"><span>Attack</span>${[1, 2, 3, 4, 5].map((n) => `<i>${sheet.attackAlloc?.[n] ?? n}</i>`).join('')}</div>
+      <div class="alloc-row"><span>Defense</span>${[1, 2, 3, 4, 5].map((n) => `<i>${sheet.defenseAlloc?.[n] ?? n}</i>`).join('')}</div>
     </section>
     <section class="plot-block">
       <h3>Turn Plot</h3>

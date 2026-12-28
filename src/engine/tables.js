@@ -115,9 +115,10 @@ export const lookupCrt = (roll, column) => {
     return total === 0 ? 'H' : `H+${total}`;
   }
 
+  const lookupRoll = roll < 3 ? 3 : roll;
   const row = crt.rows.find((entry) => {
-    const minOk = entry.min === null || roll >= entry.min;
-    const maxOk = entry.max === null || roll <= entry.max;
+    const minOk = entry.min === null || lookupRoll >= entry.min;
+    const maxOk = entry.max === null || lookupRoll <= entry.max;
     return minOk && maxOk;
   });
 

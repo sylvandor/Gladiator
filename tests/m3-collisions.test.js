@@ -3,6 +3,8 @@ import {
   acknowledgeHandoff,
   advancePhase,
   applyStationaryStops,
+  lockCombatAllocation,
+  resolveCombatPhase,
   buildMovementTrace,
   computeImpactFactor,
   createMatch,
@@ -395,6 +397,12 @@ describe('full phase resolution and serialization', () => {
     state = plotPhaseOrder(state, 'g2', 'X');
     state = advancePhase(state);
     expect(state.log.some((entry) => entry.type === 'collisionResolved')).toBe(true);
+    if (state.phaseStep === 'combat') {
+      state = lockCombatAllocation(state, 'g1', {attacks: [], defense: {}});
+      state = lockCombatAllocation(state, 'g2', {attacks: [], defense: {}});
+      state = resolveCombatPhase(state);
+      state = advancePhase(state);
+    }
     expect(state.phase).toBe(2);
     const restored = deserializeGameState(serializeGameState(state));
     expect(restored.gladiators[0].position).toEqual(state.gladiators[0].position);
@@ -605,6 +613,17 @@ describe('Codex collision follow-up', () => {
     expect(cubeEquals(secondary.hex, secondaryHex)).toBe(true);
     expect(cubeEquals(secondary.attackerEntry, contested)).toBe(true);
     expect(cubeEquals(state.gladiators.find((gladiator) => gladiator.id === 'g3').position, cube(2, -2, 0))).toBe(true);
+  });
+
+  it('uses pre-contact hexes for collision diagram positional advantage', () => {
+    let state = startedMatch(['medium', 'medium']);
+    state = placeFacing(state, 'g1', south, 0);
+    state = placeFacing(state, 'g2', origin, 0);
+    state = plotAndMove(state, {g1: 'F', g2: 'X'});
+    const resolved = state.log.find((entry) => entry.type === 'collisionResolved');
+    expect(resolved).toBeTruthy();
+    expect(resolved.impactFactors.g1.positionalAdvantage.diagram).toBe(6);
+    expect(resolved.impactFactors.g1.positionalAdvantage.suppressedByErrata75).toBe(false);
   });
 
   it('still checks 14.2 when a backward mover is pushed back to the starting hex', () => {

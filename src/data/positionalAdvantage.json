@@ -1,8 +1,50 @@
 {
-  "source": "Avalon Hill Gladiator (1981) rule 8.2 and cumulative bonuses 8.21-8.24",
+  "source": "Avalon Hill Gladiator (1981) rule 8.2 diagram, printed rulebook page 6, and cumulative bonuses 8.21-8.24",
   "diagram": {
-    "verified": false,
-    "note": "Exact hex-by-hex values of the printed 8.2 positional-advantage diagram were not included in the verified tables package. Cumulative bonuses 8.21-8.24 are settled. The diagram itself remains listed rather than guessed."
+    "verified": true,
+    "facingZero": "north",
+    "note": "Values are keyed by cube offset from the defender when the defender faces 0 (north). White adjacent hexes are sword range. Gray range-2 and pink range-3 hexes apply to Retiarius ranged weapons and thrown weapons/shields. Plus signs on the printed diagram mark the six adjacent sword-range hexes.",
+    "leftHandedNote": "Printed bonuses assume both gladiators are right-handed. When a left-handed gladiator is attacked, swap 1 with 2 and 3 with 4.",
+    "cells": [
+      { "q": 0, "r": -1, "s": 1, "bonus": 0, "range": 1, "adjacent": true },
+      { "q": -1, "r": 0, "s": 1, "bonus": 1, "range": 1, "adjacent": true },
+      { "q": 1, "r": -1, "s": 0, "bonus": 2, "range": 1, "adjacent": true },
+      { "q": -1, "r": 1, "s": 0, "bonus": 3, "range": 1, "adjacent": true },
+      { "q": 1, "r": 0, "s": -1, "bonus": 4, "range": 1, "adjacent": true },
+      { "q": 0, "r": 1, "s": -1, "bonus": 6, "range": 1, "adjacent": true },
+
+      { "q": 0, "r": -2, "s": 2, "bonus": 0, "range": 2, "adjacent": false },
+      { "q": -1, "r": -1, "s": 2, "bonus": 1, "range": 2, "adjacent": false },
+      { "q": 1, "r": -2, "s": 1, "bonus": 2, "range": 2, "adjacent": false },
+      { "q": -2, "r": 0, "s": 2, "bonus": 1, "range": 2, "adjacent": false },
+      { "q": 2, "r": -2, "s": 0, "bonus": 2, "range": 2, "adjacent": false },
+      { "q": -2, "r": 1, "s": 1, "bonus": 3, "range": 2, "adjacent": false },
+      { "q": 2, "r": -1, "s": -1, "bonus": 4, "range": 2, "adjacent": false },
+      { "q": -1, "r": 2, "s": -1, "bonus": 3, "range": 2, "adjacent": false },
+      { "q": 1, "r": 1, "s": -2, "bonus": 4, "range": 2, "adjacent": false },
+      { "q": -2, "r": 2, "s": 0, "bonus": 3, "range": 2, "adjacent": false },
+      { "q": 2, "r": 0, "s": -2, "bonus": 4, "range": 2, "adjacent": false },
+      { "q": 0, "r": 2, "s": -2, "bonus": 6, "range": 2, "adjacent": false },
+
+      { "q": 0, "r": -3, "s": 3, "bonus": 0, "range": 3, "adjacent": false },
+      { "q": -1, "r": -2, "s": 3, "bonus": 1, "range": 3, "adjacent": false },
+      { "q": 1, "r": -3, "s": 2, "bonus": 2, "range": 3, "adjacent": false },
+      { "q": -2, "r": -1, "s": 3, "bonus": 1, "range": 3, "adjacent": false },
+      { "q": 2, "r": -3, "s": 1, "bonus": 2, "range": 3, "adjacent": false },
+      { "q": -3, "r": 0, "s": 3, "bonus": 1, "range": 3, "adjacent": false },
+      { "q": 3, "r": -3, "s": 0, "bonus": 2, "range": 3, "adjacent": false },
+      { "q": -3, "r": 1, "s": 2, "bonus": 3, "range": 3, "adjacent": false },
+      { "q": 3, "r": -2, "s": -1, "bonus": 4, "range": 3, "adjacent": false },
+      { "q": -3, "r": 2, "s": 1, "bonus": 3, "range": 3, "adjacent": false },
+      { "q": 3, "r": -1, "s": -2, "bonus": 4, "range": 3, "adjacent": false },
+      { "q": -3, "r": 3, "s": 0, "bonus": 3, "range": 3, "adjacent": false },
+      { "q": 3, "r": 0, "s": -3, "bonus": 4, "range": 3, "adjacent": false },
+      { "q": -2, "r": 3, "s": -1, "bonus": 3, "range": 3, "adjacent": false },
+      { "q": 2, "r": 1, "s": -3, "bonus": 4, "range": 3, "adjacent": false },
+      { "q": -1, "r": 3, "s": -2, "bonus": 3, "range": 3, "adjacent": false },
+      { "q": 1, "r": 2, "s": -3, "bonus": 4, "range": 3, "adjacent": false },
+      { "q": 0, "r": 3, "s": -3, "bonus": 6, "range": 3, "adjacent": false }
+    ]
   },
   "cumulative": {
     "8.21_stumble": 2,

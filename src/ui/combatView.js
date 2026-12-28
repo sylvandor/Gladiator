@@ -1,0 +1,203 @@
+import {
+  BODY_AREAS,
+  availableCombatFactors,
+  canAttackTarget,
+  emptyAllocation,
+  opponentOf,
+  swordCombatFront,
+  validateAllocation,
+} from '../engine/index.js';
+import {currentPlotter, viewerState} from './plotView.js';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+const AREA_NAMES = Object.fromEntries(BODY_AREAS.map((area) => [area.id, area.name]));
+
+const formatBonus = (value) => (value > 0 ? `+${value}` : `${value ?? 0}`);
+
+export const combatActor = (state) => {
+  if (state.playMode === 'hotseat') {
+    return currentPlotter(state);
+  }
+  const currentId = state.combat?.currentGladiatorId ?? state.gladiators[0]?.id;
+  return state.gladiators.find((gladiator) => gladiator.id === currentId) ?? state.gladiators[0] ?? null;
+};
+
+export const defaultCombatDraft = (state, gladiatorId) => {
+  const existing = state.combat?.allocations?.[gladiatorId];
+  if (existing && !existing.hidden) {
+    return {
+      attacks: (existing.attacks ?? []).map((attack) => ({...attack})),
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(existing.defense ?? {})},
+    };
+  }
+  return emptyAllocation();
+};
+
+const stepper = (kind, area, value) => `
+  <div class="combat-stepper">
+    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-delta="-1">−</button>
+    <strong>${value}</strong>
+    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-delta="1">+</button>
+  </div>
+`;
+
+export const renderCombatPanel = (root, state, draft) => {
+  const pending = state.phaseStep === 'combat' && state.combat;
+  root.hidden = !pending;
+  if (!pending) {
+    root.innerHTML = '';
+    return;
+  }
+
+  const view = viewerState(state);
+  const resolved = state.combat.stage === 'resolved';
+  const readyToResolve = state.combat.revealed && !resolved;
+  if (readyToResolve) {
+    root.innerHTML = `
+      <section class="combat-panel" data-testid="combat-panel" aria-label="Combat resolution">
+        <p class="eyebrow">Combat resolution · 8.4 / 8.5</p>
+        <h2>Turn ${state.turn} · Phase ${state.phase} allocations revealed</h2>
+        <p>Both sides locked their CF allocations. Resolve attacks in Attack Sequence Chart order.</p>
+        <div class="phase-actions">
+          <button type="button" class="primary-btn" id="combat-resolve" data-testid="combat-resolve">Resolve attacks</button>
+        </div>
+      </section>
+    `;
+    return;
+  }
+  if (resolved) {
+    const rows = (state.combat.results ?? []).map((entry) => {
+      const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
+      const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
+      const result = entry.result === '-' ? 'Miss' : entry.result;
+      return `<li>${escapeHtml(attacker)} → ${escapeHtml(defender)} ${escapeHtml(AREA_NAMES[entry.area])}:
+        dice ${entry.rolls.join('+')} = ${entry.dice}, column ${entry.column},
+        modified ${entry.modifiedRoll} → <strong>${escapeHtml(result)}</strong></li>`;
+    }).join('');
+    root.innerHTML = `
+      <section class="combat-panel" data-testid="combat-panel" aria-label="Combat resolution">
+        <p class="eyebrow">Combat resolution · 8.5</p>
+        <h2>Turn ${state.turn} · Phase ${state.phase} CRT results</h2>
+        ${rows ? `<ol class="combat-results">${rows}</ol>` : '<p>No attacks were resolved this phase.</p>'}
+        <div class="phase-actions">
+          <button type="button" class="primary-btn" id="combat-continue" data-testid="combat-continue">Continue to next phase</button>
+        </div>
+      </section>
+    `;
+    return;
+  }
+
+  const actor = combatActor(state);
+  if (!actor) {
+    root.innerHTML = '';
+    return;
+  }
+  const pool = availableCombatFactors(state, actor.id);
+  const opponent = opponentOf(state, actor.id);
+  const allocation = draft ?? defaultCombatDraft(view, actor.id);
+  const attackByArea = Object.fromEntries((allocation.attacks ?? []).map((attack) => [attack.area, attack]));
+  const validation = validateAllocation(state, actor.id, allocation);
+  const spent = (allocation.attacks ?? []).reduce((sum, attack) => sum + (attack.cf ?? 0), 0)
+    + Object.values(allocation.defense ?? {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+  const remaining = Math.max(0, pool.available - spent);
+  const front = swordCombatFront(actor).map((hex) => `(${hex.q},${hex.r},${hex.s})`).join(' · ');
+  const canAttack = canAttackTarget(actor, opponent);
+
+  const attackRows = BODY_AREAS.map((area) => {
+    const attack = attackByArea[area.id];
+    return `
+      <div class="combat-row">
+        <span>${area.id} ${escapeHtml(area.name)}</span>
+        ${stepper('attack', area.id, attack?.cf ?? 0)}
+        <label>Order
+          <input type="number" min="1" max="5" data-combat-order="${area.id}" value="${attack?.order ?? ''}" ${attack ? '' : 'disabled'} />
+        </label>
+      </div>
+    `;
+  }).join('');
+
+  const defenseRows = BODY_AREAS.map((area) => `
+    <div class="combat-row">
+      <span>${area.id} ${escapeHtml(area.name)}</span>
+      ${stepper('defense', area.id, allocation.defense?.[area.id] ?? 0)}
+    </div>
+  `).join('');
+
+  root.innerHTML = `
+    <section class="combat-panel" data-testid="combat-panel" aria-label="Combat allocation">
+      <header class="combat-panel__header">
+        <div>
+          <p class="eyebrow">Combat allocation · 8.3</p>
+          <h2>${escapeHtml(actor.name)} vs ${escapeHtml(opponent?.name ?? 'opponent')}</h2>
+        </div>
+        <p class="allowance-chip" data-testid="combat-pool">${remaining} of ${pool.available} CF left</p>
+      </header>
+      <ul class="combat-meta">
+        <li>Combat front: ${escapeHtml(front || '—')}</li>
+        <li>Current CF ${actor.cf?.current ?? 0} − stun ${actor.stun ?? 0} = ${pool.base}</li>
+        <li>Positional advantage ${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}</li>
+        <li>${canAttack ? 'May attack the engaged opponent (8.1).' : 'Cannot attack this phase.'}</li>
+        ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
+      </ul>
+      <div class="combat-columns">
+        <div>
+          <h3>Attack</h3>
+          ${attackRows}
+        </div>
+        <div>
+          <h3>Defense</h3>
+          ${defenseRows}
+        </div>
+      </div>
+      ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(validation.errors[0])}</p>`}
+      <div class="phase-actions">
+        <button type="button" id="combat-clear" data-testid="combat-clear">Clear allocation</button>
+        <button type="button" class="primary-btn" id="combat-lock" data-testid="combat-lock">Lock allocation</button>
+      </div>
+    </section>
+  `;
+};
+
+export const applyCombatDraftAdjust = (draft, kind, area, delta) => {
+  const next = {
+    attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
+    defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(draft.defense ?? {})},
+  };
+  const areaId = Number(area);
+  if (kind === 'defense') {
+    next.defense[areaId] = Math.max(0, (next.defense[areaId] ?? 0) + delta);
+    return next;
+  }
+
+  const existing = next.attacks.find((attack) => attack.area === areaId);
+  if (!existing && delta > 0) {
+    next.attacks.push({area: areaId, cf: 1, order: next.attacks.length + 1});
+    return next;
+  }
+  if (!existing) {
+    return next;
+  }
+  existing.cf = Math.max(0, existing.cf + delta);
+  next.attacks = next.attacks.filter((attack) => attack.cf > 0)
+    .map((attack, index) => ({...attack, order: attack.order || index + 1}));
+  return next;
+};
+
+export const applyCombatDraftOrder = (draft, area, order) => {
+  const next = {
+    attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
+    defense: {...draft.defense},
+  };
+  const attack = next.attacks.find((entry) => entry.area === Number(area));
+  if (attack) {
+    attack.order = Number(order) || attack.order;
+  }
+  next.attacks.sort((a, b) => a.order - b.order);
+  return next;
+};

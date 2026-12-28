@@ -1,0 +1,19 @@
+{
+  "source": "Avalon Hill Gladiator (1981) Attack Sequence Chart, rule 8.42, printed rulebook page 6",
+  "note": "Columns are the number of attacks planned. Listed sub-phases are those marked x on the printed chart.",
+  "maxAttacksPerPhase": 5,
+  "chart": {
+    "1": [3],
+    "2": [2, 4],
+    "3": [1, 3, 5],
+    "4": [1, 2, 4, 5],
+    "5": [1, 2, 3, 4, 5]
+  },
+  "rows": [
+    { "subPhase": 1, "attacks": { "1": false, "2": false, "3": true, "4": true, "5": true } },
+    { "subPhase": 2, "attacks": { "1": false, "2": true, "3": false, "4": true, "5": true } },
+    { "subPhase": 3, "attacks": { "1": true, "2": false, "3": true, "4": false, "5": true } },
+    { "subPhase": 4, "attacks": { "1": false, "2": true, "3": false, "4": true, "5": true } },
+    { "subPhase": 5, "attacks": { "1": false, "2": false, "3": true, "4": true, "5": true } }
+  ]
+}
