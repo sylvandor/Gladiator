@@ -784,4 +784,12 @@ describe('review fixes for plain-language controls', () => {
     expect(helper.split(/[.!?]/).filter((part) => part.trim()).length).toBeLessThanOrEqual(2);
     expect(helper).not.toMatch(/\bSFL\b|\(K#\)|KN or RO/);
   });
+
+  it('keeps net-toss target buttons in plain language', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+    expect(html).toContain('id="net-toss-targets"');
+    expect(app).toContain('Toss at ${escapeHtml(target.name)}');
+    expect(app).not.toMatch(/Toss at \$\{escapeHtml\(target\.name\)\} \(/);
+  });
 });
