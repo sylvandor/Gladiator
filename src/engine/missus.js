@@ -311,6 +311,24 @@ export const beginMomentOfTruth = (state, {
     return state;
   }
 
+  if (state.missus && !state.missus.resolved) {
+    state.pending = state.pending ?? {};
+    const queue = [...(state.pending.momentOfTruthQueue ?? [])];
+    const alreadyQueued = state.missus.loserId === loser.id
+      || queue.some((entry) => entry.loserId === loser.id);
+    if (!alreadyQueued) {
+      queue.push({
+        loserId: loser.id,
+        winnerId: winner.id,
+        rule,
+        reason,
+        resume: resumeAfterDispatch(state, resume),
+      });
+    }
+    state.pending.momentOfTruthQueue = queue;
+    return state;
+  }
+
   const others = otherActiveEnemies(state, winner.id, loser.id);
   state.missus = {
     stage: others.length ? 'choice' : 'appeal',
@@ -340,6 +358,36 @@ export const beginMomentOfTruth = (state, {
     state.rngState = rng.getState();
   }
   return state;
+};
+
+export const takeNextQueuedMomentOfTruth = (state) => {
+  const queue = [...(state.pending?.momentOfTruthQueue ?? [])];
+  while (queue.length) {
+    const first = queue.shift();
+    const loser = findGladiator(state, first?.loserId);
+    const winner = findGladiator(state, first?.winnerId);
+    if (loser && winner && isActiveFighter(loser)) {
+      state.pending = state.pending ?? {};
+      state.pending.momentOfTruthQueue = queue;
+      return first;
+    }
+  }
+  if (state.pending) {
+    state.pending.momentOfTruthQueue = [];
+  }
+  return null;
+};
+
+export const openQueuedMomentOfTruth = (state, resume = null) => {
+  if (state.missus && !state.missus.resolved) {
+    return false;
+  }
+  const queued = takeNextQueuedMomentOfTruth(state);
+  if (!queued) {
+    return false;
+  }
+  beginMomentOfTruth(state, {...queued, resume: queued.resume ?? resume});
+  return Boolean(state.missus && !state.missus.resolved);
 };
 
 export const takeNextProneCollision = (state) => {

@@ -718,6 +718,7 @@ export const beginNetEscapeWindow = (state) => {
 
 export const allocateNetFree = (state, gladiatorId, netFree) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (next.phaseStep !== 'netEscape' || !next.netEscape) {
     throw new Error('Net Free CFs are allocated after net attacks and before combat (17.351).');
   }
@@ -804,10 +805,11 @@ const nextNetFree = (state, gladiatorId) =>
 
 export const lockNetFree = (state, gladiatorId, netFree = null) => {
   let next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (netFree != null) {
     next = allocateNetFree(next, gladiatorId, netFree);
   }
-  if (!next.netEscape) {
+  if (next.phaseStep !== 'netEscape' || !next.netEscape) {
     throw new Error('There is no net-escape step.');
   }
   if (next.netEscape.stage !== 'freeing') {
@@ -901,6 +903,7 @@ export const resumeNetEscapeAfterMissus = (state) => {
         !retiarius
         || retiarius.alive === false
         || retiarius.leftArena
+        || retiarius.appealSitOut
         || !trappedIds.has(targetId)
       ) {
         delete state.netEscape.drag[id];
@@ -944,12 +947,16 @@ const leaveNetEscapeWindow = (state) => {
 
 export const allocateDragCf = (state, gladiatorId, cf) => {
   const next = clone(state);
-  if (next.netEscape?.stage !== 'drag') {
+  assertMomentOfTruthResolved(next);
+  if (next.phaseStep !== 'netEscape' || next.netEscape?.stage !== 'drag') {
     throw new Error('Drag CFs are chosen only after a failed net escape (17.352).');
   }
   const retiarius = findGladiator(next, gladiatorId);
   if (!retiarius) {
     throw new Error('Unknown gladiator for drag attempt.');
+  }
+  if (retiarius.appealSitOut) {
+    throw new Error('A sitting-out victor may not drag during the appeal phase (19.24).');
   }
   assertNetEscapeAllocationTurn(next, gladiatorId);
   const available = Math.max(
@@ -977,8 +984,13 @@ export const allocateDragCf = (state, gladiatorId, cf) => {
 
 export const lockDragCf = (state, gladiatorId, cf = null) => {
   let next = cf == null ? clone(state) : allocateDragCf(state, gladiatorId, cf);
-  if (next.netEscape?.stage !== 'drag') {
+  assertMomentOfTruthResolved(next);
+  if (next.phaseStep !== 'netEscape' || next.netEscape?.stage !== 'drag') {
     throw new Error('There is no drag step.');
+  }
+  const retiarius = findGladiator(next, gladiatorId);
+  if (retiarius?.appealSitOut) {
+    throw new Error('A sitting-out victor may not drag during the appeal phase (19.24).');
   }
   assertNetEscapeAllocationTurn(next, gladiatorId);
   if (next.netEscape.drag[gladiatorId]) {
@@ -1000,6 +1012,7 @@ export const lockDragCf = (state, gladiatorId, cf = null) => {
 
 export const resolveNetDrags = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const rng = rngFromState(next);
   Object.entries(next.netEscape?.drag ?? {}).forEach(([retiariusId, entry]) => {
     const retiarius = findGladiator(next, retiariusId);

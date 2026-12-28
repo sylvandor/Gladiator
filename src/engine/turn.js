@@ -749,6 +749,7 @@ const advanceAfterCombat = (state) => {
 
 export const advancePhaseStep = (state) => {
   const current = initializeMatchProgress(clone(state));
+  assertMomentOfTruthResolved(current);
   assertHotseatPlotsRevealed(current);
   switch (current.phaseStep) {
     case 'plot':
@@ -797,6 +798,7 @@ export const advancePhase = (state, options = {}) => {
   if (next.status === 'ended') {
     return next;
   }
+  assertMomentOfTruthResolved(next);
   if (next.phaseStep === 'missus') {
     return advancePhaseStep(next);
   }

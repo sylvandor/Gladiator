@@ -482,6 +482,7 @@ const assertCombatAllocationWindow = (state, gladiatorId) => {
 
 export const acknowledgeCombatHandoff = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (!isSecretPlayMode(next) || next.combat?.stage !== 'handoff') {
     throw new Error('There is no pending combat pass-the-device handoff.');
   }
