@@ -56,6 +56,7 @@ import {
   recoveryModifiers,
   abandonNet,
   dropGrabbedNet,
+  allocateDragCf,
   serializeGameState,
   setSetupAdvancedGame,
   setSetupCombatMode,
@@ -69,6 +70,7 @@ import {
 } from '../src/engine/index.js';
 import {resolveNetDrags} from '../src/engine/net.js';
 import {renderVictory} from '../src/ui/app.js';
+import {viewerState} from '../src/ui/plotView.js';
 import {tables} from '../src/data/index.js';
 
 const characteristics = {tr: 12, st: 2, ag: 1, con: 4, w: 14};
@@ -2241,5 +2243,282 @@ describe('fix-pass multiplayer regressions', () => {
     expect(state.gladiators.find((entry) => entry.id === 'g2').ensnared).toBeFalsy();
     expect(state.log.some((entry) => entry.type === 'netAttackMissed' && entry.gladiatorId === 'g1')).toBe(true);
   });
+
+  const lockTurnPlot = (state, gladiatorId) => {
+    for (let phase = 1; phase <= 6; phase += 1) {
+      state = plotTurnPhaseOrder(state, gladiatorId, phase, 'X');
+    }
+    return lockGladiatorPlot(state, gladiatorId);
+  };
+
+  it('reveals remaining plots when the last unlocked Basic player surrenders', () => {
+    const lockOnline = () => {
+      let state = startedMatch({count: 3, playMode: 'online'});
+      state = lockTurnPlot(state, 'g1');
+      state = lockTurnPlot(state, 'g2');
+      expect(state.plotting.revealed).toBe(false);
+      state = voluntarySurrender(state, 'g3');
+      expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+      expect(state.plotting.revealed).toBe(true);
+      expect(() => resolveNextPhase(state)).not.toThrow();
+      return state;
+    };
+
+    const lockHotseat = () => {
+      let state = startedMatch({count: 3, playMode: 'hotseat'});
+      state = acknowledgeHandoff(state);
+      state = lockTurnPlot(state, 'g1');
+      state = acknowledgeHandoff(state);
+      state = lockTurnPlot(state, 'g2');
+      state = acknowledgeHandoff(state);
+      expect(state.plotting.currentGladiatorId).toBe('g3');
+      state = voluntarySurrender(state, 'g3');
+      expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+      expect(state.plotting.revealed).toBe(true);
+      expect(state.plotting.currentGladiatorId).not.toBe('g3');
+      expect(() => resolveNextPhase(state)).not.toThrow();
+      return state;
+    };
+
+    lockOnline();
+    lockHotseat();
+
+    let room = createOnlineRoom({
+      code: 'GLAD-SUR3',
+      matchOptions: {
+        seed: 1981,
+        advancedGame: false,
+        gladiators: Array.from({length: 3}, (_, index) => ({
+          id: `g${index + 1}`,
+          playerId: `p${index + 1}`,
+          name: `G${index + 1}`,
+          type: DEFAULT_TYPES[index],
+          overrides: {armorRoll: 4, characteristics},
+        })),
+      },
+    });
+    const guests = [];
+    for (let index = 0; index < 2; index += 1) {
+      const joined = joinOnlineRoom(room);
+      room = joined.room;
+      guests.push(joined.seat);
+    }
+    room = {
+      ...room,
+      state: lockTurnPlot(lockTurnPlot(room.state, 'g1'), 'g2'),
+    };
+    const surrendered = applyOnlineAction(room, {
+      seatToken: guests[1].seatToken,
+      expectedVersion: room.version,
+      actionId: 'last-surrender',
+      action: {type: 'SURRENDER', gladiatorId: 'g3'},
+    });
+    expect(surrendered.room.state.plotting.revealed).toBe(true);
+    expect(() => applyOnlineAction(surrendered.room, {
+      seatToken: guests[0].seatToken,
+      expectedVersion: surrendered.room.version,
+      actionId: 'after-surrender-advance',
+      action: {type: 'advanceStep'},
+    })).not.toThrow();
+  });
+
+  it('keeps unrevealed net-escape choices hidden while a Moment of Truth is pending', () => {
+    let state = startedMatch({count: 4, playMode: 'online', advancedGame: true});
+    const east = neighborInDirection(origin, 1);
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', east, 4, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g4', neighborInDirection(east, 1), 1, {
+      ensnared: true,
+      ensnaredBy: 'g3',
+    });
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    state = lockNetFree(state, 'g2', 7);
+    expect(getRedactedStateForPlayer(state, 'g3').netEscape.allocations.g2).toEqual({
+      hidden: true,
+      locked: true,
+    });
+    state = voluntarySurrender(state, 'g4');
+    expect(state.phaseStep).toBe('missus');
+    const redacted = getRedactedStateForPlayer(state, 'g3');
+    expect(redacted.netEscape.allocations.g2).toEqual({hidden: true, locked: true});
+    expect(redacted.netEscape.allocations.g2.netFree).toBeUndefined();
+    const hiddenLog = redacted.log.find((entry) =>
+      entry.type === 'netFreeAllocated' && entry.gladiatorId === 'g2',
+    );
+    expect(hiddenLog?.hidden).toBe(true);
+    expect(hiddenLog?.netFree).toBeNull();
+    expect(getRedactedStateForPlayer(state, 'g2').netEscape.allocations.g2.netFree).toBe(7);
+  });
+
+  it('stops waiting on a Basic fighter who surrenders during net escape', () => {
+    const setup = (playMode) => {
+      let state = startedMatch({count: 4, playMode});
+      const east = neighborInDirection(origin, 1);
+      state = placeFacing(state, 'g1', origin, 0, {
+        type: 'retiarius',
+        weapon: {kind: 'trident', held: true, dropped: false},
+        net: {held: true, dropped: false},
+        shield: {present: false, dropped: true},
+      });
+      state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+      state = placeFacing(state, 'g3', east, 4, {
+        type: 'retiarius',
+        weapon: {kind: 'trident', held: true, dropped: false},
+        net: {held: true, dropped: false},
+        shield: {present: false, dropped: true},
+      });
+      state = placeFacing(state, 'g4', neighborInDirection(east, 1), 1, {
+        ensnared: true,
+        ensnaredBy: 'g3',
+      });
+      state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+      state = beginNetEscapeWindow(state);
+      if (playMode === 'hotseat') {
+        state = acknowledgeNetEscapeHandoff(state);
+      }
+      state = lockNetFree(state, 'g2', 0);
+      if (playMode === 'hotseat') {
+        state = acknowledgeNetEscapeHandoff(state);
+      }
+      expect(state.netEscape.locked.g4).toBe(false);
+      state = voluntarySurrender(state, 'g4');
+      expect(state.gladiators.find((entry) => entry.id === 'g4').alive).toBe(false);
+      expect(state.log.some((entry) =>
+        entry.type === 'netEscapeResolved' && entry.gladiatorId === 'g2',
+      )).toBe(true);
+      if (state.phaseStep === 'netEscape') {
+        expect(state.netEscape?.currentGladiatorId).not.toBe('g4');
+      }
+      return state;
+    };
+
+    setup('hotseat');
+    setup('online');
+  });
+
+  it('stops waiting on a Basic Retiarius who surrenders during a drag choice', () => {
+    let state = startedMatch({count: 3, playMode: 'online'});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'drag',
+      allocations: {g2: {netFree: 0, locked: true}},
+      locked: {g2: true},
+      drag: {g1: {cf: 0, targetId: 'g2', locked: false}},
+      revealed: true,
+      dragRevealed: false,
+      currentGladiatorId: 'g1',
+    };
+    state = voluntarySurrender(state, 'g1');
+    expect(state.gladiators.find((entry) => entry.id === 'g1').alive).toBe(false);
+    expect(state.netEscape).toBeNull();
+    expect(state.phaseStep).not.toBe('netEscape');
+    expect(state.netEscape?.currentGladiatorId).not.toBe('g1');
+  });
+
+  it('stops waiting on a Basic fighter who surrenders during a prone replot', () => {
+    let state = startedMatch({count: 3, playMode: 'online'});
+    state = lockTurnPlot(state, 'g1');
+    state = lockTurnPlot(state, 'g2');
+    state = lockTurnPlot(state, 'g3');
+    state = withGladiator(state, 'g3', {posture: 'prone'});
+    state.plotting.replot = {phase: state.phase, gladiatorIds: ['g3']};
+    state.plotting.revealed = false;
+    state.plotting.stage = 'plotting';
+    state.plotting.locked = {g1: true, g2: true, g3: false};
+    state = voluntarySurrender(state, 'g3');
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).toBe(false);
+    expect(state.plotting.replot).toBeFalsy();
+    expect(state.plotting.revealed).toBe(true);
+  });
+
+  it('keeps unrevealed drag choices hidden while a Moment of Truth is pending', () => {
+    let state = startedMatch({count: 4, playMode: 'online', advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0);
+    state = placeFacing(state, 'g4', neighborInDirection(south, 1), 1);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'drag',
+      allocations: {g2: {netFree: 0, locked: true}},
+      locked: {g2: true},
+      drag: {g1: {cf: 0, targetId: 'g2', locked: false}},
+      revealed: true,
+      dragRevealed: false,
+      currentGladiatorId: 'g1',
+    };
+    state = allocateDragCf(state, 'g1', 7);
+    expect(getRedactedStateForPlayer(state, 'g3').netEscape.drag.g1.hidden).toBe(true);
+    state = voluntarySurrender(state, 'g4');
+    expect(state.phaseStep).toBe('missus');
+    const redacted = getRedactedStateForPlayer(state, 'g3');
+    expect(redacted.netEscape.drag.g1.hidden).toBe(true);
+    expect(redacted.netEscape.drag.g1.cf).toBeUndefined();
+    const hiddenLog = redacted.log.find((entry) =>
+      entry.type === 'dragCfAllocated' && entry.gladiatorId === 'g1',
+    );
+    expect(hiddenLog?.hidden).toBe(true);
+    expect(hiddenLog?.cf).toBeNull();
+  });
+
+  it('keeps hotseat net-escape choices hidden in the viewer during a Moment of Truth', () => {
+    let state = startedMatch({count: 4, playMode: 'hotseat', advancedGame: true});
+    const east = neighborInDirection(origin, 1);
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', east, 4, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g4', neighborInDirection(east, 1), 1, {
+      ensnared: true,
+      ensnaredBy: 'g3',
+    });
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    state = acknowledgeNetEscapeHandoff(state);
+    state = lockNetFree(state, 'g2', 7);
+    state = acknowledgeNetEscapeHandoff(state);
+    state = voluntarySurrender(state, 'g4');
+    expect(state.phaseStep).toBe('missus');
+    const view = viewerState(state);
+    expect(view.netEscape.allocations.g2.hidden).toBe(true);
+    expect(view.netEscape.allocations.g2.netFree).toBeUndefined();
+  });
 });
+
 
