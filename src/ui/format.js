@@ -21,6 +21,7 @@ export const recoverImpliedByNotation = (notation) => {
 export const restoredPlotAssignment = (plot) => ({
   notation: plot?.notation ?? '',
   recover: Boolean(plot?.recover),
+  targetId: plot?.targetId ?? null,
 });
 
 export const AI_PROGRESS_FAILED = 'AI_PROGRESS_FAILED';
@@ -99,6 +100,13 @@ export const startMatchHint = (draft) => {
   if (!draft.gladiators.every((entry) => entry.shieldVerified)) {
     return 'Verify each shield against the 1981 armor table (L or S) before starting.';
   }
+  const typeCounts = {};
+  draft.gladiators.forEach((entry) => {
+    typeCounts[entry.type] = (typeCounts[entry.type] ?? 0) + 1;
+  });
+  if (Object.entries(typeCounts).some(([type, count]) => count > 3)) {
+    return 'Each gladiator type has only three counters (2.2). Mix types before starting a 4-player match.';
+  }
   if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
     return 'Solo vs. AI needs at least one AI-controlled gladiator.';
   }
@@ -150,6 +158,17 @@ export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false}
     return list;
   }
   return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
+};
+
+export const onlineSelectedIndexAfterRender = ({
+  selectedIndex,
+  onlineIndex,
+  inspectingOtherSheet = false,
+} = {}) => {
+  if (inspectingOtherSheet && Number.isInteger(selectedIndex) && selectedIndex >= 0) {
+    return selectedIndex;
+  }
+  return onlineIndex >= 0 ? onlineIndex : (selectedIndex ?? 0);
 };
 
 export const selectionAfterBodyAreaFocus = (selectedIndex, nextIndex, {canSwitchFighter = true} = {}) => {

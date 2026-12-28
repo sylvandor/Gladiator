@@ -13,6 +13,7 @@ import {createMatch} from './setup.js';
 import {voluntarySurrender} from './surrender.js';
 import {PHASES_PER_TURN} from './turn.js';
 import {reduce} from './reducer.js';
+import {continueAfterMissus} from './plotting.js';
 
 export const ROOM_CODE_PATTERN = /^GLAD-[A-HJ-NP-Z2-9]{4}$/;
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -72,12 +73,14 @@ const defaultMatchOptions = (options = {}) => {
     {id: 'g1', playerId: 'p1', name: 'Spartacus', type: 'medium'},
     {id: 'g2', playerId: 'p2', name: 'Crixus', type: 'medium'},
   ];
-  if (gladiators.length !== 2) {
-    throw new OnlineError('Online invite matches are 2-player Basic Game only.', 400, 'player_count');
+  if (gladiators.length < 2 || gladiators.length > 4) {
+    throw new OnlineError('Online invite matches support 2-4 gladiators.', 400, 'player_count');
   }
   return {
     seed: options.seed ?? 1981,
     playMode: 'online',
+    advancedGame: Boolean(options.advancedGame),
+    combatMode: options.combatMode === 'team' && gladiators.length === 4 ? 'team' : 'ffa',
     gladiators: gladiators.map((entry, index) => ({
       ...entry,
       id: entry.id ?? `g${index + 1}`,
@@ -275,11 +278,12 @@ const writeTurnPlot = (state, gladiatorId, plots = {}) => {
     }
     const notation = typeof entry === 'string' ? entry : (entry.notation ?? '');
     const recover = Boolean(typeof entry === 'object' && entry.recover);
+    const targetId = typeof entry === 'object' ? (entry.targetId ?? null) : null;
     next = plotTurnPhaseOrder(
       next,
       gladiatorId,
       phase,
-      recover ? {notation, recover: true} : notation,
+      recover || targetId ? {notation, recover, targetId} : notation,
     );
   }
   return next;
@@ -309,13 +313,19 @@ const applyAdvanceStep = (state, action = {}) => {
     return state;
   }
   if (!state.plotting?.revealed) {
-    throw new OnlineError('Both players must lock secret plots before resolution.', 409, 'plots_unlocked');
+    throw new OnlineError('All players must lock secret plots before resolution.', 409, 'plots_unlocked');
   }
   if (state.phaseStep === 'netEscape') {
     throw new OnlineError('Net escape choices must be locked before combat (17.351).', 409, 'net_escape_unlocked');
   }
+  if (state.phaseStep === 'missus') {
+    if (state.missus?.stage === 'verdict' || state.missus?.resolved) {
+      return continueAfterMissus(state);
+    }
+    throw new OnlineError('The Moment of Truth must be resolved first.', 409, 'missus_pending');
+  }
   if (state.phaseStep === 'combat' && state.combat && !state.combat.revealed) {
-    throw new OnlineError('Both players must lock combat allocations first.', 409, 'allocations_unlocked');
+    throw new OnlineError('All engaged players must lock combat allocations first.', 409, 'allocations_unlocked');
   }
   const next = clone(state);
   const collisionChoices = normalizeCollisionChoices(
@@ -369,6 +379,7 @@ export const applyOnlineAction = (room, {
           {
             notation: action.notation ?? action.payload?.notation ?? action.payload?.order ?? '',
             recover: Boolean(action.recover ?? action.payload?.recover),
+            targetId: action.targetId ?? action.payload?.targetId ?? null,
           },
         );
         break;
@@ -404,6 +415,29 @@ export const applyOnlineAction = (room, {
       case 'surrender':
       case 'SURRENDER':
         state = voluntarySurrender(state, gladiatorId);
+        break;
+      case 'missusAppeal':
+      case 'MISSUS_APPEAL':
+        if (state.missus?.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may allow a Missus appeal (19.24).', 403, 'forbidden_missus');
+        }
+        state = reduce(state, {type: 'MISSUS_APPEAL'});
+        break;
+      case 'missusDispatch':
+      case 'MISSUS_DISPATCH':
+        if (state.missus?.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may dispatch without appeal (19.24).', 403, 'forbidden_missus');
+        }
+        state = reduce(state, {type: 'MISSUS_DISPATCH'});
+        break;
+      case 'acknowledgeMissus':
+      case 'ACKNOWLEDGE_MISSUS':
+      case 'continueAfterMissus':
+      case 'CONTINUE_AFTER_MISSUS':
+        if (state.missus?.winnerId && state.missus.winnerId !== gladiatorId) {
+          throw new OnlineError('Only the victor may continue after the Moment of Truth (19.24).', 403, 'forbidden_missus');
+        }
+        state = reduce(state, {type: 'CONTINUE_AFTER_MISSUS'});
         break;
       case 'lockNetFree':
       case 'LOCK_NET_FREE':

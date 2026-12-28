@@ -7,6 +7,7 @@ import {
   weaponRecoveredThisPhase,
   emptyAllocation,
   opponentOf,
+  opponentsOf,
   swordCombatFront,
   validateAllocation,
 } from '../engine/index.js';
@@ -41,16 +42,17 @@ export const defaultCombatDraft = (state, gladiatorId) => {
     return {
       attacks: (existing.attacks ?? []).map((attack) => ({...attack})),
       defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(existing.defense ?? {})},
+      twentyFiveDrmOrder: existing.twentyFiveDrmOrder ?? null,
     };
   }
   return emptyAllocation();
 };
 
-const stepper = (kind, area, value) => `
+const stepper = (kind, area, value, targetId = '') => `
   <div class="combat-stepper">
-    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-delta="-1">−</button>
+    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-target="${targetId ?? ''}" data-delta="-1">−</button>
     <strong>${value}</strong>
-    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-delta="1">+</button>
+    <button type="button" data-combat-adjust="${kind}" data-area="${area}" data-target="${targetId ?? ''}" data-delta="1">+</button>
   </div>
 `;
 
@@ -83,8 +85,9 @@ export const renderCombatPanel = (root, state, draft) => {
       const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
       const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
       const result = entry.result === '-' ? 'Miss' : entry.result;
+      const positional = entry.positionalDrm ? `, positional DRM +${entry.positionalDrm}` : '';
       return `<li>${escapeHtml(attacker)} → ${escapeHtml(defender)} ${escapeHtml(AREA_NAMES[entry.area])}:
-        dice ${entry.rolls.join('+')} = ${entry.dice}, column ${entry.column},
+        dice ${entry.rolls.join('+')} = ${entry.dice}, column ${entry.column}${positional},
         modified ${entry.modifiedRoll} → <strong>${escapeHtml(result)}</strong></li>`;
     }).join('');
     root.innerHTML = `
@@ -116,28 +119,42 @@ export const renderCombatPanel = (root, state, draft) => {
     return;
   }
   const pool = availableCombatFactors(state, actor.id);
-  const opponent = opponentOf(state, actor.id);
+  const opponents = opponentsOf(state, actor.id);
+  const opponent = opponents[0] ?? opponentOf(state, actor.id);
   const allocation = draft ?? defaultCombatDraft(view, actor.id);
-  const attackByArea = Object.fromEntries((allocation.attacks ?? []).map((attack) => [attack.area, attack]));
+  const attackByArea = Object.fromEntries((allocation.attacks ?? []).map((attack) => [
+    `${attack.targetId ?? opponent?.id ?? 'none'}:${attack.area}`,
+    attack,
+  ]));
   const validation = validateAllocation(state, actor.id, allocation);
   const spent = (allocation.attacks ?? []).reduce((sum, attack) => sum + (attack.cf ?? 0), 0)
     + Object.values(allocation.defense ?? {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
   const remaining = Math.max(0, pool.available - spent);
   const front = swordCombatFront(actor).map((hex) => `(${hex.q},${hex.r},${hex.s})`).join(' · ');
-  const canAttack = canAttackTarget(actor, opponent);
+  const canAttack = opponents.some((entry) => canAttackTarget(actor, entry)) || canAttackTarget(actor, opponent);
+  const attackTargets = opponents.length ? opponents : (opponent ? [opponent] : []);
 
-  const attackRows = BODY_AREAS.map((area) => {
-    const attack = attackByArea[area.id];
-    return `
-      <div class="combat-row" data-combat-area="${area.id}" data-combat-kind="attack">
-        <span>${area.id} ${escapeHtml(area.name)}</span>
-        ${stepper('attack', area.id, attack?.cf ?? 0)}
-        <label>Order
-          <input type="number" min="1" max="5" data-combat-order="${area.id}" value="${attack?.order ?? ''}" ${attack ? '' : 'disabled'} />
-        </label>
-      </div>
-    `;
-  }).join('');
+  const attackRows = (attackTargets.length ? attackTargets : [null]).map((target) => `
+    <div class="combat-target-block">
+      ${target ? `<h4>vs ${escapeHtml(target.name)}</h4>` : ''}
+      ${BODY_AREAS.map((area) => {
+        const attack = attackByArea[`${target?.id ?? opponent?.id ?? 'none'}:${area.id}`]
+          ?? (allocation.attacks ?? []).find((entry) => entry.area === area.id && !entry.targetId);
+        return `
+          <div class="combat-row" data-combat-area="${area.id}" data-combat-kind="attack" data-target="${target?.id ?? ''}">
+            <span>${area.id} ${escapeHtml(area.name)}</span>
+            ${stepper('attack', area.id, attack?.cf ?? 0, target?.id)}
+            <label>Order
+              <input type="number" min="1" max="5" data-combat-order="${area.id}" data-target="${target?.id ?? ''}" value="${attack?.order ?? ''}" ${attack ? '' : 'disabled'} />
+            </label>
+            ${(pool.twentyFiveDrmByTarget?.[target?.id] ?? 0) > 0
+              ? `<button type="button" data-combat-drm="${attack?.order ?? ''}" data-testid="combat-drm-${area.id}" ${attack ? '' : 'disabled'}>${allocation.twentyFiveDrmOrder === attack?.order ? '20.5 DRM' : 'Use 20.5 DRM'}</button>`
+              : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `).join('');
 
   const defenseRows = BODY_AREAS.map((area) => `
     <div class="combat-row" data-combat-area="${area.id}" data-combat-kind="defense">
@@ -151,15 +168,27 @@ export const renderCombatPanel = (root, state, draft) => {
       <header class="combat-panel__header">
         <div>
           <p class="eyebrow">Combat allocation · 8.3</p>
-          <h2>${escapeHtml(actor.name)} vs ${escapeHtml(opponent?.name ?? 'opponent')}</h2>
+          <h2>${escapeHtml(actor.name)} vs ${escapeHtml(attackTargets.map((entry) => entry.name).join(', ') || opponent?.name || 'opponent')}</h2>
         </div>
         <p class="allowance-chip" data-testid="combat-pool">${remaining} of ${pool.available} CF left</p>
       </header>
       <ul class="combat-meta">
         <li>Combat front: ${escapeHtml(front || '—')}</li>
         <li>Current CF ${actor.cf?.current ?? 0} − stun ${actor.stun ?? 0}${pool.stumbleLoss ? ` − stumble ${pool.stumbleLoss}` : ''} = ${pool.base}</li>
-        <li>Positional advantage ${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}</li>
-        <li>${canAttack ? 'May attack the engaged opponent (8.1).' : 'Cannot attack this phase.'}</li>
+        <li>Positional advantage ${
+          attackTargets.length > 1
+            ? attackTargets.map((target) => `vs ${escapeHtml(target.name)} ${formatBonus(pool.positionalByTarget?.[target.id] ?? 0)}`).join(' · ')
+            : `${formatBonus(pool.positional)}${pool.positionalDetail?.eligible === false ? ' (rotated, 8.12)' : ''}`
+        }</li>
+        ${attackTargets.some((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+          ? `<li>PA is 8.2 CF unless two or more opponents attack; then 20.5 makes it a DRM on the attack you mark. Half CF still applies (8.31). ${
+            attackTargets
+              .filter((target) => (pool.twentyFiveDrmByTarget?.[target.id] ?? 0) > 0)
+              .map((target) => `vs ${escapeHtml(target.name)} +${pool.twentyFiveDrmByTarget[target.id]}`)
+              .join(' · ')
+          }</li>`
+          : ''}
+        <li>${canAttack ? `May attack ${attackTargets.length > 1 ? 'each engaged opponent' : 'the engaged opponent'} (8.1 / 20.1).` : 'Cannot attack this phase.'}</li>
         ${pool.zeroCfAttackOnly ? '<li>9.33: positional CFs are attack-only and cannot defend.</li>' : ''}
         ${pool.zeroCfAttackOnly && pool.positional > 0 ? `<li>Helper: your +${pool.positional} positional bonus must go to Attack.</li>` : ''}
         ${weaponRecoveredThisPhase(actor) ? '<li>Recovered weapon attacks are halved this phase (12.63).</li>' : ''}
@@ -194,10 +223,11 @@ export const renderCombatPanel = (root, state, draft) => {
   `;
 };
 
-export const applyCombatDraftAdjust = (draft, kind, area, delta) => {
+export const applyCombatDraftAdjust = (draft, kind, area, delta, targetId = null) => {
   const next = {
     attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
     defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, ...(draft.defense ?? {})},
+    twentyFiveDrmOrder: draft.twentyFiveDrmOrder ?? null,
   };
   const areaId = Number(area);
   if (kind === 'defense') {
@@ -205,29 +235,52 @@ export const applyCombatDraftAdjust = (draft, kind, area, delta) => {
     return next;
   }
 
-  const existing = next.attacks.find((attack) => attack.area === areaId);
+  const existing = next.attacks.find((attack) =>
+    attack.area === areaId && (targetId ? attack.targetId === targetId : !attack.targetId),
+  );
   if (!existing && delta > 0) {
-    next.attacks.push({area: areaId, cf: 1, order: next.attacks.length + 1});
+    next.attacks.push({
+      area: areaId,
+      cf: 1,
+      order: next.attacks.length + 1,
+      targetId: targetId || null,
+    });
     return next;
   }
   if (!existing) {
     return next;
   }
   existing.cf = Math.max(0, existing.cf + delta);
+  if (targetId) {
+    existing.targetId = targetId;
+  }
   next.attacks = next.attacks.filter((attack) => attack.cf > 0)
     .map((attack, index) => ({...attack, order: attack.order || index + 1}));
   return next;
 };
 
-export const applyCombatDraftOrder = (draft, area, order) => {
+export const applyCombatDraftOrder = (draft, area, order, targetId = null) => {
   const next = {
     attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
     defense: {...draft.defense},
+    twentyFiveDrmOrder: draft.twentyFiveDrmOrder ?? null,
   };
-  const attack = next.attacks.find((entry) => entry.area === Number(area));
+  const attack = next.attacks.find((entry) =>
+    entry.area === Number(area) && (targetId ? entry.targetId === targetId : !entry.targetId),
+  );
   if (attack) {
+    const previousOrder = attack.order;
     attack.order = Number(order) || attack.order;
+    if (next.twentyFiveDrmOrder === previousOrder) {
+      next.twentyFiveDrmOrder = attack.order;
+    }
   }
   next.attacks.sort((a, b) => a.order - b.order);
   return next;
 };
+
+export const applyCombatDraftDrm = (draft, order) => ({
+  attacks: (draft.attacks ?? []).map((attack) => ({...attack})),
+  defense: {...draft.defense},
+  twentyFiveDrmOrder: Number(order) || null,
+});

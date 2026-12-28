@@ -27,6 +27,12 @@ import {throwHeldItem} from './equipment.js';
 import {parseOrder} from './orders.js';
 import {voluntarySurrender} from './surrender.js';
 import {
+  acknowledgeMissusVerdict,
+  chooseMissusAppeal,
+  chooseMissusDispatch,
+} from './missus.js';
+import {continueAfterMissus} from './plotting.js';
+import {
   abandonNet,
   acknowledgeNetEscapeHandoff,
   allocateDragCf,
@@ -66,6 +72,7 @@ export const reduce = (state, action) => {
         {
           notation: action.payload?.order ?? action.payload?.notation ?? '',
           recover: Boolean(action.payload?.recover),
+          targetId: action.payload?.targetId ?? null,
         },
       );
     case 'CLEAR_PHASE_ORDER':
@@ -88,6 +95,7 @@ export const reduce = (state, action) => {
         {
           notation: canonicalOrderNotation(action.payload?.order ?? action.payload?.notation ?? ''),
           recover: Boolean(action.payload?.recover),
+          targetId: action.payload?.targetId ?? null,
         },
       );
     case 'CLEAR_TURN_PHASE_ORDER':
@@ -118,6 +126,14 @@ export const reduce = (state, action) => {
       return throwHeldItem(state, action.payload ?? {});
     case 'SURRENDER':
       return voluntarySurrender(state, action.payload?.gladiatorId);
+    case 'MISSUS_APPEAL':
+      return chooseMissusAppeal(state);
+    case 'MISSUS_DISPATCH':
+      return continueAfterMissus(chooseMissusDispatch(state));
+    case 'ACKNOWLEDGE_MISSUS':
+      return acknowledgeMissusVerdict(state);
+    case 'CONTINUE_AFTER_MISSUS':
+      return continueAfterMissus(state);
     case 'ALLOCATE_NET_FREE':
       return allocateNetFree(state, action.payload?.gladiatorId, action.payload?.netFree);
     case 'LOCK_NET_FREE': {
@@ -142,6 +158,9 @@ export const reduce = (state, action) => {
       return dropGrabbedNet(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
+      if (next.missus && !next.missus.resolved) {
+        throw new Error('The Moment of Truth must be resolved first.');
+      }
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
       applyStandardMove(gladiator, action.payload?.action);
       next.log = [
@@ -157,6 +176,9 @@ export const reduce = (state, action) => {
     }
     case 'TURN_GLADIATOR': {
       const next = clone(state);
+      if (next.missus && !next.missus.resolved) {
+        throw new Error('The Moment of Truth must be resolved first.');
+      }
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
       applyTurn(gladiator, action.payload?.direction);
       next.log = [

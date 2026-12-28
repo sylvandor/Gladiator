@@ -2,9 +2,12 @@ import {attackSequence} from '../data/index.js';
 import {
   allocationTotals,
   availableCombatFactors,
+  convertTwentyFiveAllocations,
   emptyAllocation,
   normalizeAllocation,
   opponentOf,
+  opponentsOf,
+  positionalAdvantageForGladiator,
   validateAllocation,
   writeAllocation,
 } from './allocation.js';
@@ -16,9 +19,12 @@ import {
   isCombatCapable,
   isInCombatFront,
   swordCombatFront,
+  attackRangeFor,
 } from './frontage.js';
-import {applyCrtDamage, finishMatch} from './damage.js';
+import {applyCrtDamage, evaluateMatchEnd, finishMatch} from './damage.js';
 import {holdsWeapon, weaponRecoveredThisPhase} from './possessions.js';
+import {assertMomentOfTruthResolved, beginMomentOfTruth, isAdvancedGame, recordLockedAllocation} from './missus.js';
+import {livingFighters} from './teams.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
@@ -74,12 +80,14 @@ export const resolveCrtAttack = ({
   rolls,
   defenderCf = 0,
   netLoss = 0,
+  positionalDrm = 0,
 }) => {
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const {column, diceModifier, comparison, rule} = crtColumnAndModifier(attackCf, defenseCf);
   const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
   const netLossBonus = Math.max(0, Number(netLoss) || 0);
-  const modifiedRoll = dice + diceModifier + negativeCfBonus + netLossBonus;
+  const positionalBonus = Math.max(0, Number(positionalDrm) || 0);
+  const modifiedRoll = dice + diceModifier + negativeCfBonus + netLossBonus + positionalBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   return {
     rolls,
@@ -91,6 +99,7 @@ export const resolveCrtAttack = ({
     diceModifier,
     negativeCfBonus,
     netLossBonus,
+    positionalDrm: positionalBonus,
     modifiedRoll,
     result,
     rule,
@@ -183,7 +192,9 @@ const unableToWriteMovementOrders = (defender) => {
 };
 
 const applyHelplessProneSurrender = (state) => {
-  const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
+  const living = (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.alive !== false && !gladiator.leftArena && !gladiator.appealSitOut,
+  );
   for (const defender of living) {
     // 15.6: unable to move means this phase is one in which he is not allowed
     // to write movement orders. A conscious prone gladiator who could still
@@ -196,6 +207,7 @@ const applyHelplessProneSurrender = (state) => {
     }
     const opponent = living.find((gladiator) =>
       gladiator.id !== defender.id
+      && !(state.combatMode === 'team' && defender.teamId && gladiator.teamId === defender.teamId)
       && isCombatCapable(gladiator)
       && gladiator.posture !== 'prone'
       && holdsWeapon(gladiator)
@@ -222,16 +234,107 @@ const applyHelplessProneSurrender = (state) => {
           rule: '15.6',
         },
       ];
-      const remaining = living.filter((gladiator) => gladiator.id !== defender.id);
-      finishMatch(state, remaining.length === 1 ? opponent.id : null);
-      return true;
+      if (isAdvancedGame(state)) {
+        beginMomentOfTruth(state, {
+          loserId: defender.id,
+          winnerId: opponent.id,
+          rule: '15.6 / 19.1',
+          reason: 'unableToMove',
+          resume: 'combat',
+        });
+        return 'missus';
+      }
+      defender.alive = false;
+      defender.conscious = false;
+      const remaining = livingFighters(state);
+      if (remaining.length <= 1) {
+        finishMatch(state, remaining.length === 1 ? opponent.id : null);
+        return 'ended';
+      }
+      evaluateMatchEnd(state);
+      return state.status === 'ended' ? 'ended' : false;
     }
   }
   return false;
 };
 
+const fighterStillInCombat = (gladiator) =>
+  Boolean(gladiator)
+  && gladiator.alive !== false
+  && !gladiator.leftArena
+  && !gladiator.appealSitOut;
+
+export const resumeExistingCombat = (state) => {
+  const next = clone(state);
+  assertMomentOfTruthResolved(next);
+  next.phaseStep = 'combat';
+  if (!next.combat) {
+    return beginCombatPhase(next);
+  }
+  const remainingIds = new Set(
+    (next.gladiators ?? []).filter(fighterStillInCombat).map((gladiator) => gladiator.id),
+  );
+  next.combat.engagements = (next.combat.engagements ?? [])
+    .map((engagement) => ({
+      ...engagement,
+      gladiatorIds: (engagement.gladiatorIds ?? []).filter((id) => remainingIds.has(id)),
+    }))
+    .filter((engagement) => engagement.gladiatorIds.length >= 2);
+  Object.keys(next.combat.allocations ?? {}).forEach((id) => {
+    if (!remainingIds.has(id)) {
+      delete next.combat.allocations[id];
+      delete next.combat.locked?.[id];
+    }
+  });
+  if (Array.isArray(next.combat.attacks)) {
+    next.combat.attacks = next.combat.attacks.map((attack) => {
+      if (!remainingIds.has(attack.attackerId) || !remainingIds.has(attack.defenderId)) {
+        return {...attack, cancelled: true, resolved: true};
+      }
+      return attack;
+    });
+  }
+  if ((next.combat.engagements ?? []).length === 0 && !next.combat.attacks) {
+    return beginCombatPhase({...next, combat: null});
+  }
+  if (!next.combat.revealed) {
+    const unlocked = livingCombatants(next).find((gladiator) => !next.combat.locked?.[gladiator.id]);
+    if (!unlocked) {
+      next.combat.revealed = true;
+      next.combat.stage = 'revealed';
+      if (next.plotting) {
+        next.plotting = {
+          ...next.plotting,
+          stage: 'resolution',
+          currentGladiatorId: null,
+        };
+      }
+      return {state: prepareCombatSequence(next), skipped: false};
+    }
+    next.combat.stage = isPassTheDevicePlayMode(next) ? 'handoff' : 'allocating';
+    next.combat.currentGladiatorId = isPassTheDevicePlayMode(next) || next.playMode !== 'online'
+      ? unlocked.id
+      : null;
+    if (isPassTheDevicePlayMode(next)) {
+      next.plotting = {
+        ...(next.plotting ?? {}),
+        stage: 'combatHandoff',
+        currentGladiatorId: unlocked.id,
+      };
+    }
+  } else if (next.plotting && (next.plotting.stage === 'combatHandoff' || next.plotting.stage === 'combatAllocating')) {
+    next.plotting = {
+      ...next.plotting,
+      stage: 'resolution',
+      currentGladiatorId: null,
+    };
+  }
+  return {state: next, skipped: false};
+};
+
 export const beginCombatPhase = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   next.phaseStep = 'combat';
   const preview = detectEngagements(next);
   if (preview.length === 0) {
@@ -250,7 +353,7 @@ export const beginCombatPhase = (state) => {
       offBalance: {},
       defense: {},
     };
-    if (next.playMode === 'hotseat') {
+    if (isSecretPlayMode(next)) {
       next.plotting = {
         ...(next.plotting ?? {}),
         stage: 'resolution',
@@ -303,10 +406,15 @@ export const beginCombatPhase = (state) => {
       },
     ];
   });
-  if (applyHelplessProneSurrender(next)) {
+  const helpless = applyHelplessProneSurrender(next);
+  if (helpless === 'missus' || next.phaseStep === 'missus') {
     next.combat = null;
-    next.phaseStep = 'plot';
-    return {state: next, skipped: true};
+    return {state: next, skipped: false, missus: true};
+  }
+  if (helpless) {
+    next.combat = null;
+    next.phaseStep = next.status === 'ended' ? 'plot' : 'combat';
+    return {state: next, skipped: next.status === 'ended'};
   }
   next.combat = {
     stage: 'allocating',
@@ -374,6 +482,7 @@ const assertCombatAllocationWindow = (state, gladiatorId) => {
 
 export const acknowledgeCombatHandoff = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (!isSecretPlayMode(next) || next.combat?.stage !== 'handoff') {
     throw new Error('There is no pending combat pass-the-device handoff.');
   }
@@ -444,6 +553,7 @@ export const lockCombatAllocation = (state, gladiatorId, allocation = null) => {
   }
   next.combat.allocations[gladiatorId] = {...validation.allocation, locked: true};
   next.combat.locked[gladiatorId] = true;
+  recordLockedAllocation(findGladiator(next, gladiatorId), validation.allocation);
   next.log = [
     ...(next.log ?? []),
     {type: 'combatAllocationLocked', gladiatorId, rule: '8.3'},
@@ -497,19 +607,23 @@ const buildScheduledAttacks = (state) => {
   const scheduled = [];
   livingCombatants(state).forEach((gladiator) => {
     const allocation = normalizeAllocation(state.combat.allocations[gladiator.id] ?? emptyAllocation());
-    const opponent = opponentOf(state, gladiator.id);
+    const opponents = opponentsOf(state, gladiator.id);
+    const fallback = opponentOf(state, gladiator.id);
     const subPhases = attackSubPhases(allocation.attacks.length);
     allocation.attacks.forEach((attack, index) => {
+      const defender = state.gladiators.find((entry) => entry.id === (attack.targetId ?? fallback?.id))
+        ?? opponents[0]
+        ?? fallback;
       scheduled.push({
         id: `${gladiator.id}-${attack.order}`,
         attackerId: gladiator.id,
-        defenderId: opponent?.id ?? null,
+        defenderId: defender?.id ?? null,
         area: attack.area,
         cf: attack.cf,
         cfDelta: 0,
         order: attack.order,
         subPhase: subPhases[index],
-        cancelled: !canAttackTarget(gladiator, opponent),
+        cancelled: !canAttackTarget(gladiator, defender),
         resolved: false,
       });
     });
@@ -567,6 +681,7 @@ const combatStateFrom = (state) => ({
   results: state.combat.results ?? [],
   cfLosses: state.combat.cfLosses ?? [],
   offBalance: state.combat.offBalance ?? {},
+  twentyFiveDrmUsed: state.combat.twentyFiveDrmUsed ?? {},
 });
 
 const writeCombatState = (state, combatState) => {
@@ -575,6 +690,7 @@ const writeCombatState = (state, combatState) => {
   state.combat.results = combatState.results;
   state.combat.cfLosses = combatState.cfLosses;
   state.combat.offBalance = combatState.offBalance;
+  state.combat.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
 };
 
 export const applyCombatCfLossDuringPhase = (state, gladiatorId, amount, reason = '8.46') => {
@@ -592,9 +708,16 @@ export const applyCombatCfLossDuringPhase = (state, gladiatorId, amount, reason 
   return next;
 };
 
-const defenseAgainst = (state, combatState, defenderId, area) => {
+const defenseAgainst = (state, combatState, defenderId, area, attackerId = null) => {
   let defense = combatState.defense?.[defenderId]?.[area] ?? 0;
   const defender = findGladiator(state, defenderId);
+  const attacker = attackerId ? findGladiator(state, attackerId) : null;
+  if (attacker && defender && !isInCombatFront(defender, attacker, 1)
+    && !isInCombatFront(defender, attacker, 2)
+    && !isInCombatFront(defender, attacker, 3)) {
+    // 20.3 ignores allocated defense from the rear; unmatched 8.462 CF loss stays.
+    defense = Math.min(defense, 0);
+  }
   if (defender?.posture === 'prone') {
     defense = Math.floor(defense / 2);
   }
@@ -644,8 +767,26 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
   const attacker = findGladiator(state, attack.attackerId);
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
+  const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
+  const singleDefender = attackersAgainst(combatState, defender.id).size >= 2;
+  const outsideSingleFront = singleDefender
+    && !isInCombatFront(defender, attacker, attackRangeFor(defender));
+  let positionalDrm = 0;
   const attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
-  const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area);
+  if (outsideSingleFront && pa.eligible && pa.total > 0) {
+    const drmKey = `${attacker.id}->${defender.id}`;
+    combatState.twentyFiveDrmUsed = combatState.twentyFiveDrmUsed ?? {};
+    const chosenOrder = state.combat.allocations?.[attacker.id]?.twentyFiveDrmOrder;
+    const outsiderAttacks = (combatState.attacks ?? [])
+      .filter((entry) => entry.attackerId === attacker.id && entry.defenderId === defender.id && !entry.cancelled);
+    const chosen = outsiderAttacks.find((entry) => entry.order === chosenOrder)
+      ?? outsiderAttacks.slice().sort((left, right) => currentAttackCf(right) - currentAttackCf(left) || left.order - right.order)[0];
+    if (!combatState.twentyFiveDrmUsed[drmKey] && chosen && chosen.order === attack.order) {
+      positionalDrm = Math.max(0, pa.total);
+      combatState.twentyFiveDrmUsed[drmKey] = true;
+    }
+  }
+  const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area, attacker.id);
   if (combatState.offBalance?.[defender.id]?.area === attack.area) {
     combatState.offBalance[defender.id] = null;
   }
@@ -656,6 +797,7 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     rolls,
     defenderCf: defender.cf?.current ?? 0,
     netLoss: defender.netLoss ?? 0,
+    positionalDrm,
   });
 
   const event = {
@@ -672,11 +814,12 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     dice: crt.dice,
     column: crt.column,
     diceModifier: crt.diceModifier,
+    positionalDrm: crt.positionalDrm,
     modifiedRoll: crt.modifiedRoll,
     comparison: crt.comparison,
     result: crt.result,
     simultaneous: Boolean(attack.simultaneous),
-    rule: '8.5',
+    rule: positionalDrm > 0 ? '8.5 / 20.5' : '8.5',
     hook: 'M5',
   };
 
@@ -702,18 +845,20 @@ export const prepareCombatSequence = (state) => {
     throw new Error('There is no combat phase to resolve.');
   }
   if (!next.combat.revealed) {
-    throw new Error('Both sides must lock combat allocations before resolution (8.41).');
+    throw new Error('All engaged gladiators must lock combat allocations before resolution (8.41).');
   }
   if (next.combat.attacks) {
     return next;
   }
 
+  convertTwentyFiveAllocations(next);
   const attacks = buildScheduledAttacks(next);
   next.combat.attacks = attacks;
   next.combat.defense = next.combat.defense ?? {};
   next.combat.results = [];
   next.combat.cfLosses = next.combat.cfLosses ?? [];
   next.combat.offBalance = next.combat.offBalance ?? {};
+  next.combat.twentyFiveDrmUsed = next.combat.twentyFiveDrmUsed ?? {};
   next.combat.stage = 'revealed';
   next.log.push({
     type: 'attackSequenceDetermined',
@@ -729,11 +874,53 @@ export const prepareCombatSequence = (state) => {
   return next;
 };
 
+const attackersAgainst = (combatState, defenderId) =>
+  new Set(
+    (combatState.attacks ?? [])
+      .filter((attack) => attack.defenderId === defenderId && !attack.cancelled)
+      .map((attack) => attack.attackerId),
+  );
+
+const isSingleGladiator = (combatState, gladiatorId) =>
+  attackersAgainst(combatState, gladiatorId).size >= 2;
+
+const wasUnattackedThisPhase = (combatState, gladiatorId) =>
+  !(combatState.attacks ?? []).some((attack) => attack.defenderId === gladiatorId && !attack.cancelled);
+
+const twentyTwoSeparates = (combatState, left, right) => {
+  const leftUnattacked = wasUnattackedThisPhase(combatState, left.attackerId);
+  const rightUnattacked = wasUnattackedThisPhase(combatState, right.attackerId);
+  const leftSingle = isSingleGladiator(combatState, left.attackerId);
+  const rightSingle = isSingleGladiator(combatState, right.attackerId);
+  return (leftUnattacked && rightSingle) || (rightUnattacked && leftSingle);
+};
+
+const orderPendingAttacks = (combatState, pending) => {
+  const ordered = pending.slice().sort((a, b) =>
+    currentAttackCf(b) - currentAttackCf(a)
+    || a.order - b.order,
+  );
+  const firstSingle = ordered.findIndex((attack) => isSingleGladiator(combatState, attack.attackerId));
+  if (firstSingle < 0) {
+    return ordered;
+  }
+  const before = ordered.slice(0, firstSingle);
+  const rest = ordered.slice(firstSingle);
+  const delayedUnattacked = rest.filter((attack) =>
+    wasUnattackedThisPhase(combatState, attack.attackerId)
+    && !isSingleGladiator(combatState, attack.attackerId),
+  );
+  if (!delayedUnattacked.length) {
+    return ordered;
+  }
+  const remaining = rest.filter((attack) => !delayedUnattacked.includes(attack));
+  return [...before, ...delayedUnattacked, ...remaining];
+};
+
 const nextAttackGroup = (combatState) => {
   for (let subPhase = 1; subPhase <= 5; subPhase += 1) {
     const pending = combatState.attacks
-      .filter((attack) => attack.subPhase === subPhase && !attack.resolved && !attack.cancelled)
-      .sort((a, b) => currentAttackCf(b) - currentAttackCf(a) || a.order - b.order);
+      .filter((attack) => attack.subPhase === subPhase && !attack.resolved && !attack.cancelled);
     if (pending.length === 0) {
       combatState.attacks
         .filter((attack) => attack.subPhase === subPhase && attack.cancelled && !attack.resolved)
@@ -742,19 +929,30 @@ const nextAttackGroup = (combatState) => {
         });
       continue;
     }
-    const leadCf = currentAttackCf(pending[0]);
-    return pending.filter((attack) => currentAttackCf(attack) === leadCf);
+    const ordered = orderPendingAttacks(combatState, pending);
+    const lead = ordered[0];
+    const leadCf = currentAttackCf(lead);
+    const group = [lead];
+    for (let index = 1; index < ordered.length; index += 1) {
+      const attack = ordered[index];
+      if (currentAttackCf(attack) !== leadCf || twentyTwoSeparates(combatState, lead, attack)) {
+        break;
+      }
+      group.push(attack);
+    }
+    return group;
   }
   return [];
 };
 
 export const resolveNextCombatAttack = (state) => {
+  assertMomentOfTruthResolved(state);
   let next = state.combat?.attacks ? state : prepareCombatSequence(state);
   if (next === state) {
     next = clone(state);
   }
   if (!next.combat?.revealed) {
-    throw new Error('Both sides must lock combat allocations before resolution (8.41).');
+    throw new Error('All engaged gladiators must lock combat allocations before resolution (8.41).');
   }
   if (next.combat.stage === 'resolved') {
     return next;
@@ -843,6 +1041,7 @@ export const resolveNextCombatAttack = (state) => {
 };
 
 export const resolveCombatPhase = (state) => {
+  assertMomentOfTruthResolved(state);
   let next = prepareCombatSequence(state.combat?.revealed ? clone(state) : state);
   if (next.combat.stage === 'resolved') {
     return next;

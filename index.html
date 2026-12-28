@@ -90,6 +90,7 @@
           <button type="button" data-lay="2">(LN2)</button>
           <button type="button" data-lay="3">(LN3)</button>
         </div>
+        <div class="action-grid" id="net-toss-targets" hidden></div>
         <div class="action-grid" id="kick-directions">
           <button type="button" data-kick="1">(K1)</button>
           <button type="button" data-kick="2">(K2)</button>
@@ -148,7 +149,7 @@
       <div class="arena-panel">
         <div class="arena-toolbar">
           <button type="button" id="toggle-hex-coords" aria-pressed="false">Hex coords</button>
-          <p class="arena-legend"><span class="legend-front">Front</span><span class="legend-flank">Flank</span><span class="legend-rear">Rear</span><span class="legend-path">Move</span></p>
+          <p class="arena-legend"><span class="legend-front">Front</span><span class="legend-flank">Flank</span><span class="legend-rear">Rear</span><span class="legend-path">Move</span><span class="legend-team-a" id="legend-team-a" hidden>Team A</span><span class="legend-team-b" id="legend-team-b" hidden>Team B</span></p>
         </div>
         <canvas id="canvas" width="710" height="710" aria-label="Arena hex map"></canvas>
         <div class="dice-tray">

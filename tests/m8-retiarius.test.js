@@ -1053,6 +1053,7 @@ describe('M8 Codex review regressions', () => {
   it('deducts Net Free from the drag allocation limit (17.352)', () => {
     let state = adjacentRetiarius();
     state = withGladiator(state, 'g1', {netFree: 3, cf: {current: 10, max: 10}, stun: 0, netCfSpent: 0});
+    state.phaseStep = 'netEscape';
     state.netEscape = {stage: 'drag', drag: {}, allocations: {}, locked: {}};
     expect(() => allocateDragCf(state, 'g1', 8)).toThrow(/exceed remaining CFs 7/);
     expect(allocateDragCf(state, 'g1', 7).netEscape.drag.g1.cf).toBe(7);

@@ -114,8 +114,11 @@ export const tokenState = (gladiator = {}, index = 0) => {
     shield: shieldVisual(fighter.shield),
     netHeld: Boolean(fighter.net?.held) && !fighter.net?.dropped,
     ensnared: Boolean(fighter.ensnared),
-    dimmed: posture === 'dead' || posture === 'unconscious',
+    dimmed: posture === 'dead' || posture === 'unconscious' || Boolean(fighter.leftArena),
     crossed: posture === 'dead' || posture === 'unconscious',
+    teamId: fighter.teamId ?? null,
+    leftArena: Boolean(fighter.leftArena),
+    missus: fighter.missus ?? null,
   };
 };
 

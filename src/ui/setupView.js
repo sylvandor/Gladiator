@@ -65,7 +65,7 @@ const gladiatorCard = (draft, index) => {
     <article class="setup-card" data-setup-card="${index}">
       <header class="setup-card__header">
         <span class="color-badge" style="background:${['#9b2c2c', '#1f4e79', '#1f7a4d', '#6b3fa0'][index]}"></span>
-        <h2>Gladiator ${index + 1}</h2>
+        <h2>Gladiator ${index + 1}${draft.combatMode === 'team' && draft.playerCount === 4 ? ` · Team ${index < 2 ? 'A' : 'B'}` : ''}</h2>
       </header>
       <label>
         Name
@@ -124,7 +124,7 @@ export const renderSetupView = (root, draft) => {
       <div class="setup-hero">
         <p class="eyebrow">1981 Avalon Hill · ${draft.advancedGame ? 'Advanced Game' : 'Basic Game'}</p>
         <h1 id="setup-title">Match Setup</h1>
-        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena. Online invite matches are 2-player. Advanced Game adds the Retiarius.</p>
+        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena. Advanced Game adds the Retiarius, Moment of Truth, and 3–4 player or 2v2 team combat.</p>
       </div>
       <div class="setup-toolbar">
         <fieldset>
@@ -146,10 +146,17 @@ export const renderSetupView = (root, draft) => {
           <legend>Player count</legend>
           <div class="count-toggle">
             ${PLAYER_COUNT_OPTIONS.map((option) => `
-              <button type="button" class="count-btn${draft.playerCount === option.value ? ' is-selected' : ''}" data-action="player-count" data-count="${option.value}" ${draft.playMode === 'online' && option.value !== 2 ? 'disabled' : ''}>
+              <button type="button" class="count-btn${draft.playerCount === option.value ? ' is-selected' : ''}" data-action="player-count" data-count="${option.value}">
                 ${option.label}
               </button>
             `).join('')}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Combat</legend>
+          <div class="count-toggle" role="group" aria-label="Combat mode">
+            <button type="button" class="count-btn${(draft.combatMode ?? 'ffa') !== 'team' ? ' is-selected' : ''}" data-action="combat-mode" data-mode="ffa" data-testid="setup-ffa">Free-for-All</button>
+            <button type="button" class="count-btn${draft.combatMode === 'team' ? ' is-selected' : ''}" data-action="combat-mode" data-mode="team" data-testid="setup-team" ${draft.playerCount === 4 ? '' : 'disabled'}>2v2 Team</button>
           </div>
         </fieldset>
         ${renderJoinCodeForm()}
@@ -167,7 +174,7 @@ export const renderSetupView = (root, draft) => {
       </div>
       <footer class="setup-footer">
         <p>${escapeHtml(startMatchHint(draft))}</p>
-        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) && !(draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) && !(draft.playMode === 'online' && draft.playerCount !== 2) ? '' : 'disabled'}>
+        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) && !(draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) ? '' : 'disabled'}>
           ${draft.playMode === 'online' ? 'Create Invite Room' : 'Start Match'}
         </button>
       </footer>

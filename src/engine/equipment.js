@@ -17,6 +17,8 @@ import {
   shieldIsHeld,
   weaponIsHeld,
 } from './possessions.js';
+import {areEnemies} from './teams.js';
+import {assertMomentOfTruthResolved} from './missus.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -126,7 +128,12 @@ const itemInHex = (state, hex) =>
 
 const opponentRelativeToItem = (state, recoverer, item) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== recoverer.id && gladiator.alive !== false && gladiator.position,
+    gladiator.id !== recoverer.id
+    && areEnemies(state, recoverer, gladiator)
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut
+    && gladiator.position,
   );
   const inHex = opponents.some((gladiator) => cubeEquals(gladiator.position, item.position));
   const adjacent = opponents.some((gladiator) => cubeDistance(gladiator.position, item.position) === 1);
@@ -373,7 +380,11 @@ const itemNearHex = (state, hex) =>
 
 const opponentStatusForRecovery = (state, recoverer, item, traces, fromLastHex) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== recoverer.id && gladiator.alive !== false,
+    gladiator.id !== recoverer.id
+    && areEnemies(state, recoverer, gladiator)
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut,
   );
   const positionsFor = (opponent) => {
     const trace = traces.find((entry) => entry.gladiatorId === opponent.id);
@@ -625,6 +636,7 @@ export const throwHeldItem = (state, payload = {}) => {
   if (next.status === 'ended') {
     throw new Error('The match is already over.');
   }
+  assertMomentOfTruthResolved(next);
   if (!next.combat || next.combat.revealed !== true) {
     throw new Error('A weapon or shield may be thrown only during combat resolution (12.5).');
   }
@@ -640,6 +652,9 @@ export const throwHeldItem = (state, payload = {}) => {
   }
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');
+  }
+  if (gladiator.appealSitOut) {
+    throw new Error('A fighter sitting out an appeal may not attack (19.24).');
   }
   const kind = payload.kind;
   if (kind !== 'weapon' && kind !== 'shield') {
@@ -695,6 +710,8 @@ export const throwHeldItem = (state, payload = {}) => {
   const target = next.gladiators.find((other) =>
     other.id !== gladiator.id
     && other.alive !== false
+    && !other.leftArena
+    && !other.appealSitOut
     && cubeEquals(other.position, position),
   );
   const throwLog = {

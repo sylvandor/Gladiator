@@ -23,6 +23,10 @@ export const deserializeGameState = (payload) => {
     phaseStep: state.phaseStep ?? 'plot',
     playMode: state.playMode ?? 'sandbox',
     combat: state.combat ?? null,
+    advancedGame: Boolean(state.advancedGame),
+    combatMode: state.combatMode ?? 'ffa',
+    missus: state.missus ?? null,
+    missusHistory: state.missusHistory ?? [],
     plotting: state.plotting ?? {
       stage: (state.playMode === 'online')
         ? 'plotting'

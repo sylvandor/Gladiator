@@ -14,22 +14,27 @@ import {
   setSetupPlayerCount,
   setSetupPlayMode,
   setSetupAdvancedGame,
+  setSetupCombatMode,
   setSetupSeed,
   updateSetupGladiator,
   validateOrder,
   validateTurnPlot,
   verifySetupShield,
+  cubeDistance,
+  isInCombatFront,
+  areEnemies,
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {
   applyCombatDraftAdjust,
+  applyCombatDraftDrm,
   applyCombatDraftOrder,
   combatActor,
   defaultCombatDraft,
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {combatResolutionActorId, logAiProgressFailure, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, selectionAfterBodyAreaFocus, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, escapeHtml, logAiProgressFailure, onlineSelectedIndexAfterRender, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, selectionAfterBodyAreaFocus, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   isSecretPlay,
@@ -44,6 +49,7 @@ import {
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
 import {renderGuidedStepBanner} from './guideView.js';
+import {renderMissusPanel} from './missusView.js';
 import {netEscapeActor, renderNetEscapePanel} from './netView.js';
 import {
   createOnlineRoomRequest,
@@ -73,6 +79,7 @@ const emptyDraftOrder = () => ({
   kick: null,
   net: null,
   layHex: null,
+  targetId: null,
 });
 
 const notationFromDraft = (draft) => {
@@ -123,6 +130,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let inspectingOtherSheet = false;
   let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
@@ -369,6 +377,40 @@ export const startApp = () => {
     if (rn) {
       rn.disabled = Boolean(actor?.ensnared);
     }
+    const tossRoot = document.getElementById('net-toss-targets');
+    if (tossRoot) {
+      const tossActor = isSecretPlay(game) ? currentPlotter(game) : actor;
+      const targets = tossActor?.position
+        ? (game.gladiators ?? [])
+          .filter((gladiator) =>
+            gladiator.id !== tossActor.id
+            && areEnemies(game, tossActor, gladiator)
+            && gladiator.alive !== false
+            && !gladiator.leftArena
+            && !gladiator.appealSitOut
+            && gladiator.position
+            && isInCombatFront(tossActor, gladiator, 3),
+          )
+          .sort((left, right) =>
+            cubeDistance(tossActor.position, left.position) - cubeDistance(tossActor.position, right.position),
+          )
+        : [];
+      const showTargets = orderDraft.net === 'TN' && targets.length > 1;
+      tossRoot.hidden = !showTargets;
+      if (showTargets) {
+        if (!targets.some((target) => target.id === orderDraft.targetId)) {
+          orderDraft.targetId = targets[0].id;
+        }
+        tossRoot.innerHTML = targets.map((target) => `
+          <button type="button" data-toss-target="${escapeHtml(target.id)}" class="${target.id === orderDraft.targetId ? 'is-selected' : ''}">
+            Toss at ${escapeHtml(target.name)}
+          </button>
+        `).join('');
+      } else {
+        tossRoot.innerHTML = '';
+        orderDraft.targetId = orderDraft.net === 'TN' ? (targets[0]?.id ?? null) : null;
+      }
+    }
     preview.textContent = `Draft: ${notationFromDraft(orderDraft) || '—'}`;
   };
 
@@ -387,6 +429,7 @@ export const startApp = () => {
     showHint(validation.ok ? '' : validation.errors.join(' '));
   };
 
+  let lastPlotterId = null;
   const syncSelectedToPlotter = () => {
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     if (game.playMode === 'solo') {
@@ -396,8 +439,9 @@ export const startApp = () => {
       }
     } else {
       const plotter = currentPlotter(game);
-      if (game.playMode === 'hotseat' && plotter && !combatResolving) {
+      if (isSecretPlay(game) && plotter && plotter.id !== lastPlotterId && !combatResolving) {
         selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
+        lastPlotterId = plotter.id;
       }
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
@@ -426,19 +470,22 @@ export const startApp = () => {
     }
     if (game.playMode === 'online' && online?.gladiatorId) {
       const onlineIndex = game.gladiators.findIndex((entry) => entry.id === online.gladiatorId);
-      if (onlineIndex >= 0) {
-        selectedIndex = onlineIndex;
-      }
+      selectedIndex = onlineSelectedIndexAfterRender({
+        selectedIndex,
+        onlineIndex,
+        inspectingOtherSheet,
+      });
     } else {
       syncSelectedToPlotter();
     }
     const visible = viewerState(game);
-    const gladiator = selectedGladiator();
     const hotseat = isSecretPlay(game);
     const onlinePlay = game.playMode === 'online';
     const plotting = hotseat && game.plotting?.stage === 'plotting'
+      && game.phaseStep !== 'missus'
       && !(onlinePlay && game.plotting?.locked?.[online?.gladiatorId]);
-    const resolving = hotseat && game.plotting?.stage === 'resolution';
+    const gladiator = plotting ? (currentPlotter(game) ?? selectedGladiator()) : selectedGladiator();
+    const resolving = hotseat && game.plotting?.stage === 'resolution' && game.phaseStep !== 'missus';
     const handoff = hotseat && !onlinePlay && (
       game.plotting?.stage === 'handoff'
       || game.plotting?.stage === 'combatHandoff'
@@ -473,7 +520,7 @@ export const startApp = () => {
       recoverToggle.checked = recoverDraft;
     }
     renderResolutionBar(resolutionRoot, game);
-    if (!renderNetEscapePanel(combatRoot, game, {
+    if (!renderMissusPanel(combatRoot, game) && !renderNetEscapePanel(combatRoot, game, {
       ...netEscapeDraft,
       viewerId: game.playMode === 'online' ? online?.gladiatorId : null,
     })) {
@@ -482,6 +529,9 @@ export const startApp = () => {
     renderActionLog(actionLogRoot, game);
     renderVictory(victoryRoot, game);
     renderGuidedStepBanner(guidedRoot, game, 'match');
+    if (game.phaseStep === 'missus') {
+      combatRoot?.scrollIntoView({block: 'start'});
+    }
     if (game.status === 'ended') {
       victoryRoot?.scrollIntoView({block: 'nearest'});
     }
@@ -489,6 +539,15 @@ export const startApp = () => {
     const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex, {canvas, orderDraft});
+    const teamLegend = game.combatMode === 'team';
+    const teamA = document.getElementById('legend-team-a');
+    const teamB = document.getElementById('legend-team-b');
+    if (teamA) {
+      teamA.hidden = !teamLegend;
+    }
+    if (teamB) {
+      teamB.hidden = !teamLegend;
+    }
     renderLogSheets(logRoot, visible, selectedIndex, focusedArea, {
       pinSelected: combatResolving,
       scrollSelected: scrollLogSheet,
@@ -527,7 +586,7 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || onlineWaiting || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.hidden = handoff || onlineWaiting || game.phaseStep === 'missus' || ((resolving || combatAllocating) && !combatResolving);
     arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
       fieldset.hidden = combatResolving;
     });
@@ -548,7 +607,7 @@ export const startApp = () => {
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {
-      extraActions.hidden = handoff || onlineWaiting || game.status === 'ended';
+      extraActions.hidden = handoff || onlineWaiting || game.status === 'ended' || game.phaseStep === 'missus';
     }
     const abandonNet = document.getElementById('abandon-net');
     if (abandonNet) {
@@ -623,6 +682,7 @@ export const startApp = () => {
       return;
     }
     selectedIndex = index;
+    inspectingOtherSheet = game.playMode === 'online';
     scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
@@ -691,6 +751,7 @@ export const startApp = () => {
         phase: selectedPhase,
         notation,
         recover,
+        targetId: orderDraft.targetId,
       }).catch((error) => {
         plotHistory.pop();
         showHint(error.message);
@@ -705,6 +766,7 @@ export const startApp = () => {
           phase: selectedPhase,
           notation,
           recover,
+          targetId: orderDraft.targetId,
         },
       }));
     } catch (error) {
@@ -738,6 +800,9 @@ export const startApp = () => {
     if (game.playMode !== 'solo' || game.status === 'ended') {
       return;
     }
+    if (game.phaseStep === 'missus') {
+      return;
+    }
     if (game.plotting?.stage === 'resolution' && game.phaseStep !== 'combat' && game.phaseStep !== 'netEscape' && !game.combat) {
       autoPlayTurn();
     }
@@ -757,6 +822,7 @@ export const startApp = () => {
         && game.plotting?.stage === 'resolution'
         && game.phaseStep !== 'combat'
         && game.phaseStep !== 'netEscape'
+        && game.phaseStep !== 'missus'
       ) {
         autoPlayTimer = setTimeout(step, 650);
       }
@@ -785,6 +851,11 @@ export const startApp = () => {
     }
     if (action === 'game-rules') {
       draft = setSetupAdvancedGame(draft, button.dataset.advanced === 'true');
+      render();
+      return;
+    }
+    if (action === 'combat-mode') {
+      draft = setSetupCombatMode(draft, button.dataset.mode);
       render();
       return;
     }
@@ -840,26 +911,33 @@ export const startApp = () => {
       if (draft.playMode === 'online') {
         createOnlineRoomRequest(options).then((payload) => {
           applyOnlinePayload(payload);
-          selectedIndex = 0;
-          selectedPhase = 1;
-          plotHistory = [];
-          orderDraft = emptyDraftOrder();
-          startPolling();
+      selectedIndex = 0;
+      inspectingOtherSheet = false;
+      selectedPhase = 1;
+      plotHistory = [];
+      orderDraft = emptyDraftOrder();
+      startPolling();
           render({scrollTop: true});
         }).catch((error) => {
           showHint(error.message);
         });
         return;
       }
-      game = reduce(game, {
-        type: 'SETUP_MATCH',
-        payload: {
-          ...options,
-          playMode: options.playMode === 'solo' ? 'solo' : 'hotseat',
-        },
-      });
+      try {
+        game = reduce(game, {
+          type: 'SETUP_MATCH',
+          payload: {
+            ...options,
+            playMode: options.playMode === 'solo' ? 'solo' : 'hotseat',
+          },
+        });
+      } catch (error) {
+        showHint(error.message);
+        return;
+      }
       applyAiProgress();
       selectedIndex = 0;
+      inspectingOtherSheet = false;
       selectedPhase = 1;
       plotHistory = [];
       orderDraft = emptyDraftOrder();
@@ -915,6 +993,7 @@ export const startApp = () => {
     });
     game = createEmptyState();
     selectedIndex = 0;
+    inspectingOtherSheet = false;
     selectedPhase = 1;
     plotHistory = [];
     orderDraft = emptyDraftOrder();
@@ -1004,6 +1083,23 @@ export const startApp = () => {
   });
 
   combatRoot.addEventListener('click', (event) => {
+    const missusAppeal = event.target.closest('#missus-appeal');
+    const missusDispatch = event.target.closest('#missus-dispatch');
+    const missusContinue = event.target.closest('#missus-continue');
+    if (missusAppeal || missusDispatch || missusContinue) {
+      const type = missusAppeal ? 'MISSUS_APPEAL' : missusDispatch ? 'MISSUS_DISPATCH' : 'ACKNOWLEDGE_MISSUS';
+      if (game.playMode === 'online') {
+        const onlineType = missusAppeal ? 'missusAppeal' : missusDispatch ? 'missusDispatch' : 'acknowledgeMissus';
+        submitOnline({type: missusContinue ? 'continueAfterMissus' : onlineType}).catch((error) => showHint(error.message));
+        return;
+      }
+      try {
+        applyGame(reduce(game, {type: type === 'ACKNOWLEDGE_MISSUS' ? 'CONTINUE_AFTER_MISSUS' : type}));
+      } catch (error) {
+        showHint(error.message);
+      }
+      return;
+    }
     const netAdjust = event.target.closest('[data-net-adjust]');
     if (netAdjust) {
       const kind = netAdjust.dataset.netAdjust;
@@ -1055,6 +1151,16 @@ export const startApp = () => {
         adjust.dataset.combatAdjust,
         adjust.dataset.area,
         Number(adjust.dataset.delta),
+        adjust.dataset.target || null,
+      );
+      renderMatch();
+      return;
+    }
+    const drm = event.target.closest('[data-combat-drm]');
+    if (drm && drm.dataset.combatDrm) {
+      combatDraft = applyCombatDraftDrm(
+        combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
+        drm.dataset.combatDrm,
       );
       renderMatch();
       return;
@@ -1125,6 +1231,7 @@ export const startApp = () => {
       combatDraft ?? defaultCombatDraft(game, combatActor(game)?.id),
       orderInput.dataset.combatOrder,
       orderInput.value,
+      orderInput.dataset.target || null,
     );
     renderMatch();
   });
@@ -1202,6 +1309,7 @@ export const startApp = () => {
             phase: last.phase,
             notation: restored.notation,
             recover: restored.recover,
+            targetId: restored.targetId,
           },
         });
         recoverDraft = restored.recover;
@@ -1344,10 +1452,20 @@ export const startApp = () => {
       refreshArenaPreview();
       return;
     }
+    if (button.dataset.tossTarget) {
+      orderDraft.targetId = button.dataset.tossTarget;
+      syncOrderButtons();
+      refreshDraftHint();
+      refreshArenaPreview();
+      return;
+    }
     if (button.dataset.special) {
       orderDraft.net = orderDraft.net === button.dataset.special ? null : button.dataset.special;
       if (orderDraft.net !== 'LN') {
         orderDraft.layHex = null;
+      }
+      if (orderDraft.net !== 'TN') {
+        orderDraft.targetId = null;
       }
       syncOrderButtons();
       refreshDraftHint();
@@ -1377,6 +1495,7 @@ export const startApp = () => {
           gladiatorId: gladiator.id,
           notation,
           recover: recoverDraft || recoverImpliedByNotation(notation),
+          targetId: orderDraft.targetId,
         },
       });
       showHint('');
@@ -1387,7 +1506,7 @@ export const startApp = () => {
   });
 
   document.getElementById('clear-order').addEventListener('click', () => {
-    const gladiator = selectedGladiator();
+    const gladiator = isSecretPlay(game) ? currentPlotter(game) : selectedGladiator();
     if (!gladiator) {
       return;
     }
@@ -1405,11 +1524,32 @@ export const startApp = () => {
     renderMatch();
   });
 
+  const livingActorId = (gladiatorId) => {
+    const gladiator = game.gladiators.find((entry) => entry.id === gladiatorId);
+    return gladiator && gladiator.alive !== false && !gladiator.leftArena ? gladiator.id : null;
+  };
+
   const currentActorId = () => {
     if (game.playMode === 'online') {
-      return online?.gladiatorId ?? selectedGladiator()?.id;
+      return livingActorId(online?.gladiatorId) ?? livingActorId(selectedGladiator()?.id);
     }
-    return matchActionActorId(game, selectedGladiator()?.id);
+    if (game.playMode === 'solo') {
+      return livingActorId(matchActionActorId(game, selectedGladiator()?.id));
+    }
+    if (game.combat?.revealed && game.combat.stage !== 'resolved') {
+      return livingActorId(selectedGladiator()?.id)
+        ?? livingActorId(matchActionActorId(game, selectedGladiator()?.id));
+    }
+    if (isSecretPlay(game)) {
+      return livingActorId(game.combat?.currentGladiatorId)
+        ?? livingActorId(game.plotting?.currentGladiatorId)
+        ?? livingActorId(selectedGladiator()?.id)
+        ?? game.gladiators.find((entry) => entry.alive !== false && !entry.leftArena)?.id
+        ?? null;
+    }
+    return livingActorId(selectedGladiator()?.id)
+      ?? game.gladiators.find((entry) => entry.alive !== false && !entry.leftArena)?.id
+      ?? null;
   };
 
   document.getElementById('surrender-match')?.addEventListener('click', () => {
@@ -1624,7 +1764,7 @@ export const startApp = () => {
   }
 };
 
-const renderVictory = (root, state) => {
+export const renderVictory = (root, state) => {
   if (!root) {
     return;
   }
@@ -1633,6 +1773,27 @@ const renderVictory = (root, state) => {
     root.innerHTML = '';
     return;
   }
+  const winner = escapeHtml(state.victory.winnerName ?? 'No winner');
+  const rows = (state.victory.summary ?? []).map((entry) => {
+    const fate = entry.missus === 'spared' || entry.leftArena
+      ? 'Missus — spared'
+      : entry.missus === 'polliceVerso'
+        ? 'Pollice Verso'
+        : (entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead');
+    return `<li>${escapeHtml(entry.name)}${entry.teamId ? ` · Team ${escapeHtml(entry.teamId)}` : ''}: ${fate} · CF ${entry.cf} · stun ${entry.stun}</li>`;
+  }).join('');
+  const missusRows = (state.victory.missus ?? []).map((entry) => {
+    const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+    return `<li>${escapeHtml(loser)}: ${entry.spared ? 'Missus' : 'Pollice Verso'}${entry.dieRoll != null ? ` · die ${entry.dieRoll}` : ''} · net CF ${entry.netCf ?? 0}</li>`;
+  }).join('');
   root.hidden = false;
-  root.innerHTML = victoryBannerHtml(state);
+  root.innerHTML = `
+    <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
+      <h2>Match Over</h2>
+      <p>${state.victory.draw ? 'No remaining side holds the arena.' : `${winner} wins the match.`}</p>
+      ${missusRows ? `<h3>Moment of Truth</h3><ul>${missusRows}</ul>` : ''}
+      <ul>${rows}</ul>
+      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
+    </section>
+  `;
 };

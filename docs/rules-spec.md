@@ -452,7 +452,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
   - **17.351 Net Free / Net Loss**: 3 dice − NF ≤ 6 to escape; any freeing-roll amount greater than 0 is recorded as Net Loss.
 - 17.352 If the escape fails, the Retiarius may immediately try to drag the gladiator prone before combat by rolling three dice and adding Strength plus any remaining CFs he wishes to spend. A result of 19 or more drags the still-ensnared gladiator prone.
   - **17.352 Dragged Prone**: 3 dice + ST + CF ≥ 19.
-- 17.353 A prone gladiator ensnared in the combat front of an adjacent Retiarius is at the mercy of the Retiarius and must appeal to the crowd (section 19).
+- 17.353 A prone gladiator ensnared in the combat front of an adjacent Retiarius is at the mercy of the Retiarius, provided the Retiarius holds a trident or sword and has remaining unused CFs with which to attack, and must appeal to the crowd (section 19).
 - 17.354 Even a prone ensnared gladiator may try to escape as in 17.351 if he is not in the combat front of an adjacent armed opponent. A prone ensnared gladiator may not plot movement.
 - 17.355 A standing or kneeling ensnared gladiator who failed to escape may still move but may not plot any special movement action.
 - 17.36 A Retiarius who has ensnared an opponent may abandon the net to wield the trident fully (18.7). The opponent remains ensnared whether or not the Retiarius still holds the net.
@@ -519,23 +519,24 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 |---|---|---|---|---|---|
 | 1 | Down | Down | Down | Down | Down |
 | 2 | Down | Down | Down | Down | Up |
-| 3 | Down | Down | Up | Up | Up |
-| 4 | Down | Up | Up | Up | Up |
+| 3 | Down | Down | Down | Up | Up |
+| 4 | Down | Down | Up | Up | Up |
 | 5 | Down | Up | Up | Up | Up |
 | 6 | Up | Up | Up | Up | Up |
 
 - 19.21 If net attack CFs minus defense CFs is 0 or less, the result is automatically Down. If the net total is greater than 61, use the "61 or more" column.
 - 19.22 Down: the helpless gladiator is immediately killed by the victor.
 - 19.23 Up: the downed gladiator is granted mercy (missus) and may leave the arena alive.
-- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal.
+- 19.24 The appeal occupies an entire combined movement and combat phase, during which the victor may neither attack nor be attacked by any other gladiator in team combat. Other fighters who are not the victor or the downed gladiator still finish that phase. If another enemy remains active, the victor may dispatch the prone foe normally instead of allowing an appeal. Confirmed from 1981 rulebook PDF p.13 / printed p.12.
 
 ## 20. Team Combat
 
-- 20.1 These rules apply whenever a single gladiator is attacked simultaneously by two or more opponents.
-- 20.2 The single gladiator pivots in the current hex to place all adjacent adversaries in his combat front as closely as possible, before positional modifiers are determined. If that is impossible, he must yield the least combined positional advantage.
+- These rules apply whenever a single gladiator is attacked simultaneously by two or more opponents.
+- 20.1 After movement, if the single gladiator is in the combat front of more than one opponent, he pivots in the current hex to place all adjacent adversaries in his combat front as closely as possible, before positional modifiers are determined. If that is impossible, he must yield the least combined positional advantage.
+- 20.2 Attack sequence is determined separately for each gladiator, except that a gladiator unattacked for the entire combat phase always attacks before the single gladiator in any shared sub-phase, regardless of allocated CFs. The single gladiator must announce which opponent each attack is aimed at.
 - 20.3 Attack factors are not combined. Each attack on the same area is separate. The single gladiator's defense factors may be reused unless the attack comes from the three rear hexsides.
 - 20.4 The single gladiator may not attack anyone outside the adjusted combat front.
-- 20.5 A gladiator outside the single gladiator's combat front may not add positional advantage directly to any one attack. This is the only case where a gladiator may put more than half of his CFs into one non-net attack.
+- 20.5 Any gladiator not in the single gladiator's combat front may add his positional advantage modifier directly to any one attack. This is the only case where a gladiator may put more than half of his CFs into one non-net attack. Example: 10 CFs normally allow 5 in one attack, or 6 with a +3 bonus; in two-vs-one the entire +3 may be added to one attack, yielding an 8 CF attack that uses the 5 column with a +3 DRM.
 - 20.6 Two-on-one or team combats should be used only when each gladiator can be handled by a different player. Teammates should not communicate.
 - 20.7 Historical team combats were often paired one-on-one around the arena for a set time, with optional later help among teammates. Groups may arrange team play as they prefer.
 

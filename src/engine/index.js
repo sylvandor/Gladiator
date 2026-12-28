@@ -52,6 +52,7 @@ export {
   setSetupPlayerCount,
   setSetupPlayMode,
   setSetupAdvancedGame,
+  setSetupCombatMode,
   updateSetupGladiator,
   rollSetupGladiator,
   rollAllSetup,
@@ -129,6 +130,7 @@ export {
   lockGladiatorPlot,
   revealCurrentPhaseOrders,
   resolveNextPhase,
+  continueAfterMissus,
   getRedactedStateForPlayer,
   allowedToWriteOrdersNow,
   gladiatorsNeedingProneReplot,
@@ -184,6 +186,8 @@ export {
 } from './positional.js';
 export {
   availableCombatFactors,
+  allocationTotals,
+  convertTwentyFiveAllocations,
   validateAllocation,
   normalizeAllocation,
   emptyAllocation,
@@ -242,6 +246,33 @@ export {
   applyEnduranceAtTurnStart,
 } from './endurance.js';
 export {voluntarySurrender} from './surrender.js';
+export {
+  COMBAT_MODES,
+  TEAM_IDS,
+  isTeamMatch,
+  isActiveFighter,
+  areEnemies,
+  livingEnemiesOf,
+  remainingSides,
+  teamLabel,
+} from './teams.js';
+export {
+  lookupMissus,
+  missusColumnIndex,
+  matchCfTotals,
+  beginMomentOfTruth,
+  maybeBeginMomentOfTruth,
+  takeNextProneCollision,
+  chooseMissusAppeal,
+  chooseMissusDispatch,
+  acknowledgeMissusVerdict,
+  findMomentOfTruthCases,
+  recordLockedAllocation,
+  missusPending,
+  assertMomentOfTruthResolved,
+} from './missus.js';
+export {opponentsOf} from './allocation.js';
+export {applyMultiOpponentPivots, chooseMultiOpponentFacing} from './frontage.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {
@@ -282,6 +313,7 @@ export {
   resolvePendingNetAttacks,
   needsNetEscapeWindow,
   beginNetEscapeWindow,
+  resumeNetEscapeAfterMissus,
   acknowledgeNetEscapeHandoff,
   allocateNetFree,
   lockNetFree,

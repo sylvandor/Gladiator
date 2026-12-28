@@ -114,7 +114,7 @@ export const viewerState = (state) => {
   if (state.playMode === 'solo') {
     return hideFutureOpponentOrders(redacted, viewerId);
   }
-  const netEscapeHidden = state.phaseStep === 'netEscape' && Boolean(state.netEscape) && (
+  const netEscapeHidden = Boolean(state.netEscape) && (
     !state.netEscape.revealed
     || (state.netEscape.stage === 'drag' && !state.netEscape.dragRevealed)
   );
@@ -191,7 +191,7 @@ export const renderPrivacyCurtain = (root, state) => {
 };
 
 export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false) => {
-  const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting';
+  const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting' && state.phaseStep !== 'missus';
   const gladiator = currentPlotter(state);
   const onlineLocked = state.playMode === 'online' && Boolean(state.plotting?.locked?.[gladiator?.id]);
   root.hidden = !plotting || !gladiator || onlineLocked;
@@ -250,17 +250,20 @@ export const renderResolutionBar = (root, state) => {
     && state.status !== 'ended'
     && state.plotting?.stage === 'resolution'
     && state.phaseStep !== 'combat'
-    && state.phaseStep !== 'netEscape';
+    && state.phaseStep !== 'netEscape'
+    && state.phaseStep !== 'missus';
   root.hidden = !resolving;
   if (!resolving) {
     root.innerHTML = '';
     return;
   }
 
-  const revealed = state.gladiators.map((gladiator) => {
-    const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
-    return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
-  }).join('');
+  const revealed = state.gladiators
+    .filter((gladiator) => gladiator.alive !== false && !gladiator.leftArena)
+    .map((gladiator) => {
+      const notation = state.plots?.[gladiator.id]?.[state.phase]?.notation || 'Wait';
+      return `<li><strong>${escapeHtml(gladiator.name)}</strong> plotted ${escapeHtml(notation)}</li>`;
+    }).join('');
 
   root.innerHTML = `
     <section class="resolution-bar" data-testid="resolution-bar" aria-label="Phase reveal">
@@ -425,7 +428,8 @@ const logLine = (entry, state) => {
         bits.push(`shield checked ${damage.boxesChecked}`);
       }
       const extra = bits.length ? ` ${bits.join('; ')}.` : '';
-      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}, modified ${entry.modifiedRoll} → ${result}.${extra}`;
+      const positional = entry.positionalDrm ? `, positional DRM +${entry.positionalDrm}` : '';
+      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}${positional}, modified ${entry.modifiedRoll} → ${result}.${extra}`;
     }
     case 'woundCheckResolved':
       return `Wound check on area ${entry.area}: dice ${entry.rolls?.join('+')}=${entry.dice}, armor DRM ${entry.armor?.drm ?? 0}, total ${entry.total} → ${entry.wounds} wound(s).`;
@@ -471,8 +475,21 @@ const logLine = (entry, state) => {
       const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
       return `${loser} surrendered.`;
     }
+    case 'momentOfTruth': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
+      return `Moment of Truth: ${loser} appeals to the crowd before ${winner} (${entry.rule ?? '19.1'}).`;
+    }
+    case 'missusResolved': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} Missus chart: attack ${entry.attackCf} − defense ${entry.defenseCf} = ${entry.netCf}${entry.dieRoll != null ? `, die ${entry.dieRoll}` : ', automatic Down'} → ${entry.verdict} (19.2).`;
+    }
+    case 'missusDispatched': {
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} was dispatched without a crowd appeal (19.24).`;
+    }
     case 'matchEnded':
-      return entry.draw ? 'Match over: no living gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
+      return entry.draw ? 'Match over: no remaining side holds the arena.' : `Match over: ${entry.winnerName} wins.`;
     case 'stumbleCritical':
       return `${name ?? 'Gladiator'} stumbles from a critical hit (STU).`;
     case 'combatAttackCancelled':

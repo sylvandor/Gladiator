@@ -12,7 +12,9 @@ import {
 import {previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
-import {finishMatch} from './damage.js';
+import {evaluateMatchEnd, killGladiator} from './damage.js';
+import {isAdvancedGame} from './missus.js';
+import {isActiveFighter} from './teams.js';
 import {lookupWoundStun} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {
@@ -486,6 +488,7 @@ const hexHasStumbleObject = (state, hex, ignoreId) => {
   const item = (state.droppedItems ?? []).some((entry) => cubeEquals(entry.position, hex));
   const proneBody = state.gladiators.some((gladiator) =>
     gladiator.id !== ignoreId
+    && !gladiator.leftArena
     && cubeEquals(gladiator.position, hex)
     && gladiator.posture === 'prone',
   );
@@ -595,7 +598,7 @@ const entryHexFor = (trace, contested, collision = null) => {
 
 const occupiedHexes = (state, exceptId = null) =>
   state.gladiators
-    .filter((gladiator) => gladiator.id !== exceptId && gladiator.position)
+    .filter((gladiator) => gladiator.id !== exceptId && isActiveFighter(gladiator) && gladiator.position)
     .map((gladiator) => gladiator.position);
 
 const isOccupied = (state, hex, exceptId = null) =>
@@ -642,10 +645,10 @@ const faceEachOther = (state, idA, idB) => {
 };
 
 const livingIds = (state, ids) =>
-  ids.filter((id) => {
-    const gladiator = findGladiator(state, id);
-    return gladiator && gladiator.alive !== false;
-  });
+  ids.filter((id) => isActiveFighter(findGladiator(state, id)));
+
+const activeTraces = (state, traces) =>
+  (traces ?? []).filter((trace) => isActiveFighter(findGladiator(state, trace.gladiatorId)));
 
 const rollImpactPair = (state, traces, collision, ids, rng) => {
   const [idA, idB] = ids;
@@ -673,16 +676,57 @@ const rollImpactPair = (state, traces, collision, ids, rng) => {
   return {impactA, impactB, rerolls};
 };
 
+const separateProneCollisionPair = (state, traces, collision, proneEntry, otherEntry) => {
+  const prone = proneEntry.gladiator;
+  const other = otherEntry.gladiator;
+  if (!prone?.position || !other?.position || !cubeEquals(prone.position, other.position)) {
+    return;
+  }
+  const contested = cloneHex(prone.position);
+  const otherMoved = Boolean(otherEntry.trace?.leftHex) && !cubeEquals(otherEntry.trace.start, contested);
+  const proneMoved = Boolean(proneEntry.trace?.leftHex) && !cubeEquals(proneEntry.trace.start, contested);
+  if (otherMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(otherEntry.trace, contested),
+      [otherEntry.trace.start],
+      other.id,
+    );
+    occupyHex(state, traces, prone.id, contested);
+    occupyHex(state, traces, other.id, dest);
+    return;
+  }
+  if (proneMoved) {
+    const dest = firstEmptyHex(
+      state,
+      entryHexFor(proneEntry.trace, contested),
+      [proneEntry.trace.start],
+      prone.id,
+    );
+    occupyHex(state, traces, other.id, contested);
+    occupyHex(state, traces, prone.id, dest);
+    return;
+  }
+  const dest = firstEmptyHex(state, otherEntry.trace?.start, [], other.id);
+  occupyHex(state, traces, prone.id, contested);
+  occupyHex(state, traces, other.id, dest);
+};
+
 const proneSurrender = (state, traces, collisionEvent, pairIds) => {
   const participants = pairIds.map((id) => ({
     gladiator: findGladiator(state, id),
     trace: findTrace(traces, id),
-  }));
+  })).filter((entry) => isActiveFighter(entry.gladiator) && entry.trace);
   const prone = participants.find((entry) =>
     entry.gladiator.posture === 'prone' && !entry.trace.rolling,
   );
   const other = participants.find((entry) => entry.gladiator.id !== prone?.gladiator.id);
   if (!prone || !other) {
+    return false;
+  }
+  // 19.1: Advanced Moment of Truth requires a standing collider. 7.4 Basic
+  // surrender still applies to any gladiator who collides with a prone opponent.
+  if (isAdvancedGame(state) && (other.gladiator.posture ?? 'standing') !== 'standing') {
     return false;
   }
 
@@ -693,15 +737,33 @@ const proneSurrender = (state, traces, collisionEvent, pairIds) => {
     loserId: prone.gladiator.id,
     hex: collisionEvent.hex,
     rule: '7.4 / 19.1',
-    note: 'Basic Game: the prone gladiator surrenders and the match ends. Advanced Game proceeds to Moment of Truth.',
+    note: isAdvancedGame(state)
+      ? 'Advanced Game: Moment of Truth follows the prone collision (7.4 / 19.1).'
+      : 'Basic Game: the prone gladiator surrenders and the match ends.',
   });
-  finishMatch(state, other.gladiator.id);
+  if (isAdvancedGame(state)) {
+    state.pending = state.pending ?? {};
+    state.pending.proneCollisions = [
+      ...(state.pending.proneCollisions ?? []),
+      {
+        loserId: prone.gladiator.id,
+        winnerId: other.gladiator.id,
+        rule: '7.4 / 19.1',
+        reason: 'proneCollision',
+        resume: 'stunRecovery',
+      },
+    ];
+    separateProneCollisionPair(state, traces, collision, prone, other);
+    return true;
+  }
+  killGladiator(state, prone.gladiator, 'Prone gladiator surrendered after a collision', '7.4');
+  evaluateMatchEnd(state);
   return true;
 };
 
 const resolvePair = (state, traces, collision, ids, rng, choices) => {
   if (proneSurrender(state, traces, collision, ids)) {
-    return {ended: true};
+    return {proneSurrender: true};
   }
 
   const {impactA, impactB, rerolls} = rollImpactPair(state, traces, collision, ids, rng);
@@ -731,7 +793,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const resolvedPairs = state.pending.collisionPairs ?? [];
   const divertIfRepeat = (hex, moverId) => {
     const occupant = state.gladiators.find((gladiator) =>
-      gladiator.id !== moverId && cubeEquals(gladiator.position, hex),
+      gladiator.id !== moverId && isActiveFighter(gladiator) && cubeEquals(gladiator.position, hex),
     );
     if (!occupant) {
       return cloneHex(hex);
@@ -824,6 +886,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const occupant = state.gladiators.find((gladiator) =>
     gladiator.id !== defender.id
     && gladiator.id !== attacker.id
+    && !gladiator.leftArena
     && cubeEquals(gladiator.position, defender.position),
   );
   if (occupant) {
@@ -844,6 +907,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
 
   const attackerBlocked = state.gladiators.find((gladiator) =>
     gladiator.id !== attacker.id
+    && !gladiator.leftArena
     && cubeEquals(gladiator.position, attacker.position),
   );
   if (attackerBlocked) {
@@ -879,7 +943,7 @@ const pairIds = (ids) => {
 };
 
 export const resolveCollisions = (state, traces, rng, choices = {}) => {
-  const working = applyStationaryStops(traces);
+  const working = applyStationaryStops(activeTraces(state, traces));
   working.forEach((trace) => {
     trace.originalStart = cloneHex(trace.start);
     trace.originalEnd = cloneHex(trace.end);
@@ -892,7 +956,7 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
     }
   });
 
-  const queue = detectCollisions(working);
+  const queue = detectCollisions(working).slice().sort((left, right) => left.id.localeCompare(right.id));
   if (queue.length === 0) {
     state.log.push({
       type: 'noCollision',
@@ -918,7 +982,7 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
   while (queue.length && guard < 24) {
     guard += 1;
     const collision = queue.shift();
-    const ids = livingIds(state, collision.gladiatorIds);
+    const ids = livingIds(state, collision.gladiatorIds).slice().sort();
     if (ids.length < 2) {
       continue;
     }
@@ -937,9 +1001,6 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
         continue;
       }
       const result = resolvePair(state, working, collision, pair, rng, choices);
-      if (result?.ended) {
-        return {traces: working, collisions: resolved, ended: true};
-      }
       if (result?.event) {
         resolved.push(result.event);
       }
@@ -954,7 +1015,11 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
     }
   }
 
-  return {traces: working, collisions: resolved};
+  return {
+    traces: working,
+    collisions: resolved,
+    proneCollisions: state.pending?.proneCollisions ?? [],
+  };
 };
 
 export const tracesFromState = (state, starts) =>

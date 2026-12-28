@@ -34,7 +34,7 @@ const logSheetCard = (sheet, selected, focusedArea) => `
     <header class="log-sheet__header">
       <span class="color-badge" style="background:${sheet.color}"></span>
       <div>
-        <h2>${escapeHtml(sheet.name)}</h2>
+        <h2>${escapeHtml(sheet.name)}${sheet.teamLabel ? ` · ${escapeHtml(sheet.teamLabel)}` : ''}</h2>
         <p>${escapeHtml(sheet.typeLabel)} · ID ${sheet.counterId} · Move ${sheet.moveAllowance} · Left ${sheet.remainingAllowance}</p>
       </div>
     </header>
@@ -110,7 +110,16 @@ const logSheetCard = (sheet, selected, focusedArea) => `
 
 export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false, scrollSelected = false} = {}) => {
   const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
-  root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('');
+  const tabs = sheets.length > 2
+    ? `<div class="log-sheet-tabs" data-testid="log-sheet-tabs">${sheets.map((sheet) => `
+        <button type="button" class="log-sheet-tab${sheet.index === selectedIndex ? ' is-selected' : ''}" data-action="select-gladiator" data-index="${sheet.index}">
+          <span class="color-badge" style="background:${sheet.color}"></span>
+          ${escapeHtml(sheet.name)}${sheet.teamLabel ? ` · ${escapeHtml(sheet.teamLabel)}` : ''}
+        </button>
+      `).join('')}</div>`
+    : '';
+  root.dataset.count = String(sheets.length);
+  root.innerHTML = `${tabs}${sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('')}`;
   if (scrollSelected) {
     root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
   }

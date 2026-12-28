@@ -14,8 +14,10 @@ import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
+import {assertMomentOfTruthResolved, beginMomentOfTruth} from './missus.js';
 import {holdsShield, holdsWeapon} from './possessions.js';
 import {executedOrderIsStumble} from './allocation.js';
+import {areEnemies} from './teams.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -255,7 +257,12 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
 
 const tossOpponentsInFront = (state, attacker, range) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== attacker.id && gladiator.alive !== false && gladiator.position,
+    gladiator.id !== attacker.id
+    && areEnemies(state, attacker, gladiator)
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut
+    && gladiator.position,
   );
   const inFront = opponents.filter((target) => isInCombatFront(attacker, target, range));
   inFront.sort((left, right) =>
@@ -278,7 +285,11 @@ const swingTarget = (state, attacker) => {
   const hexes = netSwingHexesLeftToRight(attacker);
   for (const hex of hexes) {
     const occupant = (state.gladiators ?? []).find((gladiator) =>
-      gladiator.alive !== false && gladiator.position && cubeEquals(gladiator.position, hex),
+      gladiator.alive !== false
+      && !gladiator.leftArena
+      && !gladiator.appealSitOut
+      && gladiator.position
+      && cubeEquals(gladiator.position, hex),
     );
     if (occupant) {
       return occupant;
@@ -311,7 +322,11 @@ const layTarget = (state, attacker, layNumber) => {
   const origin = layOrigin(state, attacker);
   const hex = layNetHex(origin, layNumber);
   const candidates = (state.gladiators ?? []).filter((gladiator) =>
-    gladiator.id !== attacker.id && gladiator.alive !== false,
+    gladiator.id !== attacker.id
+    && areEnemies(state, attacker, gladiator)
+    && gladiator.alive !== false
+    && !gladiator.leftArena
+    && !gladiator.appealSitOut,
   );
   return candidates.find((target) => {
     const executed = executedFor(state, target.id);
@@ -549,6 +564,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
       return;
     }
     attacker.netCfSpent = (attacker.netCfSpent ?? 0) + legality.cost;
+    attacker.netCfSpentMatch = (attacker.netCfSpentMatch ?? 0) + legality.cost;
     attacker.net = {held: false, dropped: false, ...netProvenance(attacker.net, attacker.id)};
     lockNet(attacker, state, kind);
 
@@ -602,7 +618,9 @@ export const resolvePendingNetAttacks = (state, rng) => {
 };
 
 const ensnaredGladiators = (state) =>
-  (state.gladiators ?? []).filter((gladiator) => gladiator.ensnared && gladiator.alive !== false);
+  (state.gladiators ?? []).filter((gladiator) =>
+    gladiator.ensnared && gladiator.alive !== false && !gladiator.leftArena && !gladiator.appealSitOut,
+  );
 
 export const needsNetEscapeWindow = (state) => ensnaredGladiators(state).length > 0;
 
@@ -700,6 +718,7 @@ export const beginNetEscapeWindow = (state) => {
 
 export const allocateNetFree = (state, gladiatorId, netFree) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (next.phaseStep !== 'netEscape' || !next.netEscape) {
     throw new Error('Net Free CFs are allocated after net attacks and before combat (17.351).');
   }
@@ -733,7 +752,10 @@ export const allocateNetFree = (state, gladiatorId, netFree) => {
 const adjacentArmedOpponent = (state, gladiator) =>
   (state.gladiators ?? []).find((other) =>
     other.id !== gladiator.id
+    && areEnemies(state, gladiator, other)
     && other.alive !== false
+    && !other.leftArena
+    && !other.appealSitOut
     && other.conscious !== false
     && holdsWeapon(other)
     && other.position
@@ -783,10 +805,11 @@ const nextNetFree = (state, gladiatorId) =>
 
 export const lockNetFree = (state, gladiatorId, netFree = null) => {
   let next = clone(state);
+  assertMomentOfTruthResolved(next);
   if (netFree != null) {
     next = allocateNetFree(next, gladiatorId, netFree);
   }
-  if (!next.netEscape) {
+  if (next.phaseStep !== 'netEscape' || !next.netEscape) {
     throw new Error('There is no net-escape step.');
   }
   if (next.netEscape.stage !== 'freeing') {
@@ -838,7 +861,7 @@ export const resolveNetEscapes = (state) => {
   failed.forEach((id) => {
     const victim = findGladiator(next, id);
     const retiarius = findGladiator(next, victim.ensnaredBy);
-    if (retiarius && retiarius.alive !== false) {
+    if (retiarius && retiarius.alive !== false && !retiarius.leftArena && !retiarius.appealSitOut) {
       next.netEscape.drag[retiarius.id] = {cf: 0, targetId: id, locked: false};
     }
   });
@@ -853,10 +876,68 @@ export const resolveNetEscapes = (state) => {
   return next;
 };
 
+export const resumeNetEscapeAfterMissus = (state) => {
+  if (!needsNetEscapeWindow(state)) {
+    return leaveNetEscapeWindow(state);
+  }
+  state.phaseStep = 'netEscape';
+  if (!state.netEscape) {
+    return beginNetEscapeWindow(state);
+  }
+  const trappedIds = new Set(ensnaredGladiators(state).map((gladiator) => gladiator.id));
+  Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
+    if (!trappedIds.has(id)) {
+      delete state.netEscape.allocations[id];
+      delete state.netEscape.locked[id];
+    }
+  });
+  trappedIds.forEach((id) => {
+    state.netEscape.allocations[id] = state.netEscape.allocations[id] ?? {netFree: 0, locked: false};
+    state.netEscape.locked[id] = Boolean(state.netEscape.locked[id]);
+  });
+  if (state.netEscape.stage === 'drag') {
+    Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
+      const retiarius = findGladiator(state, id);
+      const targetId = state.netEscape.drag[id]?.targetId;
+      if (
+        !retiarius
+        || retiarius.alive === false
+        || retiarius.leftArena
+        || retiarius.appealSitOut
+        || !trappedIds.has(targetId)
+      ) {
+        delete state.netEscape.drag[id];
+      }
+    });
+    if (Object.keys(state.netEscape.drag).length === 0) {
+      return leaveNetEscapeWindow(state);
+    }
+    const pendingDrag = Object.values(state.netEscape.drag).filter((entry) => !entry.locked);
+    if (pendingDrag.length === 0) {
+      state.netEscape.dragRevealed = true;
+      return resolveNetDrags(state);
+    }
+    return startNetEscapeAllocationTurn(state);
+  }
+  if (pendingNetEscapeActorIds(state).length === 0) {
+    const resolved = resolveNetEscapes(state);
+    if (resolved.phaseStep === 'netEscape' && resolved.netEscape?.stage === 'drag') {
+      return startNetEscapeAllocationTurn(resolved);
+    }
+    return resolved;
+  }
+  return startNetEscapeAllocationTurn(state);
+};
+
+const momentOfTruthOpen = (state) =>
+  Boolean(state.missus) || (state.pending?.momentOfTruthQueue ?? []).length > 0;
+
 const leaveNetEscapeWindow = (state) => {
   state.netEscape = null;
-  state.phaseStep = 'combat';
-  if (state.plotting) {
+  if (state.phaseStep !== 'missus' || !momentOfTruthOpen(state)) {
+    state.phaseStep = 'combat';
+  }
+  if (state.plotting && state.phaseStep !== 'missus') {
     state.plotting = {
       ...state.plotting,
       stage: 'resolution',
@@ -869,12 +950,16 @@ const leaveNetEscapeWindow = (state) => {
 
 export const allocateDragCf = (state, gladiatorId, cf) => {
   const next = clone(state);
-  if (next.netEscape?.stage !== 'drag') {
+  assertMomentOfTruthResolved(next);
+  if (next.phaseStep !== 'netEscape' || next.netEscape?.stage !== 'drag') {
     throw new Error('Drag CFs are chosen only after a failed net escape (17.352).');
   }
   const retiarius = findGladiator(next, gladiatorId);
   if (!retiarius) {
     throw new Error('Unknown gladiator for drag attempt.');
+  }
+  if (retiarius.appealSitOut) {
+    throw new Error('A sitting-out victor may not drag during the appeal phase (19.24).');
   }
   assertNetEscapeAllocationTurn(next, gladiatorId);
   const available = Math.max(
@@ -902,8 +987,13 @@ export const allocateDragCf = (state, gladiatorId, cf) => {
 
 export const lockDragCf = (state, gladiatorId, cf = null) => {
   let next = cf == null ? clone(state) : allocateDragCf(state, gladiatorId, cf);
-  if (next.netEscape?.stage !== 'drag') {
+  assertMomentOfTruthResolved(next);
+  if (next.phaseStep !== 'netEscape' || next.netEscape?.stage !== 'drag') {
     throw new Error('There is no drag step.');
+  }
+  const retiarius = findGladiator(next, gladiatorId);
+  if (retiarius?.appealSitOut) {
+    throw new Error('A sitting-out victor may not drag during the appeal phase (19.24).');
   }
   assertNetEscapeAllocationTurn(next, gladiatorId);
   if (next.netEscape.drag[gladiatorId]) {
@@ -925,6 +1015,7 @@ export const lockDragCf = (state, gladiatorId, cf = null) => {
 
 export const resolveNetDrags = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const rng = rngFromState(next);
   Object.entries(next.netEscape?.drag ?? {}).forEach(([retiariusId, entry]) => {
     const retiarius = findGladiator(next, retiariusId);
@@ -952,27 +1043,39 @@ export const resolveNetDrags = (state) => {
       dragged,
       rule: '17.352',
     });
+    const unusedCf = Math.max(0, (retiarius.cf?.current ?? 0) - (retiarius.stun ?? 0) - (retiarius.netCfSpent ?? 0) - (retiarius.netFree ?? 0));
+    next.rngState = rng.getState();
     if (
       dragged
       && cubeDistance(retiarius.position, target.position) === 1
       && isInCombatFront(retiarius, target, 1)
       && holdsWeapon(retiarius)
+      && unusedCf > 0
     ) {
       next.log.push({
         type: 'momentOfTruthPending',
         gladiatorId: target.id,
         attackerId: retiarius.id,
         rule: '17.353 / 19',
-        note: 'Moment of Truth is resolved in the following Advanced Game issue.',
+      });
+      beginMomentOfTruth(next, {
+        loserId: target.id,
+        winnerId: retiarius.id,
+        rule: '17.353 / 19.1',
+        reason: 'ensnared',
+        resume: 'combat',
       });
     }
   });
-  next.rngState = rng.getState();
+  if (next.phaseStep !== 'missus') {
+    next.rngState = rng.getState();
+  }
   return leaveNetEscapeWindow(next);
 };
 
 export const abandonNet = (state, gladiatorId) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const gladiator = findGladiator(next, gladiatorId);
   if (!gladiator || !holdsUsableNet(gladiator)) {
     throw new Error('Only a gladiator holding a net may abandon it (17.36, 18.7).');
@@ -995,6 +1098,7 @@ export const abandonNet = (state, gladiatorId) => {
 
 export const dropGrabbedNet = (state, payload = {}) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const holder = findGladiator(next, payload.gladiatorId);
   if (!holder?.net?.held || !holder.net?.grabbed) {
     throw new Error('Only a grabbed net may be dropped this way (17.6).');

@@ -123,11 +123,11 @@ describe('setup draft', () => {
     expect(canStartMatch(draft)).toBe(true);
   });
 
-  it('switches online invite setup to a 2-player human match', () => {
+  it('keeps 3–4 player counts for online invite setup and marks every seat human', () => {
     const draft = setSetupPlayMode(createSetupDraft({playerCount: 4, seed: 1981}), 'online');
     expect(draft.playMode).toBe('online');
-    expect(draft.playerCount).toBe(2);
-    expect(draft.gladiators).toHaveLength(2);
+    expect(draft.playerCount).toBe(4);
+    expect(draft.gladiators).toHaveLength(4);
     expect(draft.gladiators.every((entry) => entry.controller === 'human')).toBe(true);
     expect(matchOptionsFromDraft(draft).playMode).toBe('online');
   });

@@ -5,7 +5,16 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
+import {acknowledgeMissusVerdict, assertMomentOfTruthResolved, beginMomentOfTruth, maybeBeginMomentOfTruth, openQueuedMomentOfTruth, takeNextProneCollision} from './missus.js';
+import {
+  advancePhase,
+  advancePhaseStep,
+  emptyTurnPlots,
+  initializeMatchProgress,
+  PHASES_PER_TURN,
+  resolveCombatHook,
+} from './turn.js';
+import {resumeNetEscapeAfterMissus} from './net.js';
 
 const isProneReplotOrder = (notation) => {
   try {
@@ -28,7 +37,7 @@ export const gladiatorsNeedingProneReplot = (state) => {
   if (!isSecretPlayMode(state) || state.status === 'ended') {
     return [];
   }
-  if (state.phaseStep === 'combat') {
+  if (state.phaseStep === 'combat' || state.phaseStep === 'missus' || state.phaseStep === 'netEscape') {
     return [];
   }
   return livingPlotters(state).filter((gladiator) =>
@@ -127,7 +136,7 @@ export const PLOTTING_STAGES = {
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
 export const isLivingPlotter = (gladiator) =>
-  gladiator?.alive !== false && gladiator?.conscious !== false;
+  gladiator?.alive !== false && gladiator?.conscious !== false && !gladiator?.leftArena;
 
 export const livingPlotters = (state) =>
   (state.gladiators ?? []).filter(isLivingPlotter);
@@ -265,6 +274,7 @@ export const setReactionTimeLimit = (state, seconds) => {
 
 export const acknowledgeHandoff = (state) => {
   const next = ensurePlottingState(clone(state));
+  assertMomentOfTruthResolved(next);
   if (!isSecretPlayMode(next)) {
     throw new Error('Pass-the-device handoff is only used in hotseat or solo mode.');
   }
@@ -485,6 +495,7 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
 
 export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   const phaseNumber = Number(phase);
   if (!Number.isInteger(phaseNumber) || phaseNumber < 1 || phaseNumber > PHASES_PER_TURN) {
     throw new Error(`Phase must be between 1 and ${PHASES_PER_TURN}.`);
@@ -542,10 +553,12 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   const parsed = notation ? parseOrder(notation) : null;
   const storedNotation = parsed?.notation ?? '';
   const recover = recoverRequested || parsed?.family === 'R';
+  const targetId = orderInput && typeof orderInput === 'object' ? (orderInput.targetId ?? null) : null;
   next.plots[gladiatorId][phaseNumber] = storedNotation || recover
     ? {
       notation: storedNotation,
       recover,
+      targetId: parsed?.net === '(TN)' ? targetId : null,
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
     : null;
@@ -567,6 +580,7 @@ export const clearTurnPhaseOrder = (state, gladiatorId, phase) =>
 
 export const clearTurnPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   assertHotseatPlotWindow(next, gladiatorId);
   if (isProneReplot(next)) {
     return plotTurnPhaseOrder(next, gladiatorId, next.phase, '');
@@ -584,7 +598,9 @@ const revealTurnPlots = (state) => {
   next.plotting.revealed = true;
   next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
   next.plotting.currentGladiatorId = null;
-  next.phaseStep = 'plot';
+  if (!(next.missus && !next.missus.resolved)) {
+    next.phaseStep = 'plot';
+  }
   next.log = [
     ...(next.log ?? []),
     {
@@ -598,6 +614,7 @@ const revealTurnPlots = (state) => {
 
 export const lockGladiatorPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   assertHotseatPlotWindow(next, gladiatorId);
 
   const validation = validateTurnPlot(next, gladiatorId);
@@ -649,6 +666,55 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   return next;
 };
 
+export const reconcilePlottingAfterFighterRemoved = (state) => {
+  const next = ensurePlottingState(state);
+  if (!isSecretPlayMode(next) || next.plotting.revealed) {
+    return next;
+  }
+  next.gladiators.forEach((gladiator) => {
+    if (!isLivingPlotter(gladiator)) {
+      next.plotting.locked[gladiator.id] = true;
+    }
+  });
+  if (isProneReplot(next)) {
+    const remainingIds = (next.plotting.replot.gladiatorIds ?? []).filter((id) =>
+      isLivingPlotter(findGladiator(next, id)),
+    );
+    next.plotting.replot.gladiatorIds = remainingIds;
+    const unlockedId = remainingIds.find((id) => !next.plotting.locked[id]);
+    if (!unlockedId) {
+      return finishProneReplot(next);
+    }
+    if (isSimultaneousSecretPlayMode(next)) {
+      next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+      next.plotting.currentGladiatorId = null;
+      return next;
+    }
+    const currentId = next.plotting.currentGladiatorId;
+    const current = currentId ? findGladiator(next, currentId) : null;
+    if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
+      next.plotting.currentGladiatorId = unlockedId;
+      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+    }
+    return next;
+  }
+  if (allPlotsLocked(next)) {
+    return revealTurnPlots(next);
+  }
+  if (isSimultaneousSecretPlayMode(next)) {
+    next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+    next.plotting.currentGladiatorId = null;
+    return next;
+  }
+  const currentId = next.plotting.currentGladiatorId;
+  const current = currentId ? findGladiator(next, currentId) : null;
+  if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
+    next.plotting.currentGladiatorId = nextUnlockedPlotter(next, currentId);
+    next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  }
+  return next;
+};
+
 export const revealCurrentPhaseOrders = (state) => {
   const next = ensurePlottingState(clone(state));
   const orders = {};
@@ -668,11 +734,155 @@ export const revealCurrentPhaseOrders = (state) => {
   return next;
 };
 
+const resumeSecretPlottingAfterMissus = (state) => {
+  const next = ensurePlottingState(clone(state));
+  next.missus = null;
+  next.phaseStep = 'plot';
+  next.combat = next.combat ?? null;
+  return reconcilePlottingAfterFighterRemoved(next);
+};
+
+const momentOfTruthOpen = (state) =>
+  Boolean(state?.missus) || (state?.pending?.momentOfTruthQueue ?? []).length > 0;
+
+const assertMissusStepHasOpenCase = (state) => {
+  if (state?.phaseStep === 'missus' && !momentOfTruthOpen(state)) {
+    throw new Error('The Moment of Truth step cannot remain without a pending or queued case.');
+  }
+  return state;
+};
+
+export const continueAfterMissus = (state) =>
+  assertMissusStepHasOpenCase(continueAfterMissusUnlocked(state));
+
+const continueAfterMissusUnlocked = (state) => {
+  let next = clone(state);
+  if (next.status === 'ended') {
+    next.missus = null;
+    if (next.phaseStep === 'missus') {
+      next.phaseStep = 'plot';
+    }
+    return next;
+  }
+  if (next.phaseStep !== 'missus' || !next.missus) {
+    throw new Error('There is no Moment of Truth to continue.');
+  }
+  if (next.missus.stage === 'choice' || next.missus.stage === 'appeal') {
+    throw new Error('The Moment of Truth appeal must be resolved first.');
+  }
+  if (next.missus.stage === 'verdict' && !next.missus.resolved) {
+    next = acknowledgeMissusVerdict(next);
+  }
+  if (next.status === 'ended') {
+    next.missus = null;
+    if (next.phaseStep === 'missus') {
+      next.phaseStep = 'plot';
+    }
+    return next;
+  }
+  if (isSecretPlayMode(next) && !next.plotting?.revealed) {
+    const dispatched = next.missus?.stage === 'dispatched';
+    if (!dispatched) {
+      const winner = findGladiator(next, next.missus?.winnerId);
+      const loser = findGladiator(next, next.missus?.loserId);
+      if (winner) {
+        winner.appealSitOut = true;
+      }
+      if (loser) {
+        loser.appealSitOut = true;
+      }
+    }
+    next.missus = null;
+    if (openQueuedMomentOfTruth(next, 'plotting')) {
+      return next;
+    }
+    return resumeSecretPlottingAfterMissus(next);
+  }
+  const dispatched = next.missus?.stage === 'dispatched';
+  const resume = next.missus?.resume ?? 'movement';
+  next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
+  if (dispatched) {
+    next.missus = null;
+    if (openQueuedMomentOfTruth(next, resume)) {
+      return next;
+    }
+    const queued = takeNextProneCollision(next);
+    if (queued) {
+      beginMomentOfTruth(next, {...queued, resume});
+      if (next.phaseStep === 'missus' && next.missus) {
+        return next;
+      }
+    }
+    if (maybeBeginMomentOfTruth(next, resume)) {
+      return next;
+    }
+    if (resume === 'combat') {
+      next.phaseStep = 'combat';
+      return resolveCombatHook(next);
+    }
+    if (resume === 'stunRecovery') {
+      next.phaseStep = 'stunRecovery';
+      return advancePhase(next);
+    }
+    if (resume === 'netEscape') {
+      next = resumeNetEscapeAfterMissus(next);
+      if (next.phaseStep === 'combat' && !next.combat) {
+        return resolveCombatHook(next);
+      }
+      return next;
+    }
+    if (resume === 'movement') {
+      next.phaseStep = 'plot';
+      return advancePhase(next);
+    }
+  }
+  const winner = findGladiator(next, next.missus?.winnerId);
+  const loser = findGladiator(next, next.missus?.loserId);
+  if (winner) {
+    winner.appealSitOut = true;
+  }
+  if (loser) {
+    loser.appealSitOut = true;
+  }
+  next.missus = null;
+  if (openQueuedMomentOfTruth(next, resume)) {
+    return next;
+  }
+  const queued = takeNextProneCollision(next);
+  if (queued) {
+    beginMomentOfTruth(next, {...queued, resume});
+    if (next.phaseStep === 'missus' && next.missus) {
+      return next;
+    }
+  }
+  if (maybeBeginMomentOfTruth(next, resume)) {
+    return next;
+  }
+  if (resume === 'combat' || next.combat) {
+    next.phaseStep = 'combat';
+    return resolveCombatHook(next);
+  }
+  if (resume === 'stunRecovery') {
+    next.phaseStep = 'stunRecovery';
+    return advancePhase(next);
+  }
+  if (resume === 'netEscape') {
+    next = resumeNetEscapeAfterMissus(next);
+    if (next.phaseStep === 'combat' && !next.combat) {
+      return resolveCombatHook(next);
+    }
+    return next;
+  }
+  next.phaseStep = 'plot';
+  return advancePhase(next);
+};
+
 export const resolveNextPhase = (state) => {
   const current = ensurePlottingState(initializeMatchProgress(clone(state)));
   if (current.status === 'ended') {
     return current;
   }
+  assertMomentOfTruthResolved(current);
   if (isSecretPlayMode(current)) {
     if (current.plotting.replot || !current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
@@ -681,6 +891,14 @@ export const resolveNextPhase = (state) => {
 
   if (current.phaseStep === 'netEscape') {
     return current;
+  }
+
+  if (current.phaseStep === 'missus') {
+    const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
+    if (isSecretPlayMode(advanced) && advanced.turn !== current.turn) {
+      return beginSecretTurn(advanced, advanced.playMode);
+    }
+    return advanced;
   }
 
   if (current.phaseStep === 'combat') {
@@ -712,7 +930,13 @@ export const resolveNextPhase = (state) => {
   if (isSecretPlayMode(next) && next.phaseStep === 'combat') {
     next.plotting.revealed = true;
   }
-  if (isSecretPlayMode(next) && next.status !== 'ended' && next.phaseStep !== 'combat') {
+  if (
+    isSecretPlayMode(next)
+    && next.status !== 'ended'
+    && next.phaseStep !== 'combat'
+    && next.phaseStep !== 'missus'
+    && next.phaseStep !== 'netEscape'
+  ) {
     return beginProneReplotIfNeeded(next);
   }
   return next;
@@ -772,8 +996,7 @@ const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
       };
     }
     if (
-      state.phaseStep === 'netEscape'
-      && state.netEscape
+      state.netEscape
       && netEscapeChoiceHidden(state, entry.type)
       && SECRET_NET_ESCAPE_LOG_TYPES.has(entry.type)
     ) {
@@ -816,6 +1039,21 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   }
 
   next.log = redactSecretLog(next, gladiatorId, {plotsRevealed});
+  if (combatAllocationsHidden(next)) {
+    next.gladiators.forEach((gladiator) => {
+      if (gladiator.id === gladiatorId || !next.combat?.locked?.[gladiator.id]) {
+        return;
+      }
+      const locked = state.combat?.allocations?.[gladiator.id];
+      if (!locked || locked.hidden) {
+        return;
+      }
+      const attack = (locked.attacks ?? []).reduce((sum, entry) => sum + (Number(entry.cf) || 0), 0);
+      const defense = Object.values(locked.defense ?? {}).reduce((sum, value) => sum + (Number(value) || 0), 0);
+      gladiator.cfAllocatedAttack = Math.max(0, (gladiator.cfAllocatedAttack ?? 0) - attack);
+      gladiator.cfAllocatedDefense = Math.max(0, (gladiator.cfAllocatedDefense ?? 0) - defense);
+    });
+  }
   const redactedCombat = redactCombatAllocations(next, gladiatorId);
   return redactNetEscape(redactedCombat, gladiatorId);
 };
@@ -836,7 +1074,7 @@ const netEscapeChoiceHidden = (state, type) => {
 };
 
 const redactNetEscape = (state, gladiatorId) => {
-  if (state.phaseStep !== 'netEscape' || !state.netEscape) {
+  if (!state.netEscape) {
     return state;
   }
   if (netEscapeFreeingHidden(state)) {

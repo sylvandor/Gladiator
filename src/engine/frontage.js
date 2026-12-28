@@ -5,6 +5,8 @@ import {
   facingToward,
   neighborInDirection,
 } from './hex.js';
+import {areEnemies} from './teams.js';
+import {diagramPositionalAdvantage} from './positional.js';
 import {holdsWeapon, weaponInUse} from './possessions.js';
 
 const normalizeFacing = (facing) => ((facing % 6) + 6) % 6;
@@ -43,6 +45,8 @@ export const netSwingRange = () => 2;
 export const isLivingCombatant = (gladiator) =>
   Boolean(gladiator)
   && gladiator.alive !== false
+  && !gladiator.leftArena
+  && !gladiator.appealSitOut
   && gladiator.position;
 
 export const isCombatCapable = (gladiator) =>
@@ -205,6 +209,9 @@ export const detectEngagements = (state) => {
     for (let j = i + 1; j < gladiators.length; j += 1) {
       const left = gladiators[i];
       const right = gladiators[j];
+      if (!areEnemies(state, left, right)) {
+        continue;
+      }
       const relation = engagementBetween(left, right);
       if (!relation?.engaged) {
         continue;
@@ -220,10 +227,83 @@ export const detectEngagements = (state) => {
   return engagements;
 };
 
+const adjacentAdversaries = (state, gladiator) =>
+  (state.gladiators ?? []).filter((other) =>
+    isLivingCombatant(other)
+    && areEnemies(state, gladiator, other)
+    && cubeDistance(gladiator.position, other.position) === 1,
+  );
+
+export const chooseMultiOpponentFacing = (gladiator, adversaries) => {
+  let best = {
+    facing: gladiator.facing ?? 0,
+    inFront: -1,
+    combinedPa: Infinity,
+  };
+
+  for (let facing = 0; facing < 6; facing += 1) {
+    const posed = {...gladiator, facing};
+    const inFront = adversaries.filter((other) => isInCombatFront(posed, other, 1)).length;
+    const combinedPa = adversaries.reduce((sum, other) => {
+      const diagram = diagramPositionalAdvantage(other, posed);
+      return sum + (diagram.bonus ?? 0);
+    }, 0);
+    if (
+      inFront > best.inFront
+      || (inFront === best.inFront && combinedPa < best.combinedPa)
+      || (inFront === best.inFront && combinedPa === best.combinedPa && facing === (gladiator.facing ?? 0))
+    ) {
+      best = {facing, inFront, combinedPa};
+    }
+  }
+
+  return best;
+};
+
+export const applyMultiOpponentPivots = (state) => {
+  const pivots = [];
+  (state.gladiators ?? []).filter(isCombatCapable).forEach((gladiator) => {
+    const adversaries = adjacentAdversaries(state, gladiator);
+    const threatening = (state.gladiators ?? []).filter((other) =>
+      isLivingCombatant(other)
+      && areEnemies(state, gladiator, other)
+      && isInCombatFront(other, gladiator, attackRangeFor(other)),
+    );
+    // 20.1: pivot only if this gladiator is in more than one opponent's combat front.
+    if (threatening.length < 2) {
+      return;
+    }
+    const choice = chooseMultiOpponentFacing(gladiator, adversaries);
+    if (choice.facing !== gladiator.facing) {
+      pivots.push({
+        gladiatorId: gladiator.id,
+        fromFacing: gladiator.facing,
+        facing: choice.facing,
+        inFront: choice.inFront,
+        combinedPa: choice.combinedPa,
+        rule: '20.1',
+      });
+      gladiator.facing = choice.facing;
+    } else {
+      pivots.push({
+        gladiatorId: gladiator.id,
+        fromFacing: gladiator.facing,
+        facing: gladiator.facing,
+        inFront: choice.inFront,
+        combinedPa: choice.combinedPa,
+        rule: '20.1',
+      });
+    }
+  });
+  return pivots;
+};
+
 export const applyCombatRotations = (state) => {
   const next = state;
+  const pivots = applyMultiOpponentPivots(next);
+  const pivotedIds = new Set(pivots.map((entry) => entry.gladiatorId));
   const engagements = detectEngagements(next);
-  const rotations = [];
+  const rotations = [...pivots];
 
   engagements.forEach((engagement) => {
     const [leftId, rightId] = engagement.gladiatorIds;
@@ -247,23 +327,27 @@ export const applyCombatRotations = (state) => {
     }
 
     if (engagement.leftHasRight && !engagement.rightHasLeft && right.conscious !== false) {
-      right.facing = facingToward(right.position, left.position);
-      engagement.rotated[right.id] = true;
-      rotations.push({
-        gladiatorId: right.id,
-        opponentId: left.id,
-        facing: right.facing,
-        rule: '8.12',
-      });
+      if (!pivotedIds.has(right.id)) {
+        right.facing = facingToward(right.position, left.position);
+        engagement.rotated[right.id] = true;
+        rotations.push({
+          gladiatorId: right.id,
+          opponentId: left.id,
+          facing: right.facing,
+          rule: '8.12',
+        });
+      }
     } else if (engagement.rightHasLeft && !engagement.leftHasRight && left.conscious !== false) {
-      left.facing = facingToward(left.position, right.position);
-      engagement.rotated[left.id] = true;
-      rotations.push({
-        gladiatorId: left.id,
-        opponentId: right.id,
-        facing: left.facing,
-        rule: '8.12',
-      });
+      if (!pivotedIds.has(left.id)) {
+        left.facing = facingToward(left.position, right.position);
+        engagement.rotated[left.id] = true;
+        rotations.push({
+          gladiatorId: left.id,
+          opponentId: right.id,
+          facing: left.facing,
+          rule: '8.12',
+        });
+      }
     }
   });
 

@@ -46,12 +46,25 @@ const assertSetupType = (draft, type) => {
   }
 };
 
-const opponentIsRetiariusInDraft = (draft) =>
-  (draft.gladiators ?? []).some((entry) => entry.type === 'retiarius');
+const draftTeamId = (draft, index) =>
+  draft.combatMode === 'team' && draft.playerCount === 4
+    ? (index < 2 ? 'A' : 'B')
+    : null;
+
+const opponentIsRetiariusInDraft = (draft, index) =>
+  (draft.gladiators ?? []).some((entry, otherIndex) => {
+    if (otherIndex === index || entry.type !== 'retiarius') {
+      return false;
+    }
+    const selfTeam = draftTeamId(draft, index);
+    const otherTeam = draftTeamId(draft, otherIndex);
+    return !(selfTeam && otherTeam && selfTeam === otherTeam);
+  });
 
 const reassignDraftShields = (draft) => {
-  const vsRetiarius = opponentIsRetiariusInDraft(draft);
-  draft.gladiators = draft.gladiators.map((entry) => applyAssignedShield(entry, vsRetiarius));
+  draft.gladiators = draft.gladiators.map((entry, index) =>
+    applyAssignedShield(entry, opponentIsRetiariusInDraft(draft, index)),
+  );
   return draft;
 };
 
@@ -154,6 +167,7 @@ export const createSetupDraft = ({
     playerCount,
     playMode,
     advancedGame: false,
+    combatMode: 'ffa',
     gladiators: Array.from({length: playerCount}, (_, index) => emptyGladiatorDraft(index, playMode)),
   };
 
@@ -175,7 +189,7 @@ export const setSetupPlayMode = (draft, playMode) => {
   assertPlayMode(playMode);
   let next = clone(draft);
   next.playMode = playMode;
-  if (playMode === 'online' && next.playerCount !== 2) {
+  if (playMode === 'online' && (next.playerCount < 2 || next.playerCount > 4)) {
     next = setSetupPlayerCount(next, 2);
     next.playMode = playMode;
   }
@@ -205,10 +219,19 @@ export const setSetupSeed = (draft, seed, {reroll = true} = {}) => {
   return rollAllSetup(next);
 };
 
+export const setSetupCombatMode = (draft, combatMode) => {
+  const next = clone(draft);
+  next.combatMode = combatMode === 'team' && next.playerCount === 4 ? 'team' : 'ffa';
+  return reassignDraftShields(next);
+};
+
 export const setSetupPlayerCount = (draft, playerCount) => {
   assertPlayerCount(playerCount);
   const next = clone(draft);
   next.playerCount = playerCount;
+  if (playerCount !== 4) {
+    next.combatMode = 'ffa';
+  }
 
   if (playerCount < next.gladiators.length) {
     next.gladiators = next.gladiators.slice(0, playerCount);
@@ -259,7 +282,7 @@ export const updateSetupGladiator = (draft, index, patch) => {
       updated.type,
       updated.armorRoll,
       updated.shieldSize,
-      opponentIsRetiariusInDraft(next),
+      opponentIsRetiariusInDraft(next, index),
     );
   }
 
@@ -312,9 +335,9 @@ export const verifySetupShield = (draft, index) => {
     current.type,
     current.armorRoll,
     current.shieldSize,
-    opponentIsRetiariusInDraft(next),
+    opponentIsRetiariusInDraft(next, index),
   )) {
-    next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
+    next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next, index));
     return next;
   }
 
@@ -328,7 +351,7 @@ export const applyAssignedSetupShield = (draft, index) => {
   if (!current) {
     throw new Error(`No setup gladiator at index ${index}`);
   }
-  next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
+  next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next, index));
   return next;
 };
 
@@ -345,7 +368,7 @@ export const previewSetupGladiator = (draft, index) => {
   const assignedShield = assignedShieldSize(
     entry.type,
     entry.armorRoll,
-    opponentIsRetiariusInDraft(draft),
+    opponentIsRetiariusInDraft(draft, index),
   );
 
   return {
@@ -365,14 +388,14 @@ export const previewSetupGladiator = (draft, index) => {
         entry.type,
         entry.armorRoll,
         entry.shieldSize,
-        opponentIsRetiariusInDraft(draft),
+        opponentIsRetiariusInDraft(draft, index),
       ),
   };
 };
 
 export const classCountExceedsCounters = (draft) => {
   const counts = {};
-  for (const entry of draft.gladiators) {
+  for (const entry of draft.gladiators ?? []) {
     counts[entry.type] = (counts[entry.type] ?? 0) + 1;
     const available = COUNTER_IDS[entry.type]?.length ?? 0;
     if (counts[entry.type] > available) {
@@ -385,7 +408,7 @@ export const classCountExceedsCounters = (draft) => {
 export const canStartMatch = (draft) =>
   draft.gladiators.length === draft.playerCount
   && classCountExceedsCounters(draft) == null
-  && draft.gladiators.every((entry) =>
+  && draft.gladiators.every((entry, index) =>
     allowedTypes(draft).includes(entry.type)
     && entry.armorRoll != null
     && Array.isArray(entry.characteristicRolls)
@@ -394,7 +417,7 @@ export const canStartMatch = (draft) =>
       entry.type,
       entry.armorRoll,
       entry.shieldSize,
-      opponentIsRetiariusInDraft(draft),
+      opponentIsRetiariusInDraft(draft, index),
     )
     && entry.shieldVerified,
   );
@@ -408,11 +431,13 @@ export const matchOptionsFromDraft = (draft) => {
     seed: draft.seed,
     playMode: draft.playMode ?? 'hotseat',
     advancedGame: Boolean(draft.advancedGame),
+    combatMode: draft.combatMode === 'team' && draft.playerCount === 4 ? 'team' : 'ffa',
     gladiators: draft.gladiators.map((entry, index) => ({
       id: `g${index + 1}`,
       playerId: `p${index + 1}`,
       name: entry.name?.trim() || DEFAULT_GLADIATOR_NAMES[index],
       type: entry.type,
+      teamId: draft.combatMode === 'team' && draft.playerCount === 4 ? (index < 2 ? 'A' : 'B') : null,
       controller: draft.playMode === 'online' ? 'human' : (entry.controller === 'ai' ? 'ai' : 'human'),
       aiStyle: AI_STYLES.includes(entry.aiStyle) ? entry.aiStyle : 'balanced',
       overrides: {
