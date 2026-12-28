@@ -14,8 +14,14 @@ export const RULES_REFERENCE = {
     section(
       'actions',
       'Actions (6)',
-      'One standard action is written each movement phase: F, B, SFL, SFR, SBL, SBR, C, X, S, R, KN, or RO. Special actions may be added when the matrix allows them: (Q) Quick Move, (L)/(R) turns, (K#) kick, and Retiarius net actions. Charge allows no specials. Quick Move cannot combine with C, KN, or X, and cannot be used more than once (errata 6.4). Illegal orders become no movement after acceptance (6.6).',
-      ['forward', 'charge', 'quick', 'kneel', 'roll'],
+      'One standard action is written each movement phase: Forward, Backward, the four sidesteps, Charge, Pause, Stumble, Recover, Kneel, or Roll. Special actions may be added when the matrix allows them: Quick Move, left or right turns, kicks, and Retiarius net actions. Charge allows no specials. Quick Move cannot combine with Charge, Kneel, or Pause, and cannot be used more than once (errata 6.4). Illegal orders become no movement after acceptance (6.6). The Action guide lists each control with its 1981 notation.',
+      ['forward', 'charge', 'quick', 'kneel', 'roll', 'sidestep'],
+    ),
+    section(
+      'action-guide',
+      'Action guide',
+      'Each movement control is listed with a plain-English name, what it does, and the original 1981 notation. Kick 1 aims straight ahead, and later kick numbers continue clockwise around the gladiator. Lay-net 1 is front-left, 2 is front, and 3 is front-right.',
+      ['sidestep', 'kick', 'lay net', 'quick move', 'kneel', 'roll', '1981 notation', 'SFL', 'K1', 'LN1'],
     ),
     section(
       'collisions',

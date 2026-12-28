@@ -137,7 +137,7 @@ export const guidedStepModel = (state, view = 'match', campaign = null) => {
     return {
       step: replot ? 'Prone Rewrite' : 'Pass Device',
       prompt: replot
-        ? `Pass the device to ${nameOf(gladiator)}, then tap Ready to rewrite Phase ${state.phase} as KN or RO.`
+        ? `Pass the device to ${nameOf(gladiator)}, then tap Ready to rewrite Phase ${state.phase} as kneel or roll.`
         : `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
       primary: netEscapeHandoff
         ? '#net-escape-handoff-ready'
@@ -157,7 +157,7 @@ export const guidedStepModel = (state, view = 'match', campaign = null) => {
     if (state.plotting?.replot) {
       return {
         step: `Rewrite Phase ${state.phase}`,
-        prompt: `${nameOf(gladiator)} fell prone and survived. Rewrite Phase ${state.phase} as KN (Kneel) or RO with a direction, then tap Lock In KN / RO.`,
+        prompt: `${nameOf(gladiator)} fell prone and survived. Rewrite Phase ${state.phase} as kneel or roll with a direction, then tap Lock in kneel or roll.`,
         primary: '#lock-plot',
       };
     }
@@ -241,7 +241,7 @@ export const guidedStepModel = (state, view = 'match', campaign = null) => {
 
   return {
     step: `Phase ${state.phase}/8`,
-    prompt: 'Sandbox: choose a gladiator, plot this phase, then tap Advance Phase. Use R to recover a nearby item and (K#) to kick.',
+    prompt: 'Sandbox: choose a gladiator, plot this phase, then tap Advance Phase. Use Recover for a nearby item and Kick when a dropped item is in the hex.',
     primary: '#advance-phase',
   };
 };

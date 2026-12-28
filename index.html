@@ -62,52 +62,54 @@
       <label for="gladiator" id="gladiator-picker">Gladiator
         <select name="gladiator" id="gladiator"></select>
       </label>
+      <p class="action-explanation" id="action-explanation" data-testid="action-explanation" aria-live="polite">Select an action to see what it does.</p>
+      <button type="button" id="open-action-guide" data-testid="open-action-guide">Action guide</button>
       <fieldset class="action-group">
         <legend>Standard actions</legend>
         <div class="action-grid" id="standard-actions">
-          <button type="button" data-standard="F">F Forward</button>
-          <button type="button" data-standard="B">B Backward</button>
-          <button type="button" data-standard="SFL">SFL</button>
-          <button type="button" data-standard="SFR">SFR</button>
-          <button type="button" data-standard="SBL">SBL</button>
-          <button type="button" data-standard="SBR">SBR</button>
-          <button type="button" data-standard="C">C Charge</button>
-          <button type="button" data-standard="X">X Pause</button>
-          <button type="button" data-standard="S">S Stumble</button>
-          <button type="button" data-standard="R">R Recover</button>
-          <button type="button" data-standard="KN">KN Kneel</button>
-          <button type="button" data-standard="RO">RO Roll</button>
+          <button type="button" data-standard="F">Forward</button>
+          <button type="button" data-standard="B">Backward</button>
+          <button type="button" data-standard="SFL">Sidestep forward left</button>
+          <button type="button" data-standard="SFR">Sidestep forward right</button>
+          <button type="button" data-standard="SBL">Sidestep backward left</button>
+          <button type="button" data-standard="SBR">Sidestep backward right</button>
+          <button type="button" data-standard="C">Charge</button>
+          <button type="button" data-standard="X">Pause</button>
+          <button type="button" data-standard="S">Stumble</button>
+          <button type="button" data-standard="R">Recover</button>
+          <button type="button" data-standard="KN">Kneel or stand</button>
+          <button type="button" data-standard="RO">Roll</button>
         </div>
         <div class="action-grid" id="roll-directions" hidden>
-          <button type="button" data-roll="FL">RO-FL</button>
-          <button type="button" data-roll="FR">RO-FR</button>
-          <button type="button" data-roll="BL">RO-BL</button>
-          <button type="button" data-roll="BR">RO-BR</button>
+          <button type="button" data-roll="FL">Roll forward left</button>
+          <button type="button" data-roll="FR">Roll forward right</button>
+          <button type="button" data-roll="BL">Roll backward left</button>
+          <button type="button" data-roll="BR">Roll backward right</button>
         </div>
       </fieldset>
       <fieldset class="action-group">
         <legend>Special actions</legend>
         <div class="action-grid">
-          <button type="button" data-special="Q" id="quick-move"> (Q) Quick Move</button>
-          <button type="button" data-turn-before="L">(L) before</button>
-          <button type="button" data-turn-before="R">(R) before</button>
-          <button type="button" data-turn-after="L">(L) after</button>
-          <button type="button" data-turn-after="R">(R) after</button>
-          <button type="button" data-special="TN">(TN) Toss Net</button>
-          <button type="button" data-special="SN">(SN) Swing Net</button>
-          <button type="button" data-special="RN">(RN) Repel Net</button>
-          <button type="button" data-lay="1">(LN1)</button>
-          <button type="button" data-lay="2">(LN2)</button>
-          <button type="button" data-lay="3">(LN3)</button>
+          <button type="button" data-special="Q" id="quick-move">Quick Move</button>
+          <button type="button" data-turn-before="L">Turn left before moving</button>
+          <button type="button" data-turn-before="R">Turn right before moving</button>
+          <button type="button" data-turn-after="L">Turn left after moving</button>
+          <button type="button" data-turn-after="R">Turn right after moving</button>
+          <button type="button" data-special="TN">Toss net</button>
+          <button type="button" data-special="SN">Swing net</button>
+          <button type="button" data-special="RN">Repel net</button>
+          <button type="button" data-lay="1">Lay net front-left</button>
+          <button type="button" data-lay="2">Lay net front</button>
+          <button type="button" data-lay="3">Lay net front-right</button>
         </div>
         <div class="action-grid" id="net-toss-targets" hidden></div>
         <div class="action-grid" id="kick-directions">
-          <button type="button" data-kick="1">(K1)</button>
-          <button type="button" data-kick="2">(K2)</button>
-          <button type="button" data-kick="3">(K3)</button>
-          <button type="button" data-kick="4">(K4)</button>
-          <button type="button" data-kick="5">(K5)</button>
-          <button type="button" data-kick="6">(K6)</button>
+          <button type="button" data-kick="1">Kick front</button>
+          <button type="button" data-kick="2">Kick front-right</button>
+          <button type="button" data-kick="3">Kick back-right</button>
+          <button type="button" data-kick="4">Kick back</button>
+          <button type="button" data-kick="5">Kick back-left</button>
+          <button type="button" data-kick="6">Kick front-left</button>
         </div>
       </fieldset>
       <div class="phase-actions" id="sandbox-phase-actions">
@@ -119,7 +121,7 @@
         <input type="checkbox" id="attempt-recovery" data-testid="attempt-recovery" />
         Attempt recovery this phase (12.61)
       </label>
-      <p class="inline-helper" id="plot-helper">Tap a standard action, add specials if needed, then assign or plot the order. Recovery is optional: check Attempt recovery, or plot R. Leave it unchecked to kick or pass a dropped item. KN kneels or stands. Prone gladiators must plot KN or RO.</p>
+      <p class="inline-helper" id="plot-helper">Tap a standard action, add any allowed specials, then assign or plot the order. Open the Action guide for every move and its 1981 notation.</p>
       <p class="order-preview" id="order-preview">Draft: —</p>
       <p class="order-hint" id="order-hint" hidden></p>
     </section>
