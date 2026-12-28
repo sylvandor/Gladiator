@@ -1,6 +1,6 @@
 importScripts('/sw-precache.js');
 
-const CACHE = 'gladiator-static-v4';
+const CACHE = 'gladiator-static-v5';
 const PRECACHE = [
   '/',
   '/index.html',
@@ -56,6 +56,7 @@ const discoverLinkedAssets = async (cache, urls, seen) => {
       });
     } catch (error) {
       logPrecacheFailure(error);
+      throw error;
     }
   }
 };
@@ -64,6 +65,9 @@ const cacheAppShell = async () => {
   const cache = await caches.open(CACHE);
   await cache.addAll(PRECACHE);
   const response = await fetch('/index.html', {cache: 'reload'});
+  if (!response || !response.ok) {
+    throw new Error('precache response was not ok');
+  }
   const html = await response.clone().text();
   await cache.put('/index.html', response);
   const seen = new Set(PRECACHE);
@@ -74,8 +78,13 @@ const cacheAppShell = async () => {
 self.addEventListener('install', (event) => {
   event.waitUntil(
     cacheAppShell()
-      .catch((error) => {
+      .catch(async (error) => {
         logPrecacheFailure(error);
+        try {
+          await caches.delete(CACHE);
+        } catch (cleanupError) {
+          logPrecacheFailure(cleanupError);
+        }
         throw error;
       })
       .then(() => self.skipWaiting()),

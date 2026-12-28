@@ -134,7 +134,9 @@ describe('minor backlog issues', () => {
     );
     const fallen = advanced.gladiators.find((entry) => entry.id === 'g1');
     expect(fallen.posture).toBe('prone');
+    expect(cubeEquals(fallen.position, origin)).toBe(true);
     expect(fallen.facing).toBe(3);
+    expect(advanced.gladiators.find((entry) => entry.id === 'g2').facing).toBe(3);
 
     let backward = startedMatch(['light', 'heavy']);
     backward = placeFacing(backward, 'g1', origin, 0, {cf: {current: 1, max: 10}});
@@ -150,7 +152,145 @@ describe('minor backlog issues', () => {
     );
     const backed = backward.gladiators.find((entry) => entry.id === 'g1');
     expect(backed.posture).toBe('prone');
-    expect(backed.facing).toBe(0);
+    expect(cubeEquals(backed.position, south)).toBe(true);
+    expect(backed.facing).toBe(3);
+  });
+
+  it('keeps 7.51 placement facing when a collision pushback causes prone', () => {
+    const high = () => 0.999;
+    const entry = neighborInDirection(origin, 1);
+    const pushback = neighborInDirection(origin, 4);
+    for (let startFacing = 0; startFacing < 6; startFacing += 1) {
+      let state = startedMatch(['light', 'heavy']);
+      state = placeFacing(state, 'g1', origin, startFacing, {cf: {current: 1, max: 10}});
+      state = placeFacing(state, 'g2', entry, 4);
+      resolveCollisions(
+        state,
+        [
+          buildMovementTrace(state.gladiators[0], 'X', {position: origin, facing: startFacing}),
+          buildMovementTrace(state.gladiators[1], 'F', {position: entry, facing: 4}),
+        ],
+        high,
+        {default: 'occupy'},
+      );
+      const fallen = state.gladiators.find((item) => item.id === 'g1');
+      const attacker = state.gladiators.find((item) => item.id === 'g2');
+      expect(fallen.posture).toBe('prone');
+      expect(cubeEquals(fallen.position, pushback)).toBe(true);
+      expect(fallen.facing).toBe(1);
+      expect(attacker.facing).toBe(4);
+    }
+  });
+
+  it('applies 15.1 from the 7.51 placement facing on every collision-prone path', () => {
+    const high = () => 0.999;
+    const entry = neighborInDirection(origin, 1);
+    const pushback = neighborInDirection(origin, 4);
+    const southwest = neighborInDirection(origin, 4);
+    const southeast = neighborInDirection(origin, 2);
+
+    let stationaryStay = startedMatch(['light', 'heavy']);
+    stationaryStay = placeFacing(stationaryStay, 'g1', origin, 0, {cf: {current: 1, max: 10}});
+    stationaryStay = placeFacing(stationaryStay, 'g2', entry, 4);
+    resolveCollisions(
+      stationaryStay,
+      [
+        buildMovementTrace(stationaryStay.gladiators[0], 'X', {position: origin, facing: 0}),
+        buildMovementTrace(stationaryStay.gladiators[1], 'F', {position: entry, facing: 4}),
+      ],
+      high,
+      {default: 'vacate'},
+    );
+    const stayed = stationaryStay.gladiators.find((item) => item.id === 'g1');
+    expect(stayed.posture).toBe('prone');
+    expect(cubeEquals(stayed.position, origin)).toBe(true);
+    expect(stayed.facing).toBe(1);
+
+    let forwardPush = startedMatch(['light', 'heavy']);
+    forwardPush = placeFacing(forwardPush, 'g1', south, 0, {cf: {current: 1, max: 10}});
+    forwardPush = placeFacing(forwardPush, 'g2', origin, 3);
+    resolveCollisions(
+      forwardPush,
+      [
+        buildMovementTrace(forwardPush.gladiators[0], 'F', {position: south, facing: 0}),
+        buildMovementTrace(forwardPush.gladiators[1], 'X', {position: origin, facing: 3}),
+      ],
+      high,
+      {default: 'occupy'},
+    );
+    const pushedForward = forwardPush.gladiators.find((item) => item.id === 'g1');
+    expect(pushedForward.posture).toBe('prone');
+    expect(cubeEquals(pushedForward.position, south)).toBe(true);
+    expect(pushedForward.facing).toBe(0);
+
+    let backwardPush = startedMatch(['light', 'heavy']);
+    backwardPush = placeFacing(backwardPush, 'g1', origin, 0, {cf: {current: 1, max: 10}});
+    backwardPush = placeFacing(backwardPush, 'g2', south, 0);
+    resolveCollisions(
+      backwardPush,
+      [
+        buildMovementTrace(backwardPush.gladiators[0], 'B', {position: origin, facing: 0}),
+        buildMovementTrace(backwardPush.gladiators[1], 'X', {position: south, facing: 0}),
+      ],
+      high,
+      {default: 'occupy'},
+    );
+    const pushedBack = backwardPush.gladiators.find((item) => item.id === 'g1');
+    expect(pushedBack.posture).toBe('prone');
+    expect(cubeEquals(pushedBack.position, origin)).toBe(true);
+    expect(pushedBack.facing).toBe(3);
+
+    let bothOccupy = startedMatch(['medium', 'heavy']);
+    bothOccupy = placeFacing(bothOccupy, 'g1', southwest, 1, {cf: {current: 1, max: 10}});
+    bothOccupy = placeFacing(bothOccupy, 'g2', southeast, 5);
+    resolveCollisions(
+      bothOccupy,
+      [
+        buildMovementTrace(bothOccupy.gladiators[0], 'F', {position: southwest, facing: 1}),
+        buildMovementTrace(bothOccupy.gladiators[1], 'F', {position: southeast, facing: 5}),
+      ],
+      high,
+      {default: 'occupy'},
+    );
+    const occupyFallen = bothOccupy.gladiators.find((item) => item.id === 'g1');
+    expect(occupyFallen.posture).toBe('prone');
+    expect(cubeEquals(occupyFallen.position, neighborInDirection(origin, 5))).toBe(true);
+    expect(occupyFallen.facing).toBe(2);
+
+    let bothVacate = startedMatch(['medium', 'heavy']);
+    bothVacate = placeFacing(bothVacate, 'g1', southwest, 1, {cf: {current: 1, max: 10}});
+    bothVacate = placeFacing(bothVacate, 'g2', southeast, 5);
+    resolveCollisions(
+      bothVacate,
+      [
+        buildMovementTrace(bothVacate.gladiators[0], 'F', {position: southwest, facing: 1}),
+        buildMovementTrace(bothVacate.gladiators[1], 'F', {position: southeast, facing: 5}),
+      ],
+      high,
+      {default: 'vacate'},
+    );
+    const vacateFallen = bothVacate.gladiators.find((item) => item.id === 'g1');
+    expect(vacateFallen.posture).toBe('prone');
+    expect(cubeEquals(vacateFallen.position, origin)).toBe(true);
+    expect(vacateFallen.facing).toBe(5);
+
+    let movingAttacker = startedMatch(['heavy', 'light']);
+    movingAttacker = placeFacing(movingAttacker, 'g1', entry, 4);
+    movingAttacker = placeFacing(movingAttacker, 'g2', origin, 2, {cf: {current: 1, max: 10}});
+    resolveCollisions(
+      movingAttacker,
+      [
+        buildMovementTrace(movingAttacker.gladiators[0], 'F', {position: entry, facing: 4}),
+        buildMovementTrace(movingAttacker.gladiators[1], 'X', {position: origin, facing: 2}),
+      ],
+      high,
+      {default: 'occupy'},
+    );
+    const lightDefender = movingAttacker.gladiators.find((item) => item.id === 'g2');
+    expect(lightDefender.posture).toBe('prone');
+    expect(cubeEquals(lightDefender.position, pushback)).toBe(true);
+    expect(lightDefender.facing).toBe(1);
+    expect(movingAttacker.gladiators.find((item) => item.id === 'g1').facing).toBe(4);
   });
 
   it('precaches linked app assets and never caches API responses (#43)', () => {
@@ -327,6 +467,25 @@ describe('minor backlog issues', () => {
     };
     const hiddenPose = previewPoseForPhase(hidden, hidden.gladiators[1], 2);
     expect(cubeEquals(hiddenPose.position, hidden.gladiators[1].position)).toBe(true);
+
+    const afterResolved = {
+      ...state,
+      phase: 2,
+      plotting: {
+        ...(state.plotting ?? {}),
+        revealed: false,
+        replot: {phase: 2, gladiatorIds: ['g1']},
+      },
+      gladiators: state.gladiators.map((gladiator) => (
+        gladiator.id === 'g1' ? {...gladiator, position: afterFirst, facing: 0, posture: 'prone'} : gladiator
+      )),
+    };
+    const replotPose = previewPoseForPhase(afterResolved, afterResolved.gladiators[0], 2);
+    expect(cubeEquals(replotPose.position, afterFirst)).toBe(true);
+    expect(cubeEquals(replotPose.position, neighborInDirection(afterFirst, 0))).toBe(false);
+    const replotPath = pathPreviewFor(afterResolved, 0, {standard: 'KN'}, 2);
+    expect(replotPath.length).toBeGreaterThan(0);
+    expect(cubeEquals(replotPath[0], afterFirst)).toBe(true);
   });
 
   it('keeps a converted 20.5 DRM after the other attacker’s pending attacks are cancelled (#49)', () => {
@@ -380,6 +539,69 @@ describe('minor backlog issues', () => {
     );
     expect(marked).toBeTruthy();
     expect(marked.positionalDrm).toBe(pa.total);
+  });
+
+  it('applies a converted 20.5 DRM only against the defender it was converted for', () => {
+    let state = createMatch({
+      seed: 1981,
+      advancedGame: true,
+      gladiators: [
+        {type: 'retiarius', name: 'G1', overrides: {armorRoll: 4, characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14}}},
+        {type: 'medium', name: 'G2', overrides: {armorRoll: 4, characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14}}},
+        {type: 'medium', name: 'G3', overrides: {armorRoll: 4, characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14}}},
+        {type: 'medium', name: 'G4', overrides: {armorRoll: 4, characteristics: {tr: 12, st: 2, ag: 1, con: 4, w: 14}}},
+      ],
+    });
+    state = placeFacing(state, 'g1', cube(-1, -1, 2), 3);
+    state = placeFacing(state, 'g2', origin, 0);
+    state = placeFacing(state, 'g3', north, 3);
+    state = placeFacing(state, 'g4', cube(-3, 1, 2), 5);
+    state.executed = {
+      g1: {1: {notation: 'X'}},
+      g2: {1: {notation: 'X'}},
+      g3: {1: {notation: 'X'}},
+      g4: {1: {notation: 'S'}},
+    };
+    state.phase = 1;
+    state = beginCombatPhase(state).state;
+    const convertedPa = positionalAdvantageForGladiator(state, 'g1', 'g2');
+    const lonePa = positionalAdvantageForGladiator(state, 'g1', 'g4');
+    expect(convertedPa.total).toBeGreaterThan(0);
+    expect(lonePa.total).toBe(6);
+    expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g4'), state.gladiators.find((entry) => entry.id === 'g1'), 1)).toBe(false);
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [
+        {area: 2, cf: 2, order: 1, targetId: 'g2'},
+        {area: 2, cf: 2, order: 2, targetId: 'g4'},
+      ],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      twentyFiveDrmOrder: 2,
+    });
+    state = lockCombatAllocation(state, 'g3', {
+      attacks: [{area: 2, cf: 2, order: 1, targetId: 'g2'}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {attacks: [], defense: {}});
+    state = lockCombatAllocation(state, 'g4', {attacks: [], defense: {}});
+    expect(state.combat.allocations.g1.twentyFiveApplied).toBe(true);
+    state = prepareCombatSequence(state);
+    state.combat.attacks
+      .filter((attack) => attack.attackerId === 'g3')
+      .forEach((attack) => {
+        attack.cancelled = true;
+      });
+    state = resolveCombatPhase(state);
+    const vsSingle = (state.combat.results ?? []).find((entry) =>
+      entry.attackerId === 'g1' && entry.defenderId === 'g2',
+    );
+    const vsLone = (state.combat.results ?? []).find((entry) =>
+      entry.attackerId === 'g1' && entry.defenderId === 'g4',
+    );
+    expect(vsSingle).toBeTruthy();
+    expect(vsLone).toBeTruthy();
+    expect(vsSingle.positionalDrm).toBe(convertedPa.total);
+    expect(vsLone.positionalDrm).toBe(0);
+    expect(vsLone.rule).toBe('8.5');
   });
 
   it('does not record a later severed-artery bleed kill as a fast kill (#50)', () => {

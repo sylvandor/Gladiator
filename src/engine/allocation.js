@@ -409,6 +409,7 @@ export const convertTwentyFiveAllocations = (state) => {
       ...remapped,
       locked: true,
       twentyFiveApplied: true,
+      twentyFiveDefenderIds: [...defenderIds],
     };
   });
   return state;

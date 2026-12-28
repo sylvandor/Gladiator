@@ -859,7 +859,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
     collisionDrm,
     rng,
     lastMovementKindForProne(defenderTrace, defenderDisplaced),
-    defenderTrace?.endFacing ?? defender.facing,
+    defender.facing,
   );
 
   const event = {

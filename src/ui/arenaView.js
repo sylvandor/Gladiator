@@ -35,7 +35,7 @@ export const previewPoseForPhase = (state, gladiator, selectedPhase) => {
   if (!gladiator) {
     return null;
   }
-  if (!secretPlotting(state) || !selectedPhase || Number(selectedPhase) <= 1) {
+  if (state?.plotting?.replot || !secretPlotting(state) || !selectedPhase || Number(selectedPhase) <= 1) {
     return {position: gladiator.position, facing: gladiator.facing};
   }
   return poseAfterEarlierPlots(gladiator, state.plots?.[gladiator.id], selectedPhase);
