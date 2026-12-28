@@ -23,6 +23,8 @@ import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {maxPhasesThisTurn} from './endurance.js';
 
+const isSecretPlayMode = (state) => state?.playMode === 'hotseat' || state?.playMode === 'solo';
+
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
 const rngFromState = (state) => {
@@ -127,14 +129,14 @@ export const combatSnapshot = (state) => {
 
 const beginHotseatCombat = (state) => {
   const combatants = livingCombatants(state);
-  state.combat.stage = state.playMode === 'hotseat' ? 'handoff' : 'allocating';
+  state.combat.stage = isSecretPlayMode(state) ? 'handoff' : 'allocating';
   state.combat.currentGladiatorId = combatants[0]?.id ?? null;
   state.combat.locked = {};
   combatants.forEach((gladiator) => {
     state.combat.locked[gladiator.id] = false;
     state.combat.allocations[gladiator.id] = emptyAllocation();
   });
-  if (state.playMode === 'hotseat') {
+  if (isSecretPlayMode(state)) {
     state.plotting = {
       ...(state.plotting ?? {}),
       stage: 'combatHandoff',
@@ -303,7 +305,7 @@ const assertCombatAllocationWindow = (state, gladiatorId) => {
   if (state.combat.revealed) {
     throw new Error('Combat allocations are already revealed.');
   }
-  if (state.playMode === 'hotseat') {
+  if (isSecretPlayMode(state)) {
     if (state.combat.stage === 'handoff' || state.plotting?.stage === 'combatHandoff') {
       throw new Error('The current player must acknowledge the pass-the-device handoff first.');
     }
@@ -318,7 +320,7 @@ const assertCombatAllocationWindow = (state, gladiatorId) => {
 
 export const acknowledgeCombatHandoff = (state) => {
   const next = clone(state);
-  if (next.playMode !== 'hotseat' || next.combat?.stage !== 'handoff') {
+  if (!isSecretPlayMode(next) || next.combat?.stage !== 'handoff') {
     throw new Error('There is no pending combat pass-the-device handoff.');
   }
   next.combat.stage = 'allocating';
@@ -396,7 +398,7 @@ export const lockCombatAllocation = (state, gladiatorId, allocation = null) => {
   if (allCombatLocked(next)) {
     next.combat.revealed = true;
     next.combat.stage = 'revealed';
-    if (next.playMode === 'hotseat') {
+    if (isSecretPlayMode(next)) {
       next.plotting = {
         ...(next.plotting ?? {}),
         stage: 'resolution',
@@ -413,7 +415,7 @@ export const lockCombatAllocation = (state, gladiatorId, allocation = null) => {
     return prepareCombatSequence(next);
   }
 
-  if (next.playMode === 'hotseat') {
+  if (isSecretPlayMode(next)) {
     next.combat.stage = 'handoff';
     next.combat.currentGladiatorId = nextUnlockedCombatant(next, gladiatorId);
     next.plotting = {

@@ -6,7 +6,8 @@ import {
   remainingTurnPlotAllowance,
 } from '../engine/index.js';
 import {combatActor} from './combatView.js';
-import {currentPlotter} from './plotView.js';
+import {currentPlotter, isSecretPlay} from './plotView.js';
+import {lastAiSummary} from '../engine/index.js';
 
 const nameOf = (gladiator) => gladiator?.name ?? 'Gladiator';
 
@@ -20,7 +21,7 @@ export const guidedStepModel = (state, view = 'match') => {
       step: 'Setup',
       prompt: ready
         ? 'Shields are verified. Tap Start Match to enter the arena.'
-        : 'Choose hotseat players, roll armor and traits, verify each shield, then tap Start Match.',
+        : 'Choose Hotseat or Solo vs. AI, roll armor and traits, verify each shield, then tap Start Match.',
       primary: '[data-action="start-match"]',
     };
   }
@@ -35,7 +36,7 @@ export const guidedStepModel = (state, view = 'match') => {
     };
   }
 
-  const hotseat = state.playMode === 'hotseat';
+  const hotseat = isSecretPlay(state);
   const plotHandoff = hotseat && state.plotting?.stage === 'handoff';
   const combatHandoff = hotseat && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
@@ -104,9 +105,13 @@ export const guidedStepModel = (state, view = 'match') => {
   }
 
   if (hotseat && state.plotting?.stage === 'resolution') {
+    const summary = lastAiSummary(state);
+    const aiNote = summary.plotted
+      ? ` ${state.gladiators.find((gladiator) => gladiator.id === summary.plotted.gladiatorId)?.name ?? 'AI'} plotted as ${summary.plotted.style} AI.`
+      : '';
     return {
       step: `Resolve Phase ${state.phase}/8`,
-      prompt: `Orders are locked. Tap Resolve Next Phase to run movement, recovery, kicks, and combat for phase ${state.phase}.`,
+      prompt: `Orders are locked.${aiNote} Tap Resolve Next Phase to run movement, recovery, kicks, and combat for phase ${state.phase}.`,
       primary: '#resolve-phase',
     };
   }

@@ -13,6 +13,9 @@ export const DEFAULT_PLAYER_COUNT = 2;
 export const DEFAULT_GLADIATOR_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Commodus'];
 export const DEFAULT_GLADIATOR_TYPES = ['medium', 'medium', 'light', 'heavy'];
 export const BASIC_GAME_TYPES = ['light', 'medium', 'heavy'];
+export const SETUP_PLAY_MODES = ['hotseat', 'solo'];
+export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
+export const CONTROLLERS = ['human', 'ai'];
 export const BODY_AREAS = [
   {id: 1, name: 'Head'},
   {id: 2, name: 'Chest'},
@@ -35,14 +38,34 @@ const assertBasicType = (type) => {
   }
 };
 
-const emptyGladiatorDraft = (index) => ({
+const emptyGladiatorDraft = (index, playMode = 'hotseat') => ({
   name: DEFAULT_GLADIATOR_NAMES[index] ?? `Gladiator ${index + 1}`,
   type: DEFAULT_GLADIATOR_TYPES[index] ?? 'medium',
   armorRoll: null,
   characteristicRolls: null,
   shieldSize: null,
   shieldVerified: false,
+  controller: playMode === 'solo' && index > 0 ? 'ai' : 'human',
+  aiStyle: 'balanced',
 });
+
+const assertPlayMode = (playMode) => {
+  if (!SETUP_PLAY_MODES.includes(playMode)) {
+    throw new Error(`Setup play mode must be hotseat or solo, got ${playMode}`);
+  }
+};
+
+const assertController = (controller) => {
+  if (!CONTROLLERS.includes(controller)) {
+    throw new Error(`Controller must be human or ai, got ${controller}`);
+  }
+};
+
+const assertAiStyle = (aiStyle) => {
+  if (!AI_STYLES.includes(aiStyle)) {
+    throw new Error(`AI style must be cautious, balanced, or aggressive, got ${aiStyle}`);
+  }
+};
 
 const rngFromDraft = (draft) => {
   const rng = createSeededRng(draft.seed);
@@ -102,18 +125,33 @@ export const createSetupDraft = ({
   playerCount = DEFAULT_PLAYER_COUNT,
   seed = DEFAULT_SEED,
   autoRoll = true,
+  playMode = 'hotseat',
 } = {}) => {
   assertPlayerCount(playerCount);
+  assertPlayMode(playMode);
   const normalizedSeed = parseSeed(seed);
 
   const draft = {
     seed: normalizedSeed,
     rngState: normalizedSeed,
     playerCount,
-    gladiators: Array.from({length: playerCount}, (_, index) => emptyGladiatorDraft(index)),
+    playMode,
+    gladiators: Array.from({length: playerCount}, (_, index) => emptyGladiatorDraft(index, playMode)),
   };
 
   return autoRoll ? rollAllSetup(draft) : draft;
+};
+
+export const setSetupPlayMode = (draft, playMode) => {
+  assertPlayMode(playMode);
+  const next = clone(draft);
+  next.playMode = playMode;
+  next.gladiators = next.gladiators.map((entry, index) => ({
+    ...entry,
+    controller: playMode === 'solo' && index > 0 ? 'ai' : 'human',
+    aiStyle: entry.aiStyle ?? 'balanced',
+  }));
+  return next;
 };
 
 export const setSetupSeed = (draft, seed, {reroll = true} = {}) => {
@@ -146,7 +184,7 @@ export const setSetupPlayerCount = (draft, playerCount) => {
 
   while (next.gladiators.length < playerCount) {
     const index = next.gladiators.length;
-    next.gladiators.push(emptyGladiatorDraft(index));
+    next.gladiators.push(emptyGladiatorDraft(index, next.playMode ?? 'hotseat'));
   }
 
   let rolled = next;
@@ -165,6 +203,12 @@ export const updateSetupGladiator = (draft, index, patch) => {
 
   if (patch.type !== undefined) {
     assertBasicType(patch.type);
+  }
+  if (patch.controller !== undefined) {
+    assertController(patch.controller);
+  }
+  if (patch.aiStyle !== undefined) {
+    assertAiStyle(patch.aiStyle);
   }
 
   const updated = {
@@ -309,11 +353,14 @@ export const matchOptionsFromDraft = (draft) => {
 
   return {
     seed: draft.seed,
+    playMode: draft.playMode ?? 'hotseat',
     gladiators: draft.gladiators.map((entry, index) => ({
       id: `g${index + 1}`,
       playerId: `p${index + 1}`,
       name: entry.name?.trim() || DEFAULT_GLADIATOR_NAMES[index],
       type: entry.type,
+      controller: entry.controller === 'ai' ? 'ai' : 'human',
+      aiStyle: AI_STYLES.includes(entry.aiStyle) ? entry.aiStyle : 'balanced',
       overrides: {
         armorRoll: entry.armorRoll,
         characteristicRolls: entry.characteristicRolls,

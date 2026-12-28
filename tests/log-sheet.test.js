@@ -193,6 +193,14 @@ describe('setup preview formatting', () => {
       playMode: 'hotseat',
       seconds: 10,
     })).toBe('start');
+    expect(reactionTimerAction({
+      timerActive: true,
+      plotterId: 'g1',
+      currentGladiatorId: 'g1',
+      stage: 'plotting',
+      playMode: 'solo',
+      seconds: 10,
+    })).toBe('keep');
   });
 
   it('escapes gladiator names in the victory banner', () => {

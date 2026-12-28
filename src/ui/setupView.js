@@ -1,5 +1,5 @@
 import {canStartMatch} from '../engine/index.js';
-import {CLASS_OPTIONS, PLAYER_COUNT_OPTIONS, setupPreviewModel, startMatchHint} from './format.js';
+import {AI_STYLE_OPTIONS, CLASS_OPTIONS, PLAYER_COUNT_OPTIONS, setupPreviewModel, startMatchHint} from './format.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -72,6 +72,21 @@ const gladiatorCard = (draft, index) => {
           `).join('')}
         </select>
       </label>
+      <fieldset class="controller-fieldset">
+        <legend>Controller</legend>
+        <div class="count-toggle" role="group" aria-label="Gladiator ${index + 1} controller">
+          <button type="button" class="count-btn${entry.controller !== 'ai' ? ' is-selected' : ''}" data-action="controller" data-index="${index}" data-controller="human">Human</button>
+          <button type="button" class="count-btn${entry.controller === 'ai' ? ' is-selected' : ''}" data-action="controller" data-index="${index}" data-controller="ai">AI</button>
+        </div>
+        <label>
+          AI style
+          <select data-action="ai-style" data-index="${index}" ${entry.controller === 'ai' ? '' : 'disabled'}>
+            ${AI_STYLE_OPTIONS.map((option) => `
+              <option value="${option.value}" ${entry.aiStyle === option.value ? 'selected' : ''}>${option.label}</option>
+            `).join('')}
+          </select>
+        </label>
+      </fieldset>
       <div class="setup-actions">
         <button type="button" data-action="roll-all" data-index="${index}">Roll Random</button>
         <button type="button" data-action="reroll-armor" data-index="${index}">Re-roll Armor</button>
@@ -104,6 +119,13 @@ export const renderSetupView = (root, draft) => {
       </div>
       <div class="setup-toolbar">
         <fieldset>
+          <legend>Match mode</legend>
+          <div class="count-toggle" role="group" aria-label="Match mode">
+            <button type="button" class="count-btn${(draft.playMode ?? 'hotseat') !== 'solo' ? ' is-selected' : ''}" data-action="play-mode" data-mode="hotseat" data-testid="setup-hotseat">Hotseat (Pass Device)</button>
+            <button type="button" class="count-btn${draft.playMode === 'solo' ? ' is-selected' : ''}" data-action="play-mode" data-mode="solo" data-testid="setup-solo">Solo vs. AI</button>
+          </div>
+        </fieldset>
+        <fieldset>
           <legend>Player count</legend>
           <div class="count-toggle">
             ${PLAYER_COUNT_OPTIONS.map((option) => `
@@ -127,7 +149,7 @@ export const renderSetupView = (root, draft) => {
       </div>
       <footer class="setup-footer">
         <p>${escapeHtml(startMatchHint(draft))}</p>
-        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) ? '' : 'disabled'}>
+        <button type="button" class="primary-btn" data-action="start-match" ${canStartMatch(draft) && !(draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) ? '' : 'disabled'}>
           Start Match
         </button>
       </footer>

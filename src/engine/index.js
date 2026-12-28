@@ -40,12 +40,16 @@ export {
   DEFAULT_GLADIATOR_TYPES,
   BASIC_GAME_TYPES,
   BODY_AREAS,
+  SETUP_PLAY_MODES,
+  AI_STYLES as SETUP_AI_STYLES,
+  CONTROLLERS,
   parseSeed,
   assignedShieldSize,
   verifyShieldSelection,
   createSetupDraft,
   setSetupSeed,
   setSetupPlayerCount,
+  setSetupPlayMode,
   updateSetupGladiator,
   rollSetupGladiator,
   rollAllSetup,
@@ -98,6 +102,7 @@ export {
 export {
   PLAY_MODES,
   PLOTTING_STAGES,
+  isSecretPlayMode,
   isLivingPlotter,
   livingPlotters,
   plottedNotation,
@@ -105,6 +110,7 @@ export {
   ensurePlottingState,
   allPlotsLocked,
   beginHotseatTurn,
+  beginSecretTurn,
   setPlayMode,
   setReactionTimeLimit,
   acknowledgeHandoff,
@@ -225,4 +231,20 @@ export {
 export {voluntarySurrender} from './surrender.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
+export {
+  AI_STYLES,
+  resolveAiStyle,
+  isAiControlled,
+  aiRngFor,
+  chooseAiPhasePlot,
+  chooseAiTurnPlot,
+  chooseAiCombatAllocation,
+  chooseAiCombatAction,
+  shouldSkipHandoff,
+  commitAiTurnPlot,
+  commitAiCombatAllocation,
+  commitAiCombatAction,
+  advanceAiControllers,
+  lastAiSummary,
+} from './ai.js';
 export {tables} from '../data/index.js';

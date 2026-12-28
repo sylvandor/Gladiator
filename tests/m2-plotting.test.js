@@ -133,7 +133,7 @@ describe('hotseat turn plotting', () => {
 
   it('does not allow sandbox phase advance or current-phase plotting while hotseat plots are secret', () => {
     const state = hotseatMatch();
-    expect(() => plotPhaseOrder(state, 'g1', 'F')).toThrow(/hotseat/i);
+    expect(() => plotPhaseOrder(state, 'g1', 'F')).toThrow(/secret|hotseat/i);
     expect(() => advancePhase(state)).toThrow(/lock in secret plots/);
     expect(() => resolveNextPhase(state)).toThrow(/lock in secret plots/);
   });

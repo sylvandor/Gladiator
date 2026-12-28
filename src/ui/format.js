@@ -23,10 +23,23 @@ export const restoredPlotAssignment = (plot) => ({
   recover: Boolean(plot?.recover),
 });
 
+export const AI_PROGRESS_FAILED = 'AI_PROGRESS_FAILED';
+
+export const logAiProgressFailure = (error, log = console.error) => {
+  const errorClass = error?.name || error?.constructor?.name || 'Error';
+  log(AI_PROGRESS_FAILED, errorClass);
+};
+
 export const PLAYER_COUNT_OPTIONS = [
   {value: 2, label: '2 Gladiators · Basic 1v1'},
   {value: 3, label: '3 Gladiators'},
   {value: 4, label: '4 Gladiators'},
+];
+
+export const AI_STYLE_OPTIONS = [
+  {value: 'cautious', label: 'Cautious'},
+  {value: 'balanced', label: 'Balanced'},
+  {value: 'aggressive', label: 'Aggressive'},
 ];
 
 export const CLASS_OPTIONS = [
@@ -86,7 +99,12 @@ export const startMatchHint = (draft) => {
   if (!draft.gladiators.every((entry) => entry.shieldVerified)) {
     return 'Verify each shield against the 1981 armor table (L or S) before starting.';
   }
-  return 'Ready to enter the arena.';
+  if (draft.playMode === 'solo' && !draft.gladiators.some((entry) => entry.controller === 'ai')) {
+    return 'Solo vs. AI needs at least one AI-controlled gladiator.';
+  }
+  return draft.playMode === 'solo'
+    ? 'Ready for solo play against the local AI opponent.'
+    : 'Ready to enter the arena.';
 };
 
 export const gladiatorSelectOptions = (gladiators) =>
@@ -149,7 +167,7 @@ export const reactionTimerAction = ({
   playMode,
   seconds,
 }) => {
-  if (!seconds || playMode !== 'hotseat' || stage !== 'plotting') {
+  if (!seconds || (playMode !== 'hotseat' && playMode !== 'solo') || stage !== 'plotting') {
     return 'stop';
   }
   if (timerActive && plotterId === currentGladiatorId) {

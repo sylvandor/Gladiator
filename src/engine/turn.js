@@ -79,12 +79,13 @@ export const initializeMatchProgress = (state) => {
   const consciousPlotter = (next.gladiators ?? []).find((gladiator) => (
     gladiator.alive !== false && gladiator.conscious !== false
   ));
-  const emptyHotseatTurn = next.playMode === 'hotseat' && !consciousPlotter;
+  const secretPlay = next.playMode === 'hotseat' || next.playMode === 'solo';
+  const emptySecretTurn = secretPlay && !consciousPlotter;
   next.plotting = next.plotting ?? {
-    stage: emptyHotseatTurn ? 'resolution' : next.playMode === 'hotseat' ? 'handoff' : 'sandbox',
-    currentGladiatorId: next.playMode === 'hotseat' ? (consciousPlotter?.id ?? null) : null,
+    stage: emptySecretTurn ? 'resolution' : secretPlay ? 'handoff' : 'sandbox',
+    currentGladiatorId: secretPlay ? (consciousPlotter?.id ?? null) : null,
     locked: {},
-    revealed: next.playMode !== 'hotseat' || emptyHotseatTurn,
+    revealed: !secretPlay || emptySecretTurn,
     reactionTimeSeconds: null,
   };
   next.gladiators.forEach((gladiator) => {
@@ -126,8 +127,8 @@ const normalizePlotInput = (orderInput) => {
 };
 
 const assertHotseatLegacyPlotLocked = (state) => {
-  if (state.playMode === 'hotseat') {
-    throw new Error('Hotseat turn plots are locked; use the secret plotting actions.');
+  if (state.playMode === 'hotseat' || state.playMode === 'solo') {
+    throw new Error('Secret turn plots are locked; use the secret plotting actions.');
   }
 };
 
@@ -332,7 +333,7 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
 };
 
 const assertHotseatPlotsRevealed = (state) => {
-  if (state.playMode === 'hotseat' && !state.plotting?.revealed) {
+  if ((state.playMode === 'hotseat' || state.playMode === 'solo') && !state.plotting?.revealed) {
     throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
   }
 };
@@ -545,7 +546,7 @@ export const resolveCombatHook = (state) => {
 };
 
 const resetHotseatPlotting = (state) => {
-  if (state.playMode !== 'hotseat') {
+  if (state.playMode !== 'hotseat' && state.playMode !== 'solo') {
     return state;
   }
   const locked = {};
@@ -571,6 +572,7 @@ const resetHotseatPlotting = (state) => {
   state.log.push({
     type: 'hotseatTurnPlotStarted',
     turn: state.turn,
+    playMode: state.playMode,
     rule: '4.2 / 6.1',
   });
   if (noConsciousPlotter) {
