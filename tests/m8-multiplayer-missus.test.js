@@ -18,6 +18,7 @@ import {
   rollDice,
   createOnlineRoom,
   createSetupDraft,
+  lookupArmor,
   cube,
   cubeDistance,
   cubeEquals,
@@ -52,6 +53,9 @@ import {
   resolveNextPhase,
   resolvePendingNetAttacks,
   resolveNetAttacksHook,
+  recoveryModifiers,
+  abandonNet,
+  dropGrabbedNet,
   serializeGameState,
   setSetupAdvancedGame,
   setSetupCombatMode,
@@ -2061,6 +2065,181 @@ describe('fix-pass multiplayer regressions', () => {
     expect(state.pending.netActions[0].targetId).toBe('g3');
     state = resolveNetAttacksHook(state);
     expect(state.log.find((entry) => entry.type === 'netAttackResolved')?.targetId).toBe('g3');
+  });
+
+  it('keeps plot locks waiting while a Moment of Truth is pending', () => {
+    let state = startedMatch({count: 3, playMode: 'online', advancedGame: true});
+    for (let phase = 1; phase <= 6; phase += 1) {
+      state = plotTurnPhaseOrder(state, 'g2', phase, 'X');
+    }
+    state = lockGladiatorPlot(state, 'g2');
+    state = voluntarySurrender(state, 'g2');
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus?.loserId).toBe('g2');
+    expect(state.plotting.revealed).toBe(false);
+
+    for (const id of ['g1', 'g3']) {
+      for (let phase = 1; phase <= 6; phase += 1) {
+        state = plotTurnPhaseOrder(state, id, phase, 'X');
+      }
+      expect(() => lockGladiatorPlot(state, id)).toThrow(/Moment of Truth/i);
+    }
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus?.loserId).toBe('g2');
+    expect(state.plotting.revealed).toBe(false);
+  });
+
+  it('rejects a second surrender while a Moment of Truth is pending', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = voluntarySurrender(state, 'g2');
+    expect(state.missus?.loserId).toBe('g2');
+    expect(() => voluntarySurrender(state, 'g3')).toThrow(/Moment of Truth/i);
+    expect(state.missus?.loserId).toBe('g2');
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).not.toBe(false);
+  });
+
+  it('lets AI and online play continue after a rejected surrender during a pending Moment of Truth', () => {
+    let state = startedMatch({
+      count: 3,
+      advancedGame: true,
+      controllers: ['human', 'human', 'ai'],
+    });
+    state = withGladiator(state, 'g3', {cf: {current: 1, max: 14}});
+    state = voluntarySurrender(state, 'g2');
+    expect(state.phaseStep).toBe('missus');
+    expect(() => advanceAiControllers(state)).not.toThrow();
+    const afterAi = advanceAiControllers(state);
+    expect(afterAi.missus?.loserId).toBe('g2');
+    expect(afterAi.phaseStep).toBe('missus');
+
+    let room = createOnlineRoom({
+      code: 'GLAD-SUR2',
+      matchOptions: {
+        seed: 1981,
+        advancedGame: true,
+        gladiators: Array.from({length: 3}, (_, index) => ({
+          id: `g${index + 1}`,
+          playerId: `p${index + 1}`,
+          name: `G${index + 1}`,
+          type: DEFAULT_TYPES[index],
+          overrides: {armorRoll: 4, characteristics},
+        })),
+      },
+    });
+    const guests = [];
+    for (let index = 0; index < 2; index += 1) {
+      const joined = joinOnlineRoom(room);
+      room = joined.room;
+      guests.push(joined.seat);
+    }
+    room = {
+      ...room,
+      state: voluntarySurrender(room.state, 'g2'),
+    };
+    expect(room.state.missus?.loserId).toBe('g2');
+    expect(() => applyOnlineAction(room, {
+      seatToken: guests[1].seatToken,
+      expectedVersion: room.version,
+      actionId: 'second-surrender',
+      action: {type: 'SURRENDER', gladiatorId: 'g3'},
+    })).toThrow(/Moment of Truth/i);
+    expect(room.state.missus?.loserId).toBe('g2');
+    expect(room.state.phaseStep).toBe('missus');
+  });
+
+  it('counts only enemies for equipment recovery interference (12.61)', () => {
+    let state = startedMatch({count: 4, combatMode: 'team', advancedGame: true});
+    state = placeFacing(state, 'g2', origin, 0, {
+      weapon: {kind: 'sword', held: false, dropped: true},
+    });
+    state = placeFacing(state, 'g1', north, 3);
+    state = placeFacing(state, 'g3', cube(5, -5, 0), 0);
+    state = placeFacing(state, 'g4', cube(5, -4, -1), 0);
+    state.droppedItems = [{id: 'item-1', kind: 'weapon', position: {...origin}, ownerId: 'g2'}];
+    const recoverer = state.gladiators.find((entry) => entry.id === 'g2');
+    const modifiers = recoveryModifiers(state, recoverer, state.droppedItems[0], {recoverMove: true});
+    expect(modifiers.some((entry) => /opponent/.test(entry.reason))).toBe(false);
+
+    state = placeFacing(state, 'g3', north, 3);
+    const withEnemy = recoveryModifiers(
+      state,
+      state.gladiators.find((entry) => entry.id === 'g2'),
+      state.droppedItems[0],
+      {recoverMove: true},
+    );
+    expect(withEnemy.some((entry) => entry.drm === 2 && /opponent adjacent/.test(entry.reason))).toBe(true);
+  });
+
+  it('gives a Small shield under 3.6 only when an opposing gladiator is a Retiarius', () => {
+    const state = createMatch({
+      seed: 1981,
+      playMode: 'sandbox',
+      advancedGame: true,
+      combatMode: 'team',
+      gladiators: [
+        fighter(0, {type: 'medium', teamId: 'A'}),
+        fighter(1, {type: 'retiarius', teamId: 'A'}),
+        fighter(2, {type: 'heavy', teamId: 'B'}),
+        fighter(3, {type: 'light', teamId: 'B'}),
+      ],
+    });
+    expect(state.gladiators.find((entry) => entry.id === 'g1').shield.size).toBe('large');
+    expect(state.gladiators.find((entry) => entry.id === 'g3').shield.size).toBe('small');
+    expect(state.gladiators.find((entry) => entry.id === 'g4').shield.size).toBe('small');
+
+    let draft = createSetupDraft({seed: 1981, autoRoll: true, playerCount: 4});
+    draft = setSetupAdvancedGame(draft, true);
+    draft = setSetupCombatMode(draft, 'team');
+    draft = updateSetupGladiator(draft, 0, {type: 'medium'});
+    draft = updateSetupGladiator(draft, 1, {type: 'retiarius'});
+    draft = updateSetupGladiator(draft, 2, {type: 'heavy'});
+    draft = updateSetupGladiator(draft, 3, {type: 'light'});
+    expect(draft.gladiators[0].shieldSize).toBe(
+      lookupArmor('medium', draft.gladiators[0].armorRoll).shield,
+    );
+    expect(draft.gladiators[2].shieldSize).toBe('small');
+    expect(draft.gladiators[3].shieldSize).toBe('small');
+  });
+
+  it('blocks throws and net drops while a Moment of Truth is pending', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = voluntarySurrender(state, 'g2');
+    state.combat = {revealed: true, stage: 'resolved', attacks: []};
+    expect(() => throwHeldItem(state, {gladiatorId: 'g3', kind: 'weapon', direction: 1})).toThrow(/Moment of Truth/i);
+    expect(() => executeMovementStep(state)).toThrow(/Moment of Truth/i);
+    expect(() => resolveCombatPhase(state)).toThrow(/Moment of Truth/i);
+    state = withGladiator(state, 'g1', {
+      type: 'retiarius',
+      net: {held: true, dropped: false},
+    });
+    expect(() => abandonNet(state, 'g1')).toThrow(/Moment of Truth/i);
+    state = withGladiator(state, 'g3', {
+      net: {held: true, grabbed: true, ownerId: 'g1'},
+    });
+    expect(() => dropGrabbedNet(state, {gladiatorId: 'g3', direction: 1})).toThrow(/Moment of Truth/i);
+    expect(state.missus?.loserId).toBe('g2');
+  });
+
+  it('does not treat a teammate as a net-toss or net-lay target', () => {
+    let state = startedMatch({count: 4, combatMode: 'team', advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', cube(5, -5, 0), 0);
+    state = placeFacing(state, 'g4', cube(5, -4, -1), 0);
+    state = plotPhaseOrder(state, 'g1', {notation: 'X(TN)', targetId: 'g2'});
+    state = plotPhaseOrder(state, 'g2', 'X');
+    state = plotPhaseOrder(state, 'g3', 'X');
+    state = plotPhaseOrder(state, 'g4', 'X');
+    state = executeMovementStep(state);
+    state = resolveNetAttacksHook(state);
+    expect(state.log.some((entry) => entry.type === 'netAttackResolved' && entry.targetId === 'g2')).toBe(false);
+    expect(state.gladiators.find((entry) => entry.id === 'g2').ensnared).toBeFalsy();
+    expect(state.log.some((entry) => entry.type === 'netAttackMissed' && entry.gladiatorId === 'g1')).toBe(true);
   });
 });
 

@@ -268,6 +268,8 @@ export {
   acknowledgeMissusVerdict,
   findMomentOfTruthCases,
   recordLockedAllocation,
+  missusPending,
+  assertMomentOfTruthResolved,
 } from './missus.js';
 export {opponentsOf} from './allocation.js';
 export {applyMultiOpponentPivots, chooseMultiOpponentFacing} from './frontage.js';

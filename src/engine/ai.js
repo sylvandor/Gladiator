@@ -968,7 +968,16 @@ export const commitAiCombatAllocation = (state, gladiatorId, options = {}) => {
 export const commitAiCombatAction = (state, gladiatorId, options = {}) => {
   const choice = chooseAiCombatAction(state, gladiatorId, options);
   if (choice.type === 'surrender') {
-    const next = voluntarySurrender(state, gladiatorId);
+    let next;
+    try {
+      next = voluntarySurrender(state, gladiatorId);
+    } catch (error) {
+      console.error({
+        code: 'AI_SURRENDER_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
+      return state;
+    }
     next.log = [
       ...(next.log ?? []),
       {type: 'aiCombatAction', gladiatorId, action: 'surrender', style: choice.style, rule: 'M7 / 15.6'},
