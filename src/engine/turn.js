@@ -33,6 +33,7 @@ import {cubeEquals} from './hex.js';
 import {isActiveFighter} from './teams.js';
 import {
   acknowledgeMissusVerdict,
+  assertMomentOfTruthResolved,
   beginMomentOfTruth,
   isAdvancedGame,
   maybeBeginMomentOfTruth,
@@ -365,6 +366,7 @@ const assertHotseatPlotsRevealed = (state) => {
 
 export const executeMovementStep = (state, options = {}) => {
   const next = initializeMatchProgress(clone(state));
+  assertMomentOfTruthResolved(next);
   assertHotseatPlotsRevealed(next);
   const rng = rngFromState(next);
   const leftoverProne = [...(next.pending?.proneCollisions ?? [])];
@@ -600,6 +602,7 @@ export const executeMovementStep = (state, options = {}) => {
 
 export const resolveStunRecoveryHook = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const rng = rngFromState(next);
   recoverStun(next, rng);
   next.rngState = rng.getState();
@@ -614,6 +617,7 @@ export const resolveStunRecoveryHook = (state) => {
 
 export const resolveNetAttacksHook = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const rng = rngFromState(next);
   resolvePendingNetAttacks(next, rng);
   next.rngState = rng.getState();
@@ -830,6 +834,7 @@ export const advancePhase = (state, options = {}) => {
 
 export const dropItem = (state, item) => {
   const next = initializeMatchProgress(clone(state));
+  assertMomentOfTruthResolved(next);
   const owner = item.ownerId ? findGladiator(next, item.ownerId) : null;
   const position = item.position ?? owner?.position;
   next.droppedItems.push({

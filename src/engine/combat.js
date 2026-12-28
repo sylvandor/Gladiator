@@ -23,7 +23,7 @@ import {
 } from './frontage.js';
 import {applyCrtDamage, evaluateMatchEnd, finishMatch} from './damage.js';
 import {holdsWeapon, weaponRecoveredThisPhase} from './possessions.js';
-import {beginMomentOfTruth, isAdvancedGame, recordLockedAllocation} from './missus.js';
+import {assertMomentOfTruthResolved, beginMomentOfTruth, isAdvancedGame, recordLockedAllocation} from './missus.js';
 import {livingFighters} from './teams.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
@@ -266,6 +266,7 @@ const fighterStillInCombat = (gladiator) =>
 
 export const resumeExistingCombat = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   next.phaseStep = 'combat';
   if (!next.combat) {
     return beginCombatPhase(next);
@@ -320,6 +321,7 @@ export const resumeExistingCombat = (state) => {
 
 export const beginCombatPhase = (state) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   next.phaseStep = 'combat';
   const preview = detectEngagements(next);
   if (preview.length === 0) {
@@ -931,6 +933,7 @@ const nextAttackGroup = (combatState) => {
 };
 
 export const resolveNextCombatAttack = (state) => {
+  assertMomentOfTruthResolved(state);
   let next = state.combat?.attacks ? state : prepareCombatSequence(state);
   if (next === state) {
     next = clone(state);
@@ -1025,6 +1028,7 @@ export const resolveNextCombatAttack = (state) => {
 };
 
 export const resolveCombatPhase = (state) => {
+  assertMomentOfTruthResolved(state);
   let next = prepareCombatSequence(state.combat?.revealed ? clone(state) : state);
   if (next.combat.stage === 'resolved') {
     return next;
