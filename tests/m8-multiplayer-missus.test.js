@@ -56,7 +56,11 @@ import {
   recoveryModifiers,
   abandonNet,
   dropGrabbedNet,
+  dropItem,
   allocateDragCf,
+  allocateNetFree,
+  allocateCombatFactors,
+  clearTurnPlot,
   lockDragCf,
   serializeGameState,
   setSetupAdvancedGame,
@@ -2082,9 +2086,7 @@ describe('fix-pass multiplayer regressions', () => {
     expect(state.plotting.revealed).toBe(false);
 
     for (const id of ['g1', 'g3']) {
-      for (let phase = 1; phase <= 6; phase += 1) {
-        state = plotTurnPhaseOrder(state, id, phase, 'X');
-      }
+      expect(() => plotTurnPhaseOrder(state, id, 1, 'X')).toThrow(/Moment of Truth/i);
       expect(() => lockGladiatorPlot(state, id)).toThrow(/Moment of Truth/i);
     }
     expect(state.phaseStep).toBe('missus');
@@ -2594,6 +2596,220 @@ describe('fix-pass multiplayer regressions', () => {
     state = lockDragCf(state, 'g1', 0);
     expect(state.log.some((entry) => entry.type === 'netDragResolved' && entry.targetId === 'g4')).toBe(false);
     expect(state.log.some((entry) => entry.type === 'netDragResolved' && entry.targetId === 'g2')).toBe(true);
+  });
+
+  const pendingMissusSnapshot = (state) => ({
+    phaseStep: state.phaseStep,
+    loserId: state.missus?.loserId ?? null,
+    winnerId: state.missus?.winnerId ?? null,
+    stage: state.missus?.stage ?? null,
+    resolved: state.missus?.resolved ?? null,
+  });
+
+  const expectActionRejected = (state, label, action) => {
+    const before = pendingMissusSnapshot(state);
+    expect(before.phaseStep, `${label} starts pending`).toBe('missus');
+    expect(() => action(state), label).toThrow();
+    expect(pendingMissusSnapshot(state), `${label} leaves the Moment intact`).toEqual(before);
+  };
+
+  const otherPlayerActions = (state) => {
+    const actorId = (state.gladiators ?? []).find((gladiator) =>
+      gladiator.alive !== false
+      && !gladiator.leftArena
+      && gladiator.id !== state.missus?.loserId,
+    )?.id ?? 'g1';
+    return [
+      ['plotTurnPhaseOrder', (current) => plotTurnPhaseOrder(current, actorId, current.phase, 'X')],
+      ['clearTurnPlot', (current) => clearTurnPlot(current, actorId)],
+      ['lockGladiatorPlot', (current) => lockGladiatorPlot(current, actorId)],
+      ['acknowledgeHandoff', (current) => acknowledgeHandoff(current)],
+      ['allocateCombatFactors', (current) => allocateCombatFactors(current, actorId, {
+        attacks: [],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      })],
+      ['lockCombatAllocation', (current) => lockCombatAllocation(current, actorId, {
+        attacks: [],
+        defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+      })],
+      ['acknowledgeCombatHandoff', (current) => acknowledgeCombatHandoff(current)],
+      ['allocateNetFree', (current) => allocateNetFree(current, 'g2', 1)],
+      ['lockNetFree', (current) => lockNetFree(current, 'g2')],
+      ['allocateDragCf', (current) => allocateDragCf(current, 'g1', 1)],
+      ['lockDragCf', (current) => lockDragCf(current, 'g1', 8)],
+      ['acknowledgeNetEscapeHandoff', (current) => acknowledgeNetEscapeHandoff(current)],
+      ['throwHeldItem', (current) => throwHeldItem(current, {gladiatorId: actorId, kind: 'weapon', direction: 1})],
+      ['voluntarySurrender', (current) => voluntarySurrender(current, actorId)],
+      ['executeMovementStep', (current) => executeMovementStep(current)],
+      ['resolveCombatPhase', (current) => resolveCombatPhase(current)],
+      ['resolveNextPhase', (current) => resolveNextPhase(current)],
+      ['advancePhase', (current) => advancePhase(current)],
+      ['dropItem', (current) => dropItem(current, {kind: 'weapon', ownerId: actorId})],
+    ];
+  };
+
+  const openPlottingMissus = (playMode) => {
+    let state = startedMatch({count: 3, playMode, advancedGame: true});
+    const plotterId = playMode === 'hotseat' ? state.plotting.currentGladiatorId : 'g2';
+    if (playMode === 'hotseat') {
+      state = acknowledgeHandoff(state);
+    }
+    for (let phase = 1; phase <= 6; phase += 1) {
+      state = plotTurnPhaseOrder(state, plotterId, phase, 'X');
+    }
+    state = lockGladiatorPlot(state, plotterId);
+    return voluntarySurrender(state, plotterId);
+  };
+
+  const openCombatMissus = (playMode) => {
+    let state = startedMatch({count: 3, playMode, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', south, 0);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state.phaseStep = 'combat';
+    state = beginCombatPhase(state).state;
+    return voluntarySurrender(state, 'g3');
+  };
+
+  const openNetEscapeMissus = (playMode) => {
+    let state = startedMatch({count: 4, playMode, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0);
+    state = placeFacing(state, 'g4', neighborInDirection(south, 1), 1);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    return voluntarySurrender(state, 'g4');
+  };
+
+  const openDragMissus = (playMode) => {
+    let state = startedMatch({count: 4, playMode, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+      cf: {current: 20, max: 20},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0);
+    state = placeFacing(state, 'g4', neighborInDirection(south, 1), 1);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'drag',
+      allocations: {g2: {netFree: 0, locked: true}},
+      locked: {g2: true},
+      drag: {g1: {cf: 0, targetId: 'g2', locked: false}},
+      revealed: true,
+      dragRevealed: false,
+      currentGladiatorId: 'g1',
+    };
+    return voluntarySurrender(state, 'g3');
+  };
+
+  it('rejects drag allocations and locks while a Moment of Truth is pending', () => {
+    const state = openDragMissus('online');
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus?.loserId).toBe('g3');
+    expect(() => allocateDragCf(state, 'g1', 8)).toThrow(/Moment of Truth/i);
+    expect(() => lockDragCf(state, 'g1', 12)).toThrow(/Moment of Truth/i);
+    expect(() => lockDragCf(state, 'g1')).toThrow(/Moment of Truth/i);
+    expect(state.missus?.loserId).toBe('g3');
+    expect(state.phaseStep).toBe('missus');
+    expect(state.gladiators.find((entry) => entry.id === 'g3').alive).not.toBe(false);
+    expect(state.gladiators.find((entry) => entry.id === 'g2').posture).not.toBe('prone');
+  });
+
+  it('queues a second Moment of Truth instead of overwriting an unresolved one', () => {
+    let state = startedMatch({count: 4, playMode: 'online', advancedGame: true});
+    state = voluntarySurrender(state, 'g2');
+    expect(state.missus?.loserId).toBe('g2');
+    const first = {...state.missus};
+    state = beginMomentOfTruth(state, {
+      loserId: 'g3',
+      winnerId: 'g1',
+      rule: '19.1',
+      reason: 'helpless',
+      resume: 'combat',
+    });
+    expect(state.missus?.loserId).toBe(first.loserId);
+    expect(state.missus?.winnerId).toBe(first.winnerId);
+    expect(state.pending?.momentOfTruthQueue?.some((entry) => entry.loserId === 'g3')).toBe(true);
+    state = chooseMissusDispatch(state);
+    state = continueAfterMissus(state);
+    expect(state.phaseStep).toBe('missus');
+    expect(state.missus?.loserId).toBe('g3');
+  });
+
+  it('drops drag choices whose Retiarius is sitting out an appeal', () => {
+    let state = createMatch({
+      seed: 2,
+      playMode: 'online',
+      advancedGame: true,
+      gladiators: Array.from({length: 4}, (_, index) => fighter(index, {
+        type: index === 0 ? 'retiarius' : 'medium',
+        name: ['Spartacus', 'Crixus', 'Flamma', 'Commodus'][index],
+      })),
+    });
+    state = placeFacing(state, 'g1', origin, 0, {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    state = placeFacing(state, 'g3', south, 0, {cfAllocatedAttack: 20, cfAllocatedDefense: 0});
+    state = placeFacing(state, 'g4', neighborInDirection(south, 1), 1);
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'drag',
+      allocations: {g2: {netFree: 0, locked: true}},
+      locked: {g2: true},
+      drag: {g1: {cf: 0, targetId: 'g2', locked: false}},
+      revealed: true,
+      dragRevealed: false,
+      currentGladiatorId: 'g1',
+    };
+    state = voluntarySurrender(state, 'g3');
+    expect(state.missus?.winnerId).toBe('g1');
+    state = chooseMissusAppeal(state);
+    expect(state.missus?.spared).toBe(true);
+    state = continueAfterMissus(state);
+    expect(state.gladiators.find((entry) => entry.id === 'g1').appealSitOut).toBe(true);
+    expect(state.gladiators.find((entry) => entry.id === 'g2').ensnared).toBe(true);
+    expect(state.netEscape?.drag?.g1).toBeUndefined();
+    expect(state.phaseStep).not.toBe('missus');
+    expect(state.gladiators.find((entry) => entry.id === 'g2').posture).not.toBe('prone');
+    expect(() => lockDragCf(state, 'g1', 8)).toThrow();
+    expect(state.missus).toBeFalsy();
+  });
+
+  it('rejects every other player action while a Moment of Truth is pending from each window', () => {
+    const windows = [
+      ['plotting-online', openPlottingMissus('online')],
+      ['plotting-hotseat', openPlottingMissus('hotseat')],
+      ['combat-online', openCombatMissus('online')],
+      ['combat-hotseat', openCombatMissus('hotseat')],
+      ['netEscape-online', openNetEscapeMissus('online')],
+      ['netEscape-hotseat', openNetEscapeMissus('hotseat')],
+      ['drag-online', openDragMissus('online')],
+      ['drag-hotseat', openDragMissus('hotseat')],
+    ];
+    windows.forEach(([name, state]) => {
+      expect(state.phaseStep, name).toBe('missus');
+      expect(state.missus?.resolved, name).toBe(false);
+      otherPlayerActions(state).forEach(([label, action]) => {
+        expectActionRejected(state, `${name} ${label}`, action);
+      });
+    });
   });
 });
 
