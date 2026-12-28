@@ -114,7 +114,7 @@ export const viewerState = (state) => {
   if (state.playMode === 'solo') {
     return hideFutureOpponentOrders(redacted, viewerId);
   }
-  const netEscapeHidden = state.phaseStep === 'netEscape' && Boolean(state.netEscape) && (
+  const netEscapeHidden = Boolean(state.netEscape) && (
     !state.netEscape.revealed
     || (state.netEscape.stage === 'drag' && !state.netEscape.dragRevealed)
   );
