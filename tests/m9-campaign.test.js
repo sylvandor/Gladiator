@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {
   applyCampaignMatchResult,
@@ -942,6 +943,31 @@ describe('M9 Campaign Codex review regressions', () => {
     const side = root.innerHTML.split('Side bet')[1] ?? '';
     expect(side).not.toContain(eliminated.name);
     expect(side).toContain(remaining.name);
+  });
+
+  it('shows rejected side-bet and wager messages on the campaign screen', () => {
+    let campaign = createCampaign({seed: 3, mode: 'owning', playerCount: 3, matchLimit: 8});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    const root = {innerHTML: ''};
+    renderCampaignView(root, campaign, {}, 'Side-bet odds must be a finite number greater than zero.');
+    expect(root.innerHTML).toContain('id="campaign-error"');
+    expect(root.innerHTML).toContain('Side-bet odds must be a finite number greater than zero.');
+    renderCampaignView(root, campaign, {}, 'Not enough sesterces to back the mandatory wager.');
+    expect(root.innerHTML).toContain('Not enough sesterces to back the mandatory wager.');
+    renderCampaignView(root, campaign);
+    expect(root.innerHTML).not.toContain('id="campaign-error"');
+    const appSource = readFileSync(new URL('../src/ui/app.js', import.meta.url), 'utf8');
+    const campaignHandler = appSource.slice(appSource.indexOf("campaignRoot?.addEventListener('click'"));
+    expect(campaignHandler).toContain('campaignError = error.message');
+    expect(campaignHandler).not.toContain('showHint(error.message)');
   });
 
   it('rejects side-bet odds that are zero, negative, or not a finite number', () => {

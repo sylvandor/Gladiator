@@ -41,6 +41,9 @@ import {
   plotTurnPhaseOrder,
   acknowledgeCombatHandoff,
   acknowledgeHandoff,
+  acknowledgeNetEscapeHandoff,
+  beginNetEscapeWindow,
+  chooseAiCombatAction,
   allocationTotals,
   positionalAdvantageForGladiator,
   redactRoomForSeat,
@@ -1937,6 +1940,106 @@ describe('fix-pass multiplayer regressions', () => {
     expect(state.log.some((entry) =>
       entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === 'g1',
     )).toBe(true);
+  });
+
+  it('skips a spared departed AI so later AI combat actions still run (19.23)', () => {
+    let state = startedMatch({
+      count: 3,
+      advancedGame: true,
+      controllers: ['human', 'ai', 'ai'],
+    });
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', south, 0, {
+      leftArena: true,
+      missus: 'spared',
+      posture: 'prone',
+      alive: true,
+      cf: {current: 1, max: 12},
+    });
+    state = placeFacing(state, 'g3', north, 3);
+    state.phaseStep = 'combat';
+    state.combat = {stage: 'resolved', revealed: true};
+    expect(chooseAiCombatAction(state, 'g2', {rng: () => 0.99, style: 'cautious'}).type).toBe('none');
+    expect(() => {
+      state = advanceAiControllers(state, {rng: () => 0.99, style: 'cautious'});
+    }).not.toThrow();
+    expect(state.log.some((entry) => entry.type === 'voluntarySurrender' && entry.loserId === 'g2')).toBe(false);
+    expect(state.log.some((entry) => entry.type === 'itemThrown' && entry.gladiatorId === 'g2')).toBe(false);
+    expect(state.aiActionsTaken?.g2).toBeUndefined();
+    expect(state.aiActionsTaken?.g3).toEqual({turn: state.turn, phase: state.phase});
+  });
+
+  it('resolves a remaining locked net escape after the other ensnared fighter is dispatched', () => {
+    const setupTwoEnsnared = (playMode) => {
+      let state = startedMatch({count: 4, playMode, advancedGame: true});
+      const east = neighborInDirection(origin, 1);
+      state = placeFacing(state, 'g1', origin, 0, {
+        type: 'retiarius',
+        weapon: {kind: 'trident', held: true, dropped: false},
+        net: {held: true, dropped: false},
+        shield: {present: false, dropped: true},
+      });
+      state = placeFacing(state, 'g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+      state = placeFacing(state, 'g3', east, 4, {
+        type: 'retiarius',
+        weapon: {kind: 'trident', held: true, dropped: false},
+        net: {held: true, dropped: false},
+        shield: {present: false, dropped: true},
+      });
+      state = placeFacing(state, 'g4', neighborInDirection(east, 1), 1, {
+        ensnared: true,
+        ensnaredBy: 'g3',
+      });
+      state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+      state = beginNetEscapeWindow(state);
+      if (playMode === 'hotseat') {
+        state = acknowledgeNetEscapeHandoff(state);
+      }
+      state = lockNetFree(state, 'g2', 0);
+      if (playMode === 'hotseat') {
+        state = acknowledgeNetEscapeHandoff(state);
+      }
+      expect(state.netEscape.locked.g2).toBe(true);
+      expect(state.netEscape.locked.g4).toBe(false);
+      state = voluntarySurrender(state, 'g4');
+      expect(state.phaseStep).toBe('missus');
+      expect(state.missus.resume).toBe('netEscape');
+      state = chooseMissusDispatch(state);
+      if (state.phaseStep === 'missus') {
+        state = continueAfterMissus(state);
+      }
+      return state;
+    };
+
+    const assertResolved = (state) => {
+      expect(state.log.some((entry) => entry.type === 'netEscapeResolved' && entry.gladiatorId === 'g2')).toBe(true);
+      expect(state.gladiators.find((entry) => entry.id === 'g4').alive).toBe(false);
+      if (state.phaseStep === 'netEscape') {
+        expect(state.netEscape?.currentGladiatorId).toBeTruthy();
+        expect(state.netEscape?.stage).toBe('drag');
+      } else {
+        expect(state.netEscape).toBeNull();
+      }
+    };
+
+    assertResolved(setupTwoEnsnared('hotseat'));
+    const online = setupTwoEnsnared('online');
+    assertResolved(online);
+    if (online.phaseStep === 'netEscape') {
+      expect(online.netEscape.currentGladiatorId).toBeTruthy();
+    } else {
+      expect(() => applyOnlineAction({
+        version: 1,
+        seats: [{seatToken: 'seat-1', gladiatorId: 'g1', playerId: 'p1'}],
+        state: online,
+        processedActionIds: [],
+      }, {
+        seatToken: 'seat-1',
+        expectedVersion: 1,
+        actionId: 'after-dispatch',
+        action: {type: 'advanceStep'},
+      })).not.toThrow(/Net escape choices must be locked/);
+    }
   });
 
   it('lets the player choose a legal net-toss target when more than one is in front (17.3)', () => {
