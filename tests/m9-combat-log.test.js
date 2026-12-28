@@ -4,7 +4,15 @@ import {
   combatLogEntries,
   formatCombatLogEntry,
 } from '../src/engine/combatLog.js';
-import {createMatch, getRedactedStateForPlayer} from '../src/engine/index.js';
+import {
+  beginNetEscapeWindow,
+  createMatch,
+  cube,
+  getRedactedStateForPlayer,
+  lockNetFree,
+  neighborInDirection,
+  voluntarySurrender,
+} from '../src/engine/index.js';
 import {nextCombatLogScroll} from '../src/ui/combatLogView.js';
 import {setOnlineViewerId, viewerState} from '../src/ui/plotView.js';
 
@@ -318,6 +326,54 @@ describe('combat log formatting', () => {
     const dice = combatLogEntries(state, {filter: 'dice'});
     expect(dice).toHaveLength(1);
     expect(dice[0].dice).toEqual([4]);
+  });
+
+  it('keeps unrevealed net-escape choices out of the combat log during a Moment of Truth', () => {
+    const origin = cube(0, 0, 0);
+    const north = neighborInDirection(origin, 0);
+    const east = neighborInDirection(origin, 1);
+    let state = createMatch({
+      seed: 1981,
+      playMode: 'online',
+      advancedGame: true,
+      gladiators: [
+        {type: 'retiarius', name: 'Spartacus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'retiarius', name: 'Flamma', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+        {type: 'medium', name: 'Commodus', overrides: {armorRoll: 4, characteristics: {tr: 8, st: 2, ag: 3, con: 4, w: 12}}},
+      ],
+    });
+    const place = (id, position, facing, extra = {}) => {
+      state = {
+        ...state,
+        gladiators: state.gladiators.map((gladiator) => (
+          gladiator.id === id ? {...gladiator, position, facing, ...extra} : gladiator
+        )),
+      };
+    };
+    place('g1', origin, 0, {
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    place('g2', north, 3, {ensnared: true, ensnaredBy: 'g1'});
+    place('g3', east, 4, {
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    place('g4', neighborInDirection(east, 1), 1, {ensnared: true, ensnaredBy: 'g3'});
+    state.plotting = {...(state.plotting ?? {}), revealed: true, stage: 'resolution'};
+    state = beginNetEscapeWindow(state);
+    state = lockNetFree(state, 'g2', 7);
+    state = voluntarySurrender(state, 'g4');
+    expect(state.phaseStep).toBe('missus');
+    const lines = combatLogEntries(state, {filter: 'all', viewer: true, viewerId: 'g3'});
+    expect(lines.some((entry) => /NF\s*7|Net Free\s*7|netFree.?7/i.test(entry.text))).toBe(false);
+    expect(getRedactedStateForPlayer(state, 'g3').netEscape.allocations.g2).toEqual({
+      hidden: true,
+      locked: true,
+    });
   });
 
   it('hides secret unrevealed orders from the combat log', () => {
