@@ -158,6 +158,9 @@ export const reduce = (state, action) => {
       return dropGrabbedNet(state, action.payload ?? {});
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
+      if (next.missus && !next.missus.resolved) {
+        throw new Error('The Moment of Truth must be resolved first.');
+      }
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
       applyStandardMove(gladiator, action.payload?.action);
       next.log = [
@@ -173,6 +176,9 @@ export const reduce = (state, action) => {
     }
     case 'TURN_GLADIATOR': {
       const next = clone(state);
+      if (next.missus && !next.missus.resolved) {
+        throw new Error('The Moment of Truth must be resolved first.');
+      }
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
       applyTurn(gladiator, action.payload?.direction);
       next.log = [

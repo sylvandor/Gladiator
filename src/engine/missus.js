@@ -420,4 +420,10 @@ export const acknowledgeMissusVerdict = (state) => {
 export const missusPending = (state) =>
   state?.phaseStep === 'missus' && state.missus && !state.missus.resolved;
 
+export const assertMomentOfTruthResolved = (state) => {
+  if (state?.missus && !state.missus.resolved) {
+    throw new Error('The Moment of Truth must be resolved first.');
+  }
+};
+
 export {livingEnemiesOf};

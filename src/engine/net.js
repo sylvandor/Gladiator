@@ -14,7 +14,7 @@ import {createSeededRng, rollDice, rolld6} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {allocateDroppedItemId, removeDroppedItem} from './droppedItems.js';
 import {handsInUse} from './equipment.js';
-import {beginMomentOfTruth} from './missus.js';
+import {assertMomentOfTruthResolved, beginMomentOfTruth} from './missus.js';
 import {holdsShield, holdsWeapon} from './possessions.js';
 import {executedOrderIsStumble} from './allocation.js';
 import {areEnemies} from './teams.js';
@@ -258,6 +258,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
 const tossOpponentsInFront = (state, attacker, range) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== attacker.id
+    && areEnemies(state, attacker, gladiator)
     && gladiator.alive !== false
     && !gladiator.leftArena
     && !gladiator.appealSitOut
@@ -322,6 +323,7 @@ const layTarget = (state, attacker, layNumber) => {
   const hex = layNetHex(origin, layNumber);
   const candidates = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== attacker.id
+    && areEnemies(state, attacker, gladiator)
     && gladiator.alive !== false
     && !gladiator.leftArena
     && !gladiator.appealSitOut,
@@ -1051,6 +1053,7 @@ export const resolveNetDrags = (state) => {
 
 export const abandonNet = (state, gladiatorId) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const gladiator = findGladiator(next, gladiatorId);
   if (!gladiator || !holdsUsableNet(gladiator)) {
     throw new Error('Only a gladiator holding a net may abandon it (17.36, 18.7).');
@@ -1073,6 +1076,7 @@ export const abandonNet = (state, gladiatorId) => {
 
 export const dropGrabbedNet = (state, payload = {}) => {
   const next = clone(state);
+  assertMomentOfTruthResolved(next);
   const holder = findGladiator(next, payload.gladiatorId);
   if (!holder?.net?.held || !holder.net?.grabbed) {
     throw new Error('Only a grabbed net may be dropped this way (17.6).');

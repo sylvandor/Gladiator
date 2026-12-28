@@ -1,7 +1,7 @@
 import {resumeExistingCombat} from './combat.js';
 import {evaluateMatchEnd, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
-import {beginMomentOfTruth, isAdvancedGame} from './missus.js';
+import {assertMomentOfTruthResolved, beginMomentOfTruth, isAdvancedGame} from './missus.js';
 import {livingEnemiesOf, livingFighters} from './teams.js';
 import {holdsWeapon} from './possessions.js';
 
@@ -12,6 +12,7 @@ export const voluntarySurrender = (state, gladiatorId) => {
   if (next.status === 'ended') {
     throw new Error('The match is already over.');
   }
+  assertMomentOfTruthResolved(next);
   const gladiator = next.gladiators.find((entry) => entry.id === gladiatorId);
   if (!gladiator || gladiator.alive === false || gladiator.leftArena) {
     throw new Error('Only a living gladiator may surrender.');

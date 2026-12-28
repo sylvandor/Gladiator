@@ -22,6 +22,7 @@ import {
   verifySetupShield,
   cubeDistance,
   isInCombatFront,
+  areEnemies,
 } from '../engine/index.js';
 import {bindArenaSelection, renderArena, syncGladiatorSelect} from './arenaView.js';
 import {
@@ -383,6 +384,7 @@ export const startApp = () => {
         ? (game.gladiators ?? [])
           .filter((gladiator) =>
             gladiator.id !== tossActor.id
+            && areEnemies(game, tossActor, gladiator)
             && gladiator.alive !== false
             && !gladiator.leftArena
             && !gladiator.appealSitOut
