@@ -304,7 +304,13 @@ export const campaignGuidedStep = (campaign) => {
   return {step: 'Campaign', prompt: 'Spend experience, review the stables, then enter the arena with the persistent gladiators.', primary: '[data-testid="campaign-launch-match"]'};
 };
 
-export const renderCampaignView = (root, campaign, setup = {}) => {
+const campaignErrorBanner = (error) => (
+  error
+    ? `<p class="order-hint campaign-error" id="campaign-error" role="alert">${escapeHtml(error)}</p>`
+    : ''
+);
+
+export const renderCampaignView = (root, campaign, setup = {}, error = '') => {
   if (!root) {
     return;
   }
@@ -316,6 +322,7 @@ export const renderCampaignView = (root, campaign, setup = {}) => {
           <h1>Campaign Setup</h1>
           <p>Experience campaigns follow one persistent gladiator to ten victories. Owning campaigns run a stable, treasury, pairing, and betting.</p>
         </div>
+        ${campaignErrorBanner(error)}
         <div class="setup-toolbar">
           <fieldset>
             <legend>Campaign</legend>
@@ -352,6 +359,7 @@ export const renderCampaignView = (root, campaign, setup = {}) => {
         <h1>${campaign.status === 'ended' ? 'Campaign Complete' : 'Ludus'}</h1>
         <p>Match ${campaign.matchCount}${campaign.matchLimit ? ` / ${campaign.matchLimit}` : ''} · ${escapeHtml(campaign.phase)}</p>
       </div>
+      ${campaignErrorBanner(error)}
       <div class="campaign-owners">
         ${campaign.players.map((player) => `
           <article class="setup-card">

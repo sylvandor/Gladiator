@@ -905,6 +905,19 @@ export const resumeNetEscapeAfterMissus = (state) => {
     if (Object.keys(state.netEscape.drag).length === 0) {
       return leaveNetEscapeWindow(state);
     }
+    const pendingDrag = Object.values(state.netEscape.drag).filter((entry) => !entry.locked);
+    if (pendingDrag.length === 0) {
+      state.netEscape.dragRevealed = true;
+      return resolveNetDrags(state);
+    }
+    return startNetEscapeAllocationTurn(state);
+  }
+  if (pendingNetEscapeActorIds(state).length === 0) {
+    const resolved = resolveNetEscapes(state);
+    if (resolved.phaseStep === 'netEscape' && resolved.netEscape?.stage === 'drag') {
+      return startNetEscapeAllocationTurn(resolved);
+    }
+    return resolved;
   }
   return startNetEscapeAllocationTurn(state);
 };
