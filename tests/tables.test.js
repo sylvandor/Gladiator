@@ -131,6 +131,20 @@ describe('canonical JSON tables', () => {
     expect(tables.positionalAdvantage.diagram.cells).toHaveLength(36);
     expect(tables.missus.table['6']).toEqual(['Up', 'Up', 'Up', 'Up', 'Up']);
     expect(tables.errata.items).toHaveLength(6);
+    expect(tables.campaign.purchases).toEqual({
+      training: 25,
+      agility: 35,
+      strength: 35,
+      constitution: 50,
+      woundFactors: 50,
+    });
+    expect(tables.campaign.ownership.oddsMinimumBets).toEqual({
+      1: 100,
+      2: 200,
+      3: 400,
+      4: 800,
+      5: 1600,
+    });
     expect(tables.shieldDamage.startingDamagePoints).toBe(17);
     expect(tables.shieldDamage.tablesCard).toContain('>= N');
     expect(tables.shieldDamage.displays.verified).toBe(true);

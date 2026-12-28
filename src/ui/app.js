@@ -3,11 +3,25 @@ import {
   applyAssignedSetupShield,
   advanceAiControllers,
   canStartMatch,
+  applyCampaignMatchResult,
+  bidOnAuctionLot,
+  campaignMatchOptions,
+  chooseCampaignArmament,
+  createCampaign,
   createEmptyState,
   createSetupDraft,
+  healPendingGladiators,
   isAiControlled,
   matchOptionsFromDraft,
+  offerCampaignOdds,
+  placeMandatoryBet,
+  placeSideBet,
+  prepareCampaignMatch,
   reduce,
+  resolveCampaignAuction,
+  rollCampaignPairing,
+  selectCampaignFighter,
+  spendExperience,
   remainingAllowance,
   remainingTurnPlotAllowance,
   rollSetupGladiator,
@@ -48,6 +62,7 @@ import {
   viewerState,
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
+import {renderCampaignView} from './campaignView.js';
 import {renderGuidedStepBanner} from './guideView.js';
 import {renderMissusPanel} from './missusView.js';
 import {netEscapeActor, renderNetEscapePanel} from './netView.js';
@@ -107,6 +122,7 @@ const notationFromDraft = (draft) => {
 
 export const startApp = () => {
   const setupRoot = document.getElementById('setup-root');
+  const campaignRoot = document.getElementById('campaign-root');
   const lobbyRoot = document.getElementById('online-lobby-root');
   const matchRoot = document.getElementById('match-root');
   const logRoot = document.getElementById('log-sheets');
@@ -129,6 +145,15 @@ export const startApp = () => {
 
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
+  let campaign = null;
+  let campaignError = '';
+  let campaignSetup = {
+    mode: 'experience',
+    playerCount: 2,
+    playMode: 'hotseat',
+    seed: 1981,
+    matchLimit: 10,
+  };
   let selectedIndex = 0;
   let inspectingOtherSheet = false;
   let scrollLogSheet = false;
@@ -164,6 +189,9 @@ export const startApp = () => {
   const showView = () => {
     const inMatch = view === 'match';
     setupRoot.hidden = view !== 'setup';
+    if (campaignRoot) {
+      campaignRoot.hidden = view !== 'campaign';
+    }
     if (lobbyRoot) {
       lobbyRoot.hidden = view !== 'lobby';
     }
@@ -586,7 +614,16 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || onlineWaiting || game.phaseStep === 'missus' || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.hidden = handoff || onlineWaiting || game.phaseStep === 'missus' || game.status === 'ended' || ((resolving || combatAllocating) && !combatResolving);
+    if (modeBarRoot) {
+      modeBarRoot.hidden = game.status === 'ended';
+    }
+    if (plotStripRoot) {
+      plotStripRoot.hidden = game.status === 'ended';
+    }
+    if (resolutionRoot) {
+      resolutionRoot.hidden = game.status === 'ended';
+    }
     arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
       fieldset.hidden = combatResolving;
     });
@@ -659,6 +696,9 @@ export const startApp = () => {
     if (view === 'setup') {
       renderSetupView(setupRoot, draft);
       renderGuidedStepBanner(guidedRoot, game, 'setup');
+    } else if (view === 'campaign') {
+      renderCampaignView(campaignRoot, campaign, campaignSetup, campaignError);
+      renderGuidedStepBanner(guidedRoot, game, 'campaign', campaign);
     } else if (view === 'lobby') {
       renderOnlineLobby(lobbyRoot, lobby);
       renderGuidedStepBanner(guidedRoot, game, 'lobby');
@@ -849,6 +889,19 @@ export const startApp = () => {
       render();
       return;
     }
+    if (action === 'start-campaign-experience' || action === 'start-campaign-owning') {
+      campaign = null;
+      campaignSetup = {
+        mode: action === 'start-campaign-owning' ? 'owning' : 'experience',
+        playerCount: 2,
+        playMode: 'hotseat',
+        seed: draft.seed ?? 1981,
+        matchLimit: 10,
+      };
+      view = 'campaign';
+      render({scrollTop: true});
+      return;
+    }
     if (action === 'game-rules') {
       draft = setSetupAdvancedGame(draft, button.dataset.advanced === 'true');
       render();
@@ -992,6 +1045,7 @@ export const startApp = () => {
       playMode: draft.playMode ?? 'hotseat',
     });
     game = createEmptyState();
+    campaign = null;
     selectedIndex = 0;
     inspectingOtherSheet = false;
     selectedPhase = 1;
@@ -1750,10 +1804,126 @@ export const startApp = () => {
     }
   });
   bindDiceUi();
+  const returnToCampaign = () => {
+    try {
+      campaign = applyCampaignMatchResult(campaign, game);
+      campaign = healPendingGladiators(campaign);
+    } catch (error) {
+      showHint(error.message);
+      return;
+    }
+    game = createEmptyState();
+    view = 'campaign';
+    render({scrollTop: true});
+  };
+
   victoryRoot?.addEventListener('click', (event) => {
     if (event.target.closest('[data-action="play-again"]')) {
+      if (campaign && game.campaignMatch) {
+        returnToCampaign();
+        return;
+      }
       newMatchButton.click();
     }
+  });
+
+  const launchCampaignMatch = () => {
+    campaign = prepareCampaignMatch(campaign);
+    const options = campaignMatchOptions(campaign);
+    game = reduce(createEmptyState(), {
+      type: 'SETUP_MATCH',
+      payload: options,
+    });
+    game.campaignMatch = true;
+    applyAiProgress();
+    selectedIndex = 0;
+    selectedPhase = 1;
+    plotHistory = [];
+    orderDraft = emptyDraftOrder();
+    view = 'match';
+    render({scrollTop: true});
+    maybeAutoResolveSolo();
+  };
+
+  campaignRoot?.addEventListener('click', (event) => {
+    const leave = event.target.closest('[data-action="leave-campaign"]');
+    if (leave) {
+      campaign = null;
+      campaignError = '';
+      view = 'setup';
+      render({scrollTop: true});
+      return;
+    }
+    const button = event.target.closest('[data-campaign]');
+    if (!button) {
+      return;
+    }
+    const action = button.dataset.campaign;
+    try {
+      if (action === 'setup-mode') {
+        campaignSetup = {
+          ...campaignSetup,
+          mode: button.dataset.mode,
+          playerCount: button.dataset.mode === 'experience' ? 2 : campaignSetup.playerCount,
+          playMode: button.dataset.mode === 'owning' ? 'hotseat' : campaignSetup.playMode,
+        };
+      } else if (action === 'setup-count') {
+        campaignSetup = {...campaignSetup, playerCount: Number(button.dataset.count), playMode: 'hotseat'};
+      } else if (action === 'setup-solo') {
+        campaignSetup = {...campaignSetup, mode: 'experience', playerCount: 1, playMode: 'solo'};
+      } else if (action === 'start') {
+        const seedInput = campaignRoot.querySelector('[data-campaign-seed]');
+        const limitInput = campaignRoot.querySelector('[data-campaign-limit]');
+        campaignSetup = {
+          ...campaignSetup,
+          seed: Number(seedInput?.value ?? campaignSetup.seed) || 1981,
+          matchLimit: Number(limitInput?.value ?? campaignSetup.matchLimit) || 10,
+        };
+        campaign = createCampaign({
+          seed: campaignSetup.seed,
+          mode: campaignSetup.mode,
+          playerCount: campaignSetup.playerCount,
+          playMode: campaignSetup.playMode,
+          matchLimit: campaignSetup.matchLimit,
+          advancedGame: campaignSetup.mode === 'owning',
+        });
+      } else if (action === 'spend') {
+        campaign = spendExperience(campaign, button.dataset.gladiator, button.dataset.purchase);
+      } else if (action === 'roll-pairing') {
+        campaign = rollCampaignPairing(campaign);
+      } else if (action === 'select-fighter') {
+        campaign = selectCampaignFighter(campaign, button.dataset.owner, button.dataset.gladiator);
+      } else if (action === 'armament') {
+        campaign = chooseCampaignArmament(campaign, button.dataset.owner, button.dataset.armament);
+      } else if (action === 'odds') {
+        campaign = offerCampaignOdds(campaign, button.dataset.owner, Number(button.dataset.odds));
+      } else if (action === 'mandatory-bet') {
+        campaign = placeMandatoryBet(campaign, button.dataset.owner);
+      } else if (action === 'side-bet') {
+        campaign = placeSideBet(campaign, {
+          backerId: campaignRoot.querySelector('[data-side="backer"]')?.value,
+          layerId: campaignRoot.querySelector('[data-side="layer"]')?.value,
+          gladiatorId: campaignRoot.querySelector('[data-side="gladiator"]')?.value,
+          amount: Number(campaignRoot.querySelector('[data-side="amount"]')?.value ?? 0),
+          odds: Number(campaignRoot.querySelector('[data-side="odds"]')?.value ?? 1),
+        });
+      } else if (action === 'resolve-auction') {
+        campaignRoot.querySelectorAll('[data-bid-lot]').forEach((input) => {
+          const amount = Number(input.value);
+          if (amount > 0) {
+            campaign = bidOnAuctionLot(campaign, input.dataset.bidOwner, input.dataset.bidLot, amount);
+          }
+        });
+        campaign = resolveCampaignAuction(campaign);
+      } else if (action === 'launch-match') {
+        launchCampaignMatch();
+        return;
+      }
+      campaignError = '';
+    } catch (error) {
+      campaignError = error.message;
+    }
+    render();
   });
 
   const bootRoom = roomCodeFromLocation();
@@ -1793,7 +1963,7 @@ export const renderVictory = (root, state) => {
       <p>${state.victory.draw ? 'No remaining side holds the arena.' : `${winner} wins the match.`}</p>
       ${missusRows ? `<h3>Moment of Truth</h3><ul>${missusRows}</ul>` : ''}
       <ul>${rows}</ul>
-      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
+      <button type="button" class="primary-btn" data-action="play-again">${state.campaignMatch ? 'Return to Campaign' : 'Play Again / New Match'}</button>
     </section>
   `;
 };

@@ -94,7 +94,10 @@ select {
 .action-grid button,
 .phase-actions button,
 .dice-tray button,
-.seed-panel button {
+.seed-panel button,
+.campaign-screen button,
+.campaign-actions button,
+.campaign-panel button {
   border: 1px solid var(--line);
   background: var(--card);
   color: var(--ink);
@@ -103,6 +106,12 @@ select {
   cursor: pointer;
   min-height: 40px;
   min-width: 40px;
+}
+
+.campaign-screen button:disabled,
+.campaign-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .is-guided {
@@ -184,7 +193,8 @@ select {
 }
 
 .primary-btn,
-#new-match {
+#new-match,
+.campaign-screen button.primary-btn {
   background: var(--crimson);
   border-color: var(--crimson);
   color: #fff;
@@ -196,6 +206,7 @@ select {
 }
 
 .setup-screen,
+.campaign-screen,
 #match-root {
   padding: 1rem 1.25rem 2rem;
 }
@@ -291,9 +302,64 @@ select {
 }
 
 .setup-grid,
-.log-sheets {
+.log-sheets,
+.campaign-owners,
+.campaign-stable {
   display: grid;
   gap: 1rem;
+}
+
+.campaign-screen,
+.campaign-panel,
+.campaign-glad {
+  min-width: 0;
+}
+
+.campaign-panel,
+.campaign-glad {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem;
+  margin: 0.75rem 0;
+}
+
+.campaign-glad header,
+.campaign-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.campaign-glad.is-inactive {
+  opacity: 0.72;
+}
+
+.campaign-actions button,
+.campaign-panel button,
+.campaign-screen button,
+.campaign-panel input,
+.campaign-panel select {
+  min-height: 44px;
+}
+
+.campaign-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.45rem 0;
+}
+
+.campaign-bid,
+.campaign-panel input,
+.campaign-panel select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.7rem;
+  background: #fff;
+  max-width: 16rem;
 }
 
 .log-sheets[data-count="3"],
@@ -1160,6 +1226,7 @@ select {
 
   .app-header,
   .setup-screen,
+  .campaign-screen,
   #match-root {
     padding-left: 0.8rem;
     padding-right: 0.8rem;

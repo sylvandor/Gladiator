@@ -186,6 +186,20 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
   return entry;
 };
 
+const recordCampaignKill = (state, gladiator, area) => {
+  if (!gladiator || gladiator.campaignKill) {
+    return;
+  }
+  const hits = (gladiator.woundHits?.[area] ?? 0) + 1;
+  gladiator.campaignKill = {
+    area,
+    turn: state.turn ?? 1,
+    hits,
+    kind: hits <= 1 ? 'fast' : 'slow',
+    momentOfTruth: false,
+  };
+};
+
 export const killGladiator = (state, gladiator, reason, rule) => {
   if (gladiator.alive === false) {
     return;
@@ -245,16 +259,35 @@ export const applyWounds = (state, gladiator, area, wounds, options = {}) => {
   const added = Math.max(0, wounds);
   const after = before + added;
   gladiator.wounds[area] = after;
+  if (added > 0) {
+    gladiator.lastWoundArea = area;
+    if (options.recordHit !== false) {
+      gladiator.woundHits = gladiator.woundHits ?? {1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
+      gladiator.woundHits[area] = (gladiator.woundHits[area] ?? 0) + 1;
+    }
+  }
   const categories = cfCategoriesEntered(area, before, Math.min(after, capacity), capacity);
   const cfLoss = categories * Math.abs(woundTrack(area)?.cfModifier ?? 1);
   if (cfLoss) {
     loseCombatFactors(state, gladiator, cfLoss, options.reason ?? 'wounds', options.combatState, options.applyCombatCfLoss);
   }
+  const wasConscious = gladiator.conscious !== false;
   const killed = after >= capacity;
   if (killed) {
+    const hits = gladiator.woundHits?.[area] ?? 1;
+    gladiator.campaignKill = {
+      area,
+      turn: state.turn ?? 1,
+      hits,
+      kind: hits <= 1 ? 'fast' : 'slow',
+      momentOfTruth: false,
+    };
     killGladiator(state, gladiator, `All wound boxes checked in area ${area}`, '9.32');
   }
   applyConsciousness(state, gladiator);
+  if (wasConscious && gladiator.conscious === false) {
+    gladiator.unconsciousFromLastWound = true;
+  }
   return {before, after, added, cfLoss, killed};
 };
 
@@ -329,6 +362,7 @@ const applyCriticalEffect = (state, context, code) => {
     return effect;
   }
   if (code === 'K') {
+    recordCampaignKill(state, defender, context.area);
     killGladiator(state, defender, 'Critical hit', '9.5 K');
     effect.note = 'Killed instantly';
     return effect;
@@ -446,6 +480,7 @@ export const resolveWoundCheck = (state, {
   combatState = null,
   applyCombatCfLoss = null,
 }) => {
+  const wasConscious = defender.conscious !== false;
   const armor = resolveArmorProtection(defender, area, rng);
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
@@ -467,6 +502,7 @@ export const resolveWoundCheck = (state, {
   };
 
   if (row.wounds === 'kill') {
+    recordCampaignKill(state, defender, area);
     killGladiator(state, defender, 'Wound severity kill', '9.1');
     detail.killed = true;
     pushLog(state, detail);
@@ -506,6 +542,9 @@ export const resolveWoundCheck = (state, {
   }
   detail.wounds = wounds;
   detail.critical = critical;
+  if (wasConscious && defender.conscious === false && defender.alive !== false) {
+    defender.unconsciousFromLastWound = true;
+  }
   if (critical) {
     const logged = [...(state.log ?? [])].reverse().find((entry) => entry === detail);
     if (logged) {
@@ -735,6 +774,7 @@ export const recoverStun = (state, rng) => {
     const stunLeft = gladiator.stun ?? 0;
     if (gladiator.conscious === false && gladiator.alive !== false && (stunLeft === 0 || availableCf(gladiator) > 0)) {
       gladiator.conscious = true;
+      gladiator.unconsciousFromLastWound = false;
     }
     const entry = {
       type: 'stunRecovered',
@@ -772,6 +812,7 @@ export const applySeveredArteries = (state, combatState = null, applyCombatCfLos
         reason: 'severed artery',
         combatState,
         applyCombatCfLoss,
+        recordHit: false,
       });
       const entry = {
         type: 'severedArteryWound',
@@ -851,6 +892,11 @@ export const finishMatch = (state, winnerId = null, extra = {}) => {
       cf: gladiator.cf?.current ?? 0,
       stun: gladiator.stun ?? 0,
       wounds: {...gladiator.wounds},
+      woundHits: {...(gladiator.woundHits ?? {})},
+      campaignKill: gladiator.campaignKill ?? null,
+      cfAllocatedAttack: gladiator.cfAllocatedAttack ?? 0,
+      cfAllocatedDefense: gladiator.cfAllocatedDefense ?? 0,
+      netCfSpentMatch: gladiator.netCfSpentMatch ?? 0,
     })),
   };
   pushLog(state, {type: 'matchEnded', ...state.victory, rule: 'M5'});

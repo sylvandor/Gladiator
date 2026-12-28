@@ -9,15 +9,16 @@
     "fastKillByTurn": { "1": 12, "2": 9, "3": 6, "4": 3, "later": 0 }
   },
   "purchases": {
-    "training": 30,
+    "training": 25,
     "agility": 35,
     "strength": 35,
     "constitution": 50,
-    "woundFactors": 25
+    "woundFactors": 50
   },
   "healing": {
     "roll": "2 dice - wounds healed in that area since last match",
     "permanentLossWhen": "result <= 1",
+    "amountFailed": "2 - result, because a result of 2 or more succeeds",
     "head": "Constitution reduced by the amount failed",
     "chestOrGroin": "Wound rating reduced by the amount failed",
     "arms": "Strength reduced by the amount failed",
@@ -28,7 +29,9 @@
     "startingSesterces": 10000,
     "minimumBet": 100,
     "maximumForcedBet": 1600,
+    "oddsMinimumBets": { "1": 100, "2": 200, "3": 400, "4": 800, "5": 1600 },
     "championBonus": 10000,
-    "victoriesToWin": 10
+    "victoriesToWin": 10,
+    "defaultMatchLimit": 10
   }
 }
