@@ -212,10 +212,10 @@ const bettingPanel = (campaign) => {
       <details>
         <summary>Side bet</summary>
         <label>Backer
-          <select data-side="backer">${campaign.players.map((player) => `<option value="${player.id}">${escapeHtml(player.name)}</option>`).join('')}</select>
+          <select data-side="backer">${campaign.players.filter((player) => !player.eliminated).map((player) => `<option value="${player.id}">${escapeHtml(player.name)}</option>`).join('')}</select>
         </label>
         <label>Layer
-          <select data-side="layer">${campaign.players.map((player) => `<option value="${player.id}">${escapeHtml(player.name)}</option>`).join('')}</select>
+          <select data-side="layer">${campaign.players.filter((player) => !player.eliminated).map((player) => `<option value="${player.id}">${escapeHtml(player.name)}</option>`).join('')}</select>
         </label>
         <label>On gladiator
           <select data-side="gladiator">

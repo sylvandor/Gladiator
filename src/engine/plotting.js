@@ -14,6 +14,7 @@ import {
   PHASES_PER_TURN,
   resolveCombatHook,
 } from './turn.js';
+import {resumeNetEscapeAfterMissus} from './net.js';
 
 const isProneReplotOrder = (notation) => {
   try {
@@ -558,10 +559,12 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   const parsed = notation ? parseOrder(notation) : null;
   const storedNotation = parsed?.notation ?? '';
   const recover = recoverRequested || parsed?.family === 'R';
+  const targetId = orderInput && typeof orderInput === 'object' ? (orderInput.targetId ?? null) : null;
   next.plots[gladiatorId][phaseNumber] = storedNotation || recover
     ? {
       notation: storedNotation,
       recover,
+      targetId: parsed?.net === '(TN)' ? targetId : null,
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
     : null;
@@ -773,6 +776,13 @@ export const continueAfterMissus = (state) => {
       next.phaseStep = 'stunRecovery';
       return advancePhase(next);
     }
+    if (resume === 'netEscape') {
+      next = resumeNetEscapeAfterMissus(next);
+      if (next.phaseStep === 'combat' && !next.combat) {
+        return resolveCombatHook(next);
+      }
+      return next;
+    }
     if (resume === 'movement') {
       next.phaseStep = 'plot';
       return advancePhase(next);
@@ -804,6 +814,13 @@ export const continueAfterMissus = (state) => {
   if (resume === 'stunRecovery') {
     next.phaseStep = 'stunRecovery';
     return advancePhase(next);
+  }
+  if (resume === 'netEscape') {
+    next = resumeNetEscapeAfterMissus(next);
+    if (next.phaseStep === 'combat' && !next.combat) {
+      return resolveCombatHook(next);
+    }
+    return next;
   }
   next.phaseStep = 'plot';
   return advancePhase(next);

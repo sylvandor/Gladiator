@@ -72,6 +72,7 @@ export const reduce = (state, action) => {
         {
           notation: action.payload?.order ?? action.payload?.notation ?? '',
           recover: Boolean(action.payload?.recover),
+          targetId: action.payload?.targetId ?? null,
         },
       );
     case 'CLEAR_PHASE_ORDER':
@@ -94,6 +95,7 @@ export const reduce = (state, action) => {
         {
           notation: canonicalOrderNotation(action.payload?.order ?? action.payload?.notation ?? ''),
           recover: Boolean(action.payload?.recover),
+          targetId: action.payload?.targetId ?? null,
         },
       );
     case 'CLEAR_TURN_PHASE_ORDER':
