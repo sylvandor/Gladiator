@@ -30,6 +30,8 @@ import {
   joinOnlineRoom,
   lockCombatAllocation,
   lockGladiatorPlot,
+  lockNetFree,
+  throwHeldItem,
   lookupMissus,
   matchCfTotals,
   matchOptionsFromDraft,
@@ -1793,4 +1795,97 @@ describe('fix-pass multiplayer regressions', () => {
     expect(availableCombatFactors(state, 'g3').positionalByTarget.g2).toBe(0);
     expect(g3.facing).not.toBe(0);
   });
+
+  it('bars appeal sit-out fighters from throwing or being thrown at (19.24)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0, {appealSitOut: true, cf: {current: 20, max: 20}});
+    state = placeFacing(state, 'g2', north, 3, {cf: {current: 20, max: 20}});
+    state = placeFacing(state, 'g3', south, 0, {cf: {current: 20, max: 20}});
+    state.phaseStep = 'combat';
+    state.combat = {stage: 'resolving', revealed: true, attacks: []};
+    expect(() => throwHeldItem(state, {
+      gladiatorId: 'g1',
+      kind: 'weapon',
+      direction: 1,
+      area: 2,
+    })).toThrow(/19\.24|sit/);
+
+    let hitSitOut = false;
+    for (let rngState = 1; rngState < 80; rngState += 1) {
+      const attempt = throwHeldItem({...state, rngState}, {
+        gladiatorId: 'g3',
+        kind: 'weapon',
+        direction: 1,
+        area: 2,
+      });
+      const thrown = attempt.log.find((entry) => entry.type === 'itemThrown' && entry.gladiatorId === 'g3');
+      if (thrown?.targetId === 'g1') {
+        hitSitOut = true;
+        break;
+      }
+    }
+    expect(hitSitOut).toBe(false);
+  });
+
+  it('does not treat a spared departed body as a backward-stumble obstacle (19.23)', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', south, 0, {
+      leftArena: true,
+      missus: 'spared',
+      posture: 'prone',
+      alive: true,
+    });
+    state = placeFacing(state, 'g3', neighborInDirection(north, 0), 3);
+    state = plotPhaseOrder(state, 'g1', 'B');
+    state = plotPhaseOrder(state, 'g3', 'X');
+    state = executeMovementStep(state);
+    expect(state.log.some((entry) =>
+      entry.type === 'backwardObjectStumbleCheck' && entry.gladiatorId === 'g1',
+    )).toBe(false);
+    expect(cubeEquals(state.gladiators.find((entry) => entry.id === 'g1').position, south)).toBe(true);
+  });
+
+  it('lets a prone ensnared fighter escape beside an armed teammate (17.354)', () => {
+    let state = startedMatch({count: 4, combatMode: 'team', advancedGame: true});
+    const east = neighborInDirection(origin, 1);
+    state = placeFacing(state, 'g1', origin, 0, {
+      ensnared: true,
+      posture: 'prone',
+      ensnaredBy: 'g3',
+    });
+    state = placeFacing(state, 'g2', north, 3);
+    state = placeFacing(state, 'g3', neighborInDirection(east, 1), 4);
+    state = placeFacing(state, 'g4', neighborInDirection(south, 3), 0);
+    state.phaseStep = 'netEscape';
+    state.netEscape = {
+      stage: 'freeing',
+      allocations: {g1: {netFree: 0, locked: false}},
+      locked: {g1: false},
+      drag: {},
+      revealed: false,
+    };
+    const escaped = lockNetFree(state, 'g1', 12);
+    expect(escaped.log.some((entry) => entry.type === 'netEscapeBlocked')).toBe(false);
+    expect(escaped.gladiators.find((entry) => entry.id === 'g1').ensnared).toBe(false);
+  });
+
+  it('pivots under 20.1 when a Retiarius two hexes away also has the fighter in front', () => {
+    let state = startedMatch({count: 3, advancedGame: true});
+    const twoNorth = neighborInDirection(north, 0);
+    state = placeFacing(state, 'g1', origin, 0);
+    state = placeFacing(state, 'g2', south, 0);
+    state = withGladiator(state, 'g3', {
+      type: 'retiarius',
+      weapon: {kind: 'trident', held: true, dropped: false},
+      net: {held: true, dropped: false},
+      shield: {present: false, dropped: true},
+    });
+    state = placeFacing(state, 'g3', twoNorth, 3);
+    expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g2'), state.gladiators.find((entry) => entry.id === 'g1'), 1)).toBe(true);
+    expect(isInCombatFront(state.gladiators.find((entry) => entry.id === 'g3'), state.gladiators.find((entry) => entry.id === 'g1'), 2)).toBe(true);
+    const pivots = applyMultiOpponentPivots(state);
+    expect(pivots.find((entry) => entry.gladiatorId === 'g1')?.rule).toBe('20.1');
+  });
 });
+

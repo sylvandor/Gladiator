@@ -978,6 +978,19 @@ export const resolveNextCombatAttack = (state) => {
       });
       return;
     }
+    const defender = findGladiator(next, attack.defenderId);
+    if (!defender || !canAttackTarget(attacker, defender)) {
+      attack.cancelled = true;
+      attack.resolved = true;
+      next.log.push({
+        type: 'combatAttackCancelled',
+        attackerId: attack.attackerId,
+        area: attack.area,
+        subPhase: attack.subPhase,
+        rule: '18.2',
+      });
+      return;
+    }
     const event = resolveOneAttack(next, combatState, attack, rng, {
       deferMissPenalty: simultaneous,
       deferDamage: simultaneous,

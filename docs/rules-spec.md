@@ -9,6 +9,7 @@ This document is a paraphrased technical specification for implementing Avalon H
 3. **Play modes.** Support local hotseat (pass-the-device) and solo play against an AI opponent. Solo AI is local game-logic only, with zero paid LLM APIs. Until M10 the shipped game remains static, with no backend.
 4. **Scope order.** Build the Basic Game (1v1) first, then the Advanced Game (Retiarius, Moment of Truth, 3–4 players and teams), then the Campaign Game.
 5. **Architecture.** Keep a pure, serializable state-and-reducer rules engine with seeded-dice Vitest unit tests. The engine has zero DOM, canvas, or browser dependencies so the same code can run in the browser, in tests, and later on an M10 online-multiplayer backend. Canvas and UI stay layered on top of that engine.
+6. **Owning-campaign betting elimination.** The printed 22.x rules do not say what happens when a paired owner is eliminated during betting. Implementation decision: cancel that pairing and release every wager on it without charging anyone. If the campaign then ends under 22.8, end it. Otherwise return to pairing so the remaining owners roll again under 22.3.
 
 ## Contents (1981)
 
