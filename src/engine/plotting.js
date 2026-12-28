@@ -736,26 +736,7 @@ const resumeSecretPlottingAfterMissus = (state) => {
   next.missus = null;
   next.phaseStep = 'plot';
   next.combat = next.combat ?? null;
-  next.gladiators.forEach((gladiator) => {
-    if (!isLivingPlotter(gladiator)) {
-      next.plotting.locked[gladiator.id] = true;
-    }
-  });
-  if (allPlotsLocked(next)) {
-    return revealTurnPlots(next);
-  }
-  if (isSimultaneousSecretPlayMode(next)) {
-    next.plotting.stage = PLOTTING_STAGES.PLOTTING;
-    next.plotting.currentGladiatorId = null;
-    return next;
-  }
-  const currentId = next.plotting.currentGladiatorId;
-  const current = currentId ? findGladiator(next, currentId) : null;
-  if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
-    next.plotting.currentGladiatorId = nextUnlockedPlotter(next, currentId);
-  }
-  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
-  return next;
+  return reconcilePlottingAfterFighterRemoved(next);
 };
 
 export const continueAfterMissus = (state) => {

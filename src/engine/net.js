@@ -896,7 +896,13 @@ export const resumeNetEscapeAfterMissus = (state) => {
   if (state.netEscape.stage === 'drag') {
     Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
       const retiarius = findGladiator(state, id);
-      if (!retiarius || retiarius.alive === false || retiarius.leftArena) {
+      const targetId = state.netEscape.drag[id]?.targetId;
+      if (
+        !retiarius
+        || retiarius.alive === false
+        || retiarius.leftArena
+        || !trappedIds.has(targetId)
+      ) {
         delete state.netEscape.drag[id];
       }
     });
