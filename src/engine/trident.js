@@ -3,8 +3,8 @@ import {allocateDroppedItemId} from './droppedItems.js';
 import {neighborInDirection} from './hex.js';
 import {
   consumeHeldWeapon,
-  heldWeaponItem,
   holdsShield,
+  weaponInUse,
   weaponIsHeld,
 } from './possessions.js';
 
@@ -13,7 +13,7 @@ const spareWeaponHeld = (gladiator) => weaponIsHeld(gladiator?.spareWeapon);
 export const holdsNet = (gladiator) =>
   Boolean(gladiator?.net?.held && !gladiator.net?.dropped);
 
-export const isTrident = (gladiator) => heldWeaponItem(gladiator)?.kind === 'trident';
+export const isTrident = (gladiator) => weaponInUse(gladiator)?.kind === 'trident';
 
 export const tridentAttackCf = (attacker, cf) => {
   if (!isTrident(attacker)) {
@@ -46,7 +46,8 @@ const dropBrokenTrident = (state, attacker, rng) => {
     broken: true,
     damaged: true,
   });
-  const primaryIsTrident = attacker.weapon?.kind === 'trident' && weaponIsHeld(attacker.weapon);
+  const usingSpare = !weaponIsHeld(attacker.weapon) || Boolean(attacker.weapon?.useless);
+  const primaryIsTrident = attacker.weapon?.kind === 'trident' && weaponIsHeld(attacker.weapon) && !usingSpare;
   if (primaryIsTrident) {
     consumeHeldWeapon(attacker);
     if (!weaponIsHeld(attacker.weapon)) {
@@ -82,7 +83,7 @@ const dropBrokenTrident = (state, attacker, rng) => {
 };
 
 export const resolveTridentBreakCheck = (state, {attacker, defender, rng}) => {
-  const held = heldWeaponItem(attacker);
+  const held = weaponInUse(attacker);
   if (!held || held.kind !== 'trident') {
     return null;
   }

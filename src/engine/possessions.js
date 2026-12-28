@@ -20,6 +20,16 @@ export const heldWeaponItem = (gladiator) => {
   return null;
 };
 
+export const weaponInUse = (gladiator) => {
+  if (weaponIsUsable(gladiator?.weapon)) {
+    return gladiator.weapon;
+  }
+  if (weaponIsUsable(gladiator?.spareWeapon)) {
+    return gladiator.spareWeapon;
+  }
+  return heldWeaponItem(gladiator);
+};
+
 export const heldShieldItem = (gladiator) => {
   if (shieldIsHeld(gladiator?.shield)) {
     return gladiator.shield;
@@ -67,7 +77,7 @@ export const consumeHeldShield = (gladiator) => {
 };
 
 export const weaponRecoveredThisPhase = (gladiator) =>
-  Boolean(heldWeaponItem(gladiator)?.recoveredThisPhase);
+  Boolean(weaponInUse(gladiator)?.recoveredThisPhase);
 
 export const clearGladiatorRecoveredWeaponFlags = (gladiator) => {
   if (gladiator?.weapon?.recoveredThisPhase) {

@@ -255,7 +255,7 @@ export const netAttackModifiers = (state, attacker, target, kind) => {
   return modifiers;
 };
 
-const firstOpponentInFront = (state, attacker, range) => {
+const tossOpponentsInFront = (state, attacker, range) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== attacker.id
     && gladiator.alive !== false
@@ -267,7 +267,17 @@ const firstOpponentInFront = (state, attacker, range) => {
   inFront.sort((left, right) =>
     cubeDistance(attacker.position, left.position) - cubeDistance(attacker.position, right.position),
   );
-  return inFront[0] ?? null;
+  return inFront;
+};
+
+const firstOpponentInFront = (state, attacker, range) =>
+  tossOpponentsInFront(state, attacker, range)[0] ?? null;
+
+const chosenTossTarget = (state, attacker, targetId) => {
+  if (!targetId) {
+    return firstOpponentInFront(state, attacker, 3);
+  }
+  return tossOpponentsInFront(state, attacker, 3).find((target) => target.id === targetId) ?? null;
 };
 
 const swingTarget = (state, attacker) => {
@@ -558,7 +568,7 @@ export const resolvePendingNetAttacks = (state, rng) => {
 
     let target = null;
     if (kind === 'TN') {
-      target = firstOpponentInFront(state, attacker, 3);
+      target = chosenTossTarget(state, attacker, pending.targetId);
     } else if (kind === 'SN') {
       target = swingTarget(state, attacker);
     } else if (kind === 'LN') {
@@ -860,6 +870,39 @@ export const resolveNetEscapes = (state) => {
     return leaveNetEscapeWindow(next);
   }
   return next;
+};
+
+export const resumeNetEscapeAfterMissus = (state) => {
+  if (!needsNetEscapeWindow(state)) {
+    return leaveNetEscapeWindow(state);
+  }
+  state.phaseStep = 'netEscape';
+  if (!state.netEscape) {
+    return beginNetEscapeWindow(state);
+  }
+  const trappedIds = new Set(ensnaredGladiators(state).map((gladiator) => gladiator.id));
+  Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
+    if (!trappedIds.has(id)) {
+      delete state.netEscape.allocations[id];
+      delete state.netEscape.locked[id];
+    }
+  });
+  trappedIds.forEach((id) => {
+    state.netEscape.allocations[id] = state.netEscape.allocations[id] ?? {netFree: 0, locked: false};
+    state.netEscape.locked[id] = Boolean(state.netEscape.locked[id]);
+  });
+  if (state.netEscape.stage === 'drag') {
+    Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
+      const retiarius = findGladiator(state, id);
+      if (!retiarius || retiarius.alive === false || retiarius.leftArena) {
+        delete state.netEscape.drag[id];
+      }
+    });
+    if (Object.keys(state.netEscape.drag).length === 0) {
+      return leaveNetEscapeWindow(state);
+    }
+  }
+  return startNetEscapeAllocationTurn(state);
 };
 
 const leaveNetEscapeWindow = (state) => {
