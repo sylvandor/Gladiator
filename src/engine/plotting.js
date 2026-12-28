@@ -3,8 +3,92 @@ import {
   parseOrder,
   specialAllowedWith,
 } from './orders.js';
-import {orderConsumesAllowance, remainingAllowance, validateOrder} from './legality.js';
+import {orderConsumesAllowance, validateOrder} from './legality.js';
+import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {advancePhase, emptyTurnPlots, initializeMatchProgress, PHASES_PER_TURN} from './turn.js';
+
+const isProneReplotOrder = (notation) => {
+  try {
+    const order = parseOrder(notation);
+    return order.family === 'KN' || order.family === 'RO';
+  } catch {
+    return false;
+  }
+};
+
+export const allowedToWriteOrdersNow = (gladiator) =>
+  gladiator?.alive !== false
+  && gladiator?.conscious !== false
+  && (
+    Boolean(gladiator?.mustStumble)
+    || (gladiator?.phasesMovedThisTurn ?? 0) < maxPhasesThisTurn(gladiator)
+  );
+
+export const gladiatorsNeedingProneReplot = (state) => {
+  if (state.playMode !== PLAY_MODES.HOTSEAT || state.status === 'ended') {
+    return [];
+  }
+  if (state.phaseStep === 'combat') {
+    return [];
+  }
+  return livingPlotters(state).filter((gladiator) =>
+    (gladiator.posture ?? 'standing') === 'prone'
+    && !gladiator.ensnared
+    && allowedToWriteOrdersNow(gladiator)
+    && Boolean(state.plotting?.revealed)
+    && !isProneReplotOrder(plottedNotation(state, gladiator.id, state.phase)),
+  );
+};
+
+const isProneReplot = (state) => Boolean(state.plotting?.replot);
+
+const finishProneReplot = (state) => {
+  const next = state;
+  next.plotting.replot = null;
+  next.plotting.revealed = true;
+  next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
+  next.plotting.currentGladiatorId = null;
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'proneReplotCompleted',
+      turn: next.turn,
+      phase: next.phase,
+      rule: '15.7 / 13.1',
+    },
+  ];
+  return next;
+};
+
+const beginProneReplotIfNeeded = (state) => {
+  const needed = gladiatorsNeedingProneReplot(state);
+  if (needed.length === 0) {
+    return state;
+  }
+  const next = state;
+  const gladiatorIds = needed.map((gladiator) => gladiator.id);
+  next.plotting.replot = {
+    phase: next.phase,
+    gladiatorIds,
+  };
+  next.plotting.revealed = false;
+  next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  next.gladiators.forEach((gladiator) => {
+    next.plotting.locked[gladiator.id] = !gladiatorIds.includes(gladiator.id);
+  });
+  next.plotting.currentGladiatorId = gladiatorIds[0];
+  next.log = [
+    ...(next.log ?? []),
+    {
+      type: 'proneReplotStarted',
+      turn: next.turn,
+      phase: next.phase,
+      gladiatorIds,
+      rule: '15.7 / 13.1',
+    },
+  ];
+  return next;
+};
 
 export const PLAY_MODES = {
   SANDBOX: 'sandbox',
@@ -172,7 +256,7 @@ const assertHotseatPlotWindow = (state, gladiatorId) => {
   if (state.playMode !== PLAY_MODES.HOTSEAT) {
     throw new Error('Turn plotting is only available in hotseat mode.');
   }
-  if (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION) {
+  if (!isProneReplot(state) && (state.plotting.revealed || state.plotting.stage === PLOTTING_STAGES.RESOLUTION)) {
     throw new Error('Turn plots are locked for this turn.');
   }
   if (state.plotting.stage !== PLOTTING_STAGES.PLOTTING) {
@@ -254,7 +338,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
   const errors = [];
   const phases = [];
   let used = gladiator.phasesMovedThisTurn ?? 0;
-  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+  const allowance = turnMoveAllowance(gladiator);
+  const maxPhases = maxPhasesThisTurn(gladiator);
 
   if (!isLivingPlotter(gladiator)) {
     return {
@@ -266,8 +351,9 @@ export const validateTurnPlot = (state, gladiatorId) => {
     };
   }
 
-  const firstUnresolvedPhase = prepared.phase ?? 1;
-  for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
+  const firstPhase = prepared.phase ?? 1;
+  const lastPhase = isProneReplot(prepared) ? firstPhase : PHASES_PER_TURN;
+  for (let phase = firstPhase; phase <= lastPhase; phase += 1) {
     const notation = plottedNotation(prepared, gladiatorId, phase);
     let order;
     try {
@@ -296,8 +382,8 @@ export const validateTurnPlot = (state, gladiatorId) => {
       ) {
         phaseErrors.push('A stumble result must be plotted as S this phase (14.1).');
       }
-      if (orderConsumesAllowance(order, gladiator) && used >= allowance && order.family !== 'S') {
-        phaseErrors.push(`Movement allowance exhausted (${gladiator.moveAllowance} phases this turn).`);
+      if (orderConsumesAllowance(order, gladiator) && used >= maxPhases && order.family !== 'S') {
+        phaseErrors.push(`Movement allowance exhausted, including the one extra 16.4 phase (${allowance} + 1).`);
       }
     }
 
@@ -318,9 +404,9 @@ export const validateTurnPlot = (state, gladiatorId) => {
     }
   }
 
-  if (used > allowance) {
+  if (used > maxPhases) {
     errors.push(
-      `Turn plot uses ${used} movement phases, exceeding the allowance of ${allowance} (6.1).`,
+      `Turn plot uses ${used} movement phases, exceeding the allowance of ${allowance} plus one 16.4 phase.`,
     );
   }
 
@@ -336,7 +422,7 @@ export const validateTurnPlot = (state, gladiatorId) => {
 
 export const remainingTurnPlotAllowance = (state, gladiatorId) => {
   const gladiator = findGladiator(state, gladiatorId);
-  const allowance = Math.max(0, (gladiator.moveAllowance ?? 0) - (gladiator.lostMovementPhases ?? 0));
+  const allowance = turnMoveAllowance(gladiator);
   let used = gladiator.phasesMovedThisTurn ?? 0;
   const firstUnresolvedPhase = state.phase ?? 1;
   for (let phase = firstUnresolvedPhase; phase <= PHASES_PER_TURN; phase += 1) {
@@ -366,10 +452,19 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
 
   assertHotseatPlotWindow(next, gladiatorId);
 
+  if (isProneReplot(next) && phaseNumber !== next.phase) {
+    throw new Error(`Rewrite only Phase ${next.phase} as KN or RO after falling prone (15.7, 13.1).`);
+  }
+
   const gladiator = findGladiator(next, gladiatorId);
+  const recoverRequested = Boolean(orderInput && typeof orderInput === 'object' && orderInput.recover);
   const notation = orderInput == null || orderInput === ''
     ? ''
-    : (typeof orderInput === 'string' ? orderInput : parseOrder(orderInput).notation);
+    : (typeof orderInput === 'string'
+      ? orderInput
+      : (orderInput.notation ?? orderInput.order ?? (orderInput.family || orderInput.standard
+        ? parseOrder(orderInput).notation
+        : '')));
 
   if (notation) {
     let order;
@@ -391,6 +486,9 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
         error.validation = validation;
         throw error;
       }
+      if (isProneReplot(next) && !isProneReplotOrder(notation)) {
+        throw new Error('A prone gladiator must rewrite this phase as KN or RO (15.7, 13.1).');
+      }
     }
   } else if (phaseNumber === next.phase) {
     const validation = validateOrder(next, gladiator, '');
@@ -401,9 +499,12 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
     }
   }
 
-  next.plots[gladiatorId][phaseNumber] = notation
+  const parsed = notation ? parseOrder(notation) : null;
+  const storedNotation = parsed?.notation ?? '';
+  next.plots[gladiatorId][phaseNumber] = storedNotation
     ? {
-      notation,
+      notation: storedNotation,
+      recover: recoverRequested || parsed?.family === 'R',
       plottedAt: {turn: next.turn, phase: phaseNumber},
     }
     : null;
@@ -414,7 +515,7 @@ export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
       gladiatorId,
       turn: next.turn,
       phase: phaseNumber,
-      notation,
+      notation: storedNotation,
     },
   ];
   return next;
@@ -426,6 +527,9 @@ export const clearTurnPhaseOrder = (state, gladiatorId, phase) =>
 export const clearTurnPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
   assertHotseatPlotWindow(next, gladiatorId);
+  if (isProneReplot(next)) {
+    return plotTurnPhaseOrder(next, gladiatorId, next.phase, '');
+  }
   next.plots[gladiatorId] = emptyTurnPlots();
   next.log = [
     ...(next.log ?? []),
@@ -466,12 +570,24 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   next.log = [
     ...(next.log ?? []),
     {
-      type: 'turnPlotLocked',
+      type: isProneReplot(next) ? 'proneReplotLocked' : 'turnPlotLocked',
       gladiatorId,
       turn: next.turn,
-      rule: '4.2',
+      phase: next.phase,
+      notation: plottedNotation(next, gladiatorId, next.phase),
+      rule: isProneReplot(next) ? '15.7 / 13.1' : '4.2',
     },
   ];
+
+  if (isProneReplot(next)) {
+    const remainingId = (next.plotting.replot.gladiatorIds ?? []).find((id) => !next.plotting.locked[id]);
+    if (remainingId) {
+      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+      next.plotting.currentGladiatorId = remainingId;
+      return next;
+    }
+    return finishProneReplot(next);
+  }
 
   if (allPlotsLocked(next)) {
     return revealTurnPlots(next);
@@ -507,7 +623,7 @@ export const resolveNextPhase = (state) => {
     return current;
   }
   if (current.playMode === PLAY_MODES.HOTSEAT) {
-    if (!current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
+    if (current.plotting.replot || !current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
     }
   }
@@ -516,7 +632,11 @@ export const resolveNextPhase = (state) => {
     if (current.combat && current.combat.stage !== 'resolved') {
       return current;
     }
-    return advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
+    const advanced = advancePhase(current, {collisionChoices: current.collisionChoices ?? {}});
+    if (advanced.playMode === PLAY_MODES.HOTSEAT && advanced.status !== 'ended') {
+      return beginProneReplotIfNeeded(advanced);
+    }
+    return advanced;
   }
 
   let next = revealCurrentPhaseOrders(current);
@@ -537,6 +657,9 @@ export const resolveNextPhase = (state) => {
   if (next.playMode === PLAY_MODES.HOTSEAT && next.phaseStep === 'combat') {
     next.plotting.revealed = true;
   }
+  if (next.playMode === PLAY_MODES.HOTSEAT && next.status !== 'ended' && next.phaseStep !== 'combat') {
+    return beginProneReplotIfNeeded(next);
+  }
   return next;
 };
 
@@ -553,6 +676,7 @@ const SECRET_LOG_TYPES = new Set([
   'phaseOrderPlotted',
   'turnPlotCleared',
   'turnPlotLocked',
+  'proneReplotLocked',
   'combatAllocated',
   'combatAllocationLocked',
 ]);

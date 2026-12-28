@@ -3,10 +3,18 @@
 
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#8b1e1e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Gladiator">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>Gladiator</title>
 
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/x-icon" href="/img/favicon.ico">
+  <link rel="icon" type="image/svg+xml" href="/img/icon.svg">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
 
   <link rel="stylesheet" href="/css/main.css">
   <link rel="stylesheet" href="/css/die.css">
@@ -14,13 +22,17 @@
 </head>
 
 <body>
-  <header class="app-header">
-    <div>
-      <p class="eyebrow">Avalon Hill 1981</p>
-      <h1>Gladiator</h1>
-    </div>
-    <button type="button" id="new-match" hidden>New Match</button>
-  </header>
+  <div class="app-chrome">
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">Avalon Hill 1981</p>
+        <h1>Gladiator</h1>
+      </div>
+      <button type="button" id="new-match" hidden>New Match</button>
+    </header>
+
+    <div id="guided-step-root"></div>
+  </div>
 
   <div id="setup-root"></div>
 
@@ -91,9 +103,43 @@
         <button type="button" id="clear-order">No Movement</button>
         <button type="button" id="advance-phase" class="primary-btn">Advance Phase</button>
       </div>
+      <label class="recover-toggle" id="recover-toggle-wrap">
+        <input type="checkbox" id="attempt-recovery" data-testid="attempt-recovery" />
+        Attempt recovery this phase (12.61)
+      </label>
+      <p class="inline-helper" id="plot-helper">Tap a standard action, add specials if needed, then assign or plot the order. Recovery is optional: check Attempt recovery, or plot R. Leave it unchecked to kick or pass a dropped item. KN kneels or stands. Prone gladiators must plot KN or RO.</p>
       <p class="order-preview" id="order-preview">Draft: —</p>
       <p class="order-hint" id="order-hint" hidden></p>
     </section>
+
+    <div class="phase-actions" id="match-extra-actions">
+      <button type="button" id="surrender-match" data-testid="surrender-match">Surrender</button>
+      <button type="button" id="throw-weapon" data-testid="throw-weapon">Throw weapon</button>
+      <button type="button" id="throw-shield" data-testid="throw-shield">Throw shield</button>
+      <label class="throw-direction">Direction
+        <select id="throw-direction" data-testid="throw-direction">
+          <option value="1">1 Front</option>
+          <option value="2">2 Front-right</option>
+          <option value="3">3 Back-right</option>
+          <option value="4">4 Back</option>
+          <option value="5">5 Back-left</option>
+          <option value="6">6 Front-left</option>
+        </select>
+      </label>
+      <label class="throw-direction">Body area
+        <select id="throw-area" data-testid="throw-area">
+          <option value="1">1 Head</option>
+          <option value="2">2 Chest</option>
+          <option value="3">3 Groin</option>
+          <option value="4">4 Arms</option>
+          <option value="5">5 Legs</option>
+        </select>
+      </label>
+      <label class="throw-head">
+        <input type="checkbox" id="throw-at-head" data-testid="throw-at-head" />
+        Throw shield at head (12.51)
+      </label>
+    </div>
 
     <div class="match-layout">
       <div class="arena-panel">

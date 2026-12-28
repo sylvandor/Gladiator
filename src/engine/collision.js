@@ -14,6 +14,14 @@ import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
 import {finishMatch} from './damage.js';
 import {lookupWoundStun} from './tables.js';
+import {allocateDroppedItemId} from './droppedItems.js';
+import {
+  consumeHeldShield,
+  consumeHeldWeapon,
+  heldShieldItem,
+  holdsShield,
+  holdsWeapon,
+} from './possessions.js';
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
@@ -272,10 +280,11 @@ const preContactHex = (trace) => {
 };
 
 const shieldDrm = (gladiator) => {
-  if (!gladiator.shield?.present || gladiator.shield?.dropped) {
+  const shield = heldShieldItem(gladiator);
+  if (!shield || shield.ruined) {
     return {drm: numericDrm('noShield'), id: 'noShield'};
   }
-  if (gladiator.shield.size === 'large') {
+  if (shield.size === 'large') {
     return {drm: numericDrm('largeShield'), id: 'largeShield'};
   }
   return {drm: 0, id: null};
@@ -320,7 +329,7 @@ export const impactModifiers = (gladiator, trace, opponent, opponentTrace, colli
   if ((gladiator.posture ?? 'standing') === 'kneeling') {
     push('kneeling', numericDrm('kneeling'), drmById('kneeling').condition);
   }
-  if (trace.recovering) {
+  if (trace.recovering || gladiator.attemptedRecoveryThisPhase) {
     push('recover', numericDrm('recover'), drmById('recover').condition);
   }
   if (trace.stumbling) {
@@ -398,18 +407,20 @@ const dropCollisionItem = (state, gladiator, kind, rng) => {
     ? cloneHex(gladiator.position)
     : neighborInDirection(gladiator.position, facing, distance);
 
+  const heldShield = heldShieldItem(gladiator);
   state.droppedItems.push({
-    id: `item-${state.droppedItems.length + 1}`,
+    id: allocateDroppedItemId(state),
     kind,
     position,
     ownerId: gladiator.id,
+    ruined: kind === 'shield' ? Boolean(heldShield?.ruined) : false,
   });
 
-  if (kind === 'weapon' && gladiator.weapon) {
-    gladiator.weapon = {...gladiator.weapon, held: false, dropped: true};
+  if (kind === 'weapon') {
+    consumeHeldWeapon(gladiator);
   }
-  if (kind === 'shield' && gladiator.shield) {
-    gladiator.shield = {...gladiator.shield, present: false, dropped: true};
+  if (kind === 'shield') {
+    consumeHeldShield(gladiator);
   }
 
   state.log.push({
@@ -455,10 +466,10 @@ const applyStunResult = (state, defender, collisionDrm, rng) => {
     key: row.key,
   };
 
-  if (row.extra === 'weaponDrop' && defender.weapon?.held && !defender.weapon?.dropped) {
+  if (row.extra === 'weaponDrop' && holdsWeapon(defender)) {
     dropCollisionItem(state, defender, 'weapon', rng);
   }
-  if (row.extra === 'shieldDrop' && defender.shield?.present && !defender.shield?.dropped) {
+  if (row.extra === 'shieldDrop' && holdsShield(defender)) {
     dropCollisionItem(state, defender, 'shield', rng);
   }
   if (row.extra === 'prone' || availableCf(defender) <= 0) {

@@ -25,7 +25,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
+import {combatResolutionActorId, reactionTimerAction, recoverImpliedByNotation, restoredPlotAssignment, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   renderActionLog,
@@ -36,6 +36,9 @@ import {
   viewerState,
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
+import {renderGuidedStepBanner} from './guideView.js';
+
+let recoverDraft = false;
 
 const emptyDraftOrder = () => ({
   standard: null,
@@ -87,6 +90,7 @@ export const startApp = () => {
   const combatRoot = document.getElementById('combat-root');
   const actionLogRoot = document.getElementById('action-log-root');
   const victoryRoot = document.getElementById('victory-root');
+  const guidedRoot = document.getElementById('guided-step-root');
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
   const arenaControls = matchRoot.querySelector('.arena-controls');
@@ -94,6 +98,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let selectedIndex = 0;
+  let scrollLogSheet = false;
   let view = 'setup';
   let orderDraft = emptyDraftOrder();
   let selectedPhase = 1;
@@ -226,8 +231,9 @@ export const startApp = () => {
   };
 
   const syncSelectedToPlotter = () => {
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     const plotter = currentPlotter(game);
-    if (game.playMode === 'hotseat' && plotter) {
+    if (game.playMode === 'hotseat' && plotter && !combatResolving) {
       selectedIndex = game.gladiators.findIndex((gladiator) => gladiator.id === plotter.id);
     }
     if (selectedIndex < 0 || selectedIndex >= game.gladiators.length) {
@@ -257,17 +263,30 @@ export const startApp = () => {
       combatDraftOwner = null;
     }
 
+    if (game.plotting?.replot) {
+      selectedPhase = game.phase;
+    }
     renderModeBar(modeBarRoot, game);
     renderPrivacyCurtain(curtainRoot, game);
-    renderPlotStrip(plotStripRoot, game, selectedPhase);
+    renderPlotStrip(plotStripRoot, game, selectedPhase, recoverDraft);
+    const recoverToggle = document.getElementById('attempt-recovery');
+    if (recoverToggle) {
+      recoverToggle.checked = recoverDraft;
+    }
     renderResolutionBar(resolutionRoot, game);
     renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
     renderVictory(victoryRoot, game);
+    renderGuidedStepBanner(guidedRoot, game, 'match');
 
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
-    renderLogSheets(logRoot, visible, selectedIndex);
+    renderLogSheets(logRoot, visible, selectedIndex, {
+      pinSelected: combatResolving,
+      scrollSelected: scrollLogSheet,
+    });
+    scrollLogSheet = false;
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
       ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
@@ -296,9 +315,43 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || resolving || combatAllocating;
-    sandboxActions.hidden = hotseat;
-    gladiatorPicker.hidden = hotseat || combatAllocating;
+    arenaControls.hidden = handoff || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
+      fieldset.hidden = combatResolving;
+    });
+    ['plot-helper', 'order-preview'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.hidden = combatResolving;
+      }
+    });
+    const orderHint = document.getElementById('order-hint');
+    if (orderHint && combatResolving) {
+      orderHint.hidden = true;
+    }
+    const recoverWrap = document.getElementById('recover-toggle-wrap');
+    if (recoverWrap) {
+      recoverWrap.hidden = plotting || combatResolving;
+    }
+    const extraActions = document.getElementById('match-extra-actions');
+    const inCombatResolution = Boolean(game.combat?.revealed);
+    if (extraActions) {
+      extraActions.hidden = handoff || game.status === 'ended';
+    }
+    ['throw-weapon', 'throw-shield', 'throw-direction', 'throw-area', 'throw-at-head'].forEach((id) => {
+      const node = document.getElementById(id);
+      if (node) {
+        node.hidden = !inCombatResolution;
+        if (node.closest) {
+          const label = node.closest('label');
+          if (label) {
+            label.hidden = !inCombatResolution;
+          }
+        }
+      }
+    });
+    sandboxActions.hidden = hotseat || combatResolving;
+    gladiatorPicker.hidden = combatResolving ? false : (hotseat || combatAllocating);
     matchRoot.classList.toggle('is-handoff', handoff);
     matchRoot.classList.toggle('is-plotting', plotting);
     matchRoot.classList.toggle('is-resolving', resolving || Boolean(game.combat));
@@ -314,6 +367,7 @@ export const startApp = () => {
     showView();
     if (view === 'setup') {
       renderSetupView(setupRoot, draft);
+      renderGuidedStepBanner(guidedRoot, game, 'setup');
     } else {
       renderMatch();
     }
@@ -323,10 +377,12 @@ export const startApp = () => {
   };
 
   const selectGladiator = (index) => {
-    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution') {
+    const combatResolving = Boolean(game.combat?.revealed) && game.combat?.stage !== 'resolved';
+    if (game.playMode === 'hotseat' && game.plotting?.stage !== 'resolution' && !combatResolving) {
       return;
     }
     selectedIndex = index;
+    scrollLogSheet = true;
     orderDraft = emptyDraftOrder();
     showHint('');
     renderMatch();
@@ -335,6 +391,7 @@ export const startApp = () => {
   const applyGame = (next) => {
     game = next;
     orderDraft = emptyDraftOrder();
+    recoverDraft = false;
     showHint('');
     renderMatch();
   };
@@ -346,12 +403,17 @@ export const startApp = () => {
     }
     plotHistory.push({
       phase: selectedPhase,
-      previous: game.plots?.[gladiator.id]?.[selectedPhase]?.notation ?? '',
+      previous: game.plots?.[gladiator.id]?.[selectedPhase] ?? null,
     });
     try {
       applyGame(reduce(game, {
         type: 'PLOT_TURN_PHASE_ORDER',
-        payload: {gladiatorId: gladiator.id, phase: selectedPhase, notation},
+        payload: {
+          gladiatorId: gladiator.id,
+          phase: selectedPhase,
+          notation,
+          recover: recoverDraft || recoverImpliedByNotation(notation),
+        },
       }));
     } catch (error) {
       plotHistory.pop();
@@ -619,6 +681,28 @@ export const startApp = () => {
     renderMatch();
   });
 
+  const syncRecoverDraft = (checked) => {
+    recoverDraft = Boolean(checked);
+    const sandboxToggle = document.getElementById('attempt-recovery');
+    const plotToggle = document.getElementById('attempt-recovery-plot');
+    if (sandboxToggle) {
+      sandboxToggle.checked = recoverDraft;
+    }
+    if (plotToggle) {
+      plotToggle.checked = recoverDraft;
+    }
+  };
+
+  document.getElementById('attempt-recovery')?.addEventListener('change', (event) => {
+    syncRecoverDraft(event.target.checked);
+  });
+
+  plotStripRoot.addEventListener('change', (event) => {
+    if (event.target?.id === 'attempt-recovery-plot') {
+      syncRecoverDraft(event.target.checked);
+    }
+  });
+
   plotStripRoot.addEventListener('click', (event) => {
     const phaseButton = event.target.closest('[data-plot-phase]');
     if (phaseButton) {
@@ -653,10 +737,17 @@ export const startApp = () => {
       }
       selectedPhase = last.phase;
       try {
+        const restored = restoredPlotAssignment(last.previous);
         game = reduce(game, {
           type: 'PLOT_TURN_PHASE_ORDER',
-          payload: {gladiatorId: gladiator.id, phase: last.phase, notation: last.previous},
+          payload: {
+            gladiatorId: gladiator.id,
+            phase: last.phase,
+            notation: restored.notation,
+            recover: restored.recover,
+          },
         });
+        recoverDraft = restored.recover;
         orderDraft = emptyDraftOrder();
         showHint('');
         renderMatch();
@@ -808,7 +899,11 @@ export const startApp = () => {
     try {
       game = reduce(game, {
         type: 'PLOT_PHASE_ORDER',
-        payload: {gladiatorId: gladiator.id, notation},
+        payload: {
+          gladiatorId: gladiator.id,
+          notation,
+          recover: recoverDraft || recoverImpliedByNotation(notation),
+        },
       });
       showHint('');
       renderMatch();
@@ -835,6 +930,37 @@ export const startApp = () => {
     showHint('');
     renderMatch();
   });
+
+  const currentActorId = () => combatResolutionActorId(game, selectedGladiator()?.id);
+
+  document.getElementById('surrender-match')?.addEventListener('click', () => {
+    const gladiatorId = currentActorId();
+    if (!gladiatorId) {
+      return;
+    }
+    try {
+      applyGame(reduce(game, {type: 'SURRENDER', payload: {gladiatorId}}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  });
+
+  const throwItem = (kind) => {
+    const gladiatorId = currentActorId();
+    const direction = Number(document.getElementById('throw-direction')?.value ?? 1);
+    const area = Number(document.getElementById('throw-area')?.value ?? 2);
+    const atHead = Boolean(document.getElementById('throw-at-head')?.checked);
+    if (!gladiatorId) {
+      return;
+    }
+    try {
+      applyGame(reduce(game, {type: 'THROW_ITEM', payload: {gladiatorId, kind, direction, area, atHead}}));
+    } catch (error) {
+      showHint(error.message);
+    }
+  };
+  document.getElementById('throw-weapon')?.addEventListener('click', () => throwItem('weapon'));
+  document.getElementById('throw-shield')?.addEventListener('click', () => throwItem('shield'));
 
   document.getElementById('advance-phase').addEventListener('click', () => {
     try {

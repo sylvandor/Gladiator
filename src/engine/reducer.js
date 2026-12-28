@@ -23,8 +23,21 @@ import {
   dropItem,
   plotPhaseOrder,
 } from './turn.js';
+import {throwHeldItem} from './equipment.js';
+import {parseOrder} from './orders.js';
+import {voluntarySurrender} from './surrender.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
+
+const canonicalOrderNotation = (orderInput) => {
+  if (orderInput == null || orderInput === '') {
+    return '';
+  }
+  if (typeof orderInput === 'string') {
+    return orderInput;
+  }
+  return parseOrder(orderInput).notation;
+};
 
 export const reduce = (state, action) => {
   if (!action || typeof action.type !== 'string') {
@@ -37,7 +50,14 @@ export const reduce = (state, action) => {
     case 'REPLACE_STATE':
       return clone(action.payload);
     case 'PLOT_PHASE_ORDER':
-      return plotPhaseOrder(state, action.payload?.gladiatorId, action.payload?.order ?? action.payload?.notation);
+      return plotPhaseOrder(
+        state,
+        action.payload?.gladiatorId,
+        {
+          notation: action.payload?.order ?? action.payload?.notation ?? '',
+          recover: Boolean(action.payload?.recover),
+        },
+      );
     case 'CLEAR_PHASE_ORDER':
       return clearPhaseOrder(state, action.payload?.gladiatorId);
     case 'ADVANCE_PHASE':
@@ -55,7 +75,10 @@ export const reduce = (state, action) => {
         state,
         action.payload?.gladiatorId,
         action.payload?.phase,
-        action.payload?.order ?? action.payload?.notation ?? '',
+        {
+          notation: canonicalOrderNotation(action.payload?.order ?? action.payload?.notation ?? ''),
+          recover: Boolean(action.payload?.recover),
+        },
       );
     case 'CLEAR_TURN_PHASE_ORDER':
       return clearTurnPhaseOrder(state, action.payload?.gladiatorId, action.payload?.phase);
@@ -79,6 +102,10 @@ export const reduce = (state, action) => {
       return resolveCombatPhase(state);
     case 'DROP_ITEM':
       return dropItem(state, action.payload ?? {});
+    case 'THROW_ITEM':
+      return throwHeldItem(state, action.payload ?? {});
+    case 'SURRENDER':
+      return voluntarySurrender(state, action.payload?.gladiatorId);
     case 'MOVE_GLADIATOR': {
       const next = clone(state);
       const gladiator = findGladiator(next, action.payload?.gladiatorId);
@@ -125,6 +152,7 @@ export const createEmptyState = () => ({
   players: [],
   gladiators: [],
   droppedItems: [],
+  nextDroppedItemSeq: 0,
   plots: {},
   executed: {},
   pending: {recoveries: [], kicks: [], netActions: [], collisions: []},

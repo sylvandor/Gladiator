@@ -2,9 +2,26 @@ import {
   BODY_AREAS,
   classCountExceedsCounters,
   formatArmorPiece,
+  parseOrder,
   previewSetupGladiator,
   typeLabel,
 } from '../engine/index.js';
+
+export const recoverImpliedByNotation = (notation) => {
+  if (!notation) {
+    return false;
+  }
+  try {
+    return parseOrder(notation).family === 'R';
+  } catch {
+    return false;
+  }
+};
+
+export const restoredPlotAssignment = (plot) => ({
+  notation: plot?.notation ?? '',
+  recover: Boolean(plot?.recover),
+});
 
 export const PLAYER_COUNT_OPTIONS = [
   {value: 2, label: '2 Gladiators · Basic 1v1'},
@@ -100,6 +117,28 @@ export const victoryBannerHtml = (state) => {
       <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
     </section>
   `;
+};
+
+export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false} = {}) => {
+  const list = sheets ?? [];
+  if (!pinSelected) {
+    return list;
+  }
+  const selected = list.find((sheet) => sheet.index === selectedIndex);
+  if (!selected) {
+    return list;
+  }
+  return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
+};
+
+export const combatResolutionActorId = (state, selectedId) => {
+  if (state?.combat?.revealed && state.combat.stage !== 'resolved') {
+    return selectedId ?? state.gladiators?.[0]?.id ?? null;
+  }
+  if (state?.playMode === 'hotseat') {
+    return state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId ?? selectedId ?? null;
+  }
+  return selectedId ?? null;
 };
 
 export const reactionTimerAction = ({

@@ -1,4 +1,5 @@
 import {matchLogSheets} from '../engine/index.js';
+import {logSheetsForDisplay} from './format.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -83,7 +84,10 @@ const logSheetCard = (sheet, selected) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex) => {
-  const sheets = matchLogSheets(state);
+export const renderLogSheets = (root, state, selectedIndex, {pinSelected = false, scrollSelected = false} = {}) => {
+  const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
   root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex)).join('');
+  if (scrollSelected) {
+    root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
+  }
 };

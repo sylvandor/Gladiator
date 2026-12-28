@@ -27,7 +27,7 @@ This document is a paraphrased technical specification for implementing Avalon H
 12. Shield & Weapon Loss (12.1–12.72)  
 13. Kneeling (13.1–13.3)  
 14. Stumble (14.1–14.6)  
-15. Prone (15.1–15.6)  
+15. Prone (15.1–15.7)  
 16. Endurance (16.1–16.4)  
 **Advanced Game**  
 17. Use of the Net (17.1–17.9)  
@@ -124,7 +124,7 @@ Setup: after the log sheets are filled out, place the gladiators in the center o
 
 4.1 The game is played in turns. Each turn has eight phases. Each phase consists of movement, then combat.
 
-4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases.
+4.2 Turn Plot: at the start of a turn, each player secretly writes movement orders for all eight phases. If a gladiator falls prone mid-turn and later must write KN or RO (15.7), hotseat play pauses so that player can rewrite the current phase.
 
 Each phase, in order:
 
@@ -374,15 +374,15 @@ Each phase, in order:
 - 12.3 In both drop checks, attacking CFs are adjusted by the defending CFs on that body area. The adjustment may include positional-advantage CFs (8.2) and defender weakness (9.34). If the attack uses 2 CF against 3 defense CF, 1 is added to the drop roll instead of 2 being subtracted. Shield and weapon can both drop from the same attack if the result calls for both. Confirmed from printed 12.3.
 - 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
-- 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. Direction as 12.4. Distance: die − N, where N is the number of written actions. This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase.
-  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless thrown at an opponent's head.
-  - 12.52 A discarded weapon that lands in a gladiator's hex may hit. Normal positional advantage modifiers apply.
+- 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. The thrower picks the direction (12.41) and rolls a die for distance with no −1 modification (1981 12.5 / 12.42). This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase. Combat resolution begins after both sides lock and reveal allocations, so 12.53 defense CF can apply.
+  - 12.51 Discarded shield: Stun Severity Table with a −1 modification. A thrown shield has no effect unless it lands in a gladiator's hex and is thrown at that opponent's head. Head defense CF reduce the stun dice total (12.53).
+  - 12.52 A discarded weapon that lands in a gladiator's hex is attacked on the 0 column of the CRT. An undamaged trident uses column 5; a damaged trident uses column 0. Normal positional advantage modifiers apply to the dice roll. Defense CF on the announced body area still apply (12.53).
   - 12.53 Defense CF allocations to a body area still apply to a thrown weapon or shield even if that area was already attacked in the same phase.
-- 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by a gladiator in the same hex as the item, provided that hex is also occupied by an opposing gladiator? The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
-  - 12.61 Recovery may be attempted once per phase during movement if the gladiator is adjacent to or in the same hex as the item. Roll a die and add DRMs. A result of 0 or less succeeds.
+- 12.6 Shield & Weapon Recovery: a dropped or discarded shield, weapon, or net can be recovered by any gladiator adjacent to or in the same hex as the item, even if that hex is also occupied by an opposing gladiator. The item cannot be picked up if the gladiator already has a possession in each hand. A gladiator may never hold more than two items among net, weapons, and shields.
+  - 12.61 Recovery can be attempted once per phase at any time during movement if the gladiator is adjacent to or in the same hex as the item. The attempt is optional. An R move is a deliberate recovery attempt; other moves recover only when the player elects to try. Roll a die and add DRMs. A result of 0 or less succeeds.
   - **12.61 Recovery DRMs** (Tables card, verified): +3 opponent in hex with item; +2 opponent adjacent to item; +1 item is in an adjacent hex; +1 recovering gladiator is moving out of the hex he began the phase in; +1 Quick (Q) move this phase; +2 Charge this phase; +4 Stumble this phase; +4 collided before the recovery attempt this phase, cancels R move; +6 ensnared; +1 per current stun factor; +1 heavy; −1 light; −2 kneeling; −3 item is a net; −6 making an R standard move; −AG current Agility.
-  - 12.62 If recovery is attempted from the last hex occupied that phase, opponent position is based on that last hex.
-  - 12.63 A recovered item is not used until the next movement phase. An item recovered in a hex is not used to defend against attacks that phase. Attacks with a recovered weapon are halved, fractions rounded down in favor of the defender. There is no penalty to defensive use of a recovered weapon or shield to parry.
+  - 12.62 If recovery is attempted from the last hex occupied that phase, opponent position is based on that last hex. If recovery is attempted before moving into another hex, opponent position is the one most advantageous to the opponent at any point during the movement phase.
+  - 12.63 A recovered non-net weapon may be used in the same phase it is recovered, but attacks with it are halved, fractions rounded down in favor of the defender. There is no penalty to defensive use of a recovered weapon or shield to parry.
   - 12.64 A recovered weapon attacks at full effect on the phase after recovery.
 - 12.7 Kicking: a gladiator may kick if a (K) special move and direction were written. He must be in the same hex as the item, and must not have sidestepped backwards or moved directly backwards into that hex. Only one kick attempt per movement phase.
   - 12.71 Kicking a dropped item uses a die and modifiers. **12.7 Kicking Weapon/Shield: Distance: Die − N (# of written actions).**
@@ -411,8 +411,9 @@ Each phase, in order:
 - 15.3 A prone gladiator may not attack.
 - 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
 - 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
-- 15.6 A prone gladiator who cannot move this phase and is in the combat front of an adjacent opponent who can make any attack with a positive net attack advantage must surrender. In the Advanced Game, see 19, The Moment of Truth.
-- Rule 15.4 still halves prone defense. Question Box 18.3 does not override 15.4.
+- 15.6 A prone gladiator who is unable to move (the current phase is one in which he is not allowed to write movement orders) and is in the combat front of an adjacent opponent who can make any attack with a positive net attacker advantage after defense modification must surrender. Falling prone during a phase in which he was allowed to write orders does not by itself force surrender; if he survives that phase, 15.7 requires KN or RO next. A conscious prone gladiator who can still plot KN or RO is allowed to write movement orders. In the Advanced Game, see 19, The Moment of Truth.
+- 15.4 still halves prone defense. Errata 18.3 applies to trident attacks while the Retiarius holds the net, not to prone defense.
+- 15.7 If a prone gladiator survives the phase in which he fell, the next standard move he is allowed to write must be KN or RO (13.1). In hotseat play, if that later phase was pre-plotted as something other than KN or RO, resolution pauses and that player rewrites the current phase as KN or RO before it is revealed.
 
 ## 16. Endurance
 
@@ -420,6 +421,7 @@ Each phase, in order:
 - 16.2 Each gladiator checks for endurance CF loss at the start of each game turn beginning with the second turn.
 - 16.3 Roll a die, add the current turn number, and subtract CON. Modify by −1 for light and +1 for heavy. A result of 6 or greater loses one CF. Update Display 9.
   - **16.3 Endurance Loss**: (die + Turn #) − CON ≥ 6. Light −1, heavy +1.
+  - An endurance CF loss rechecks 9.36 consciousness when the gladiator has stun factors.
 - 16.4 A gladiator may exceed movement allowance for a turn by one phase. When checking endurance, add one to the current turn number. Movement allowance for the next turn is reduced by two phases.
 
 ## 17. Use of the Net (Advanced)

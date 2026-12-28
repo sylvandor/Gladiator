@@ -1,0 +1,138 @@
+import {
+  availableCombatFactors,
+  canAttackTarget,
+  holdsWeapon,
+  opponentOf,
+  remainingTurnPlotAllowance,
+} from '../engine/index.js';
+import {combatActor} from './combatView.js';
+import {currentPlotter} from './plotView.js';
+
+const nameOf = (gladiator) => gladiator?.name ?? 'Gladiator';
+
+export const guidedStepModel = (state, view = 'match') => {
+  if (view === 'setup' || state.status === 'empty' || !state.gladiators?.length) {
+    const start = typeof document !== 'undefined'
+      ? document.querySelector('[data-action="start-match"]')
+      : null;
+    const ready = Boolean(start && !start.disabled);
+    return {
+      step: 'Setup',
+      prompt: ready
+        ? 'Shields are verified. Tap Start Match to enter the arena.'
+        : 'Choose hotseat players, roll armor and traits, verify each shield, then tap Start Match.',
+      primary: '[data-action="start-match"]',
+    };
+  }
+  if (state.status === 'ended') {
+    const winner = state.victory?.winnerName ?? 'No winner';
+    return {
+      step: 'Match Over',
+      prompt: state.victory?.draw
+        ? 'No living gladiator remains. Tap Play Again to start a new match.'
+        : `${winner} wins. Tap Play Again to start a new match.`,
+      primary: '[data-action="play-again"]',
+    };
+  }
+
+  const hotseat = state.playMode === 'hotseat';
+  const plotHandoff = hotseat && state.plotting?.stage === 'handoff';
+  const combatHandoff = hotseat && (
+    state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
+  );
+  if (plotHandoff || combatHandoff) {
+    const gladiator = currentPlotter(state);
+    const replot = Boolean(state.plotting?.replot);
+    return {
+      step: replot ? 'Prone Rewrite' : 'Pass Device',
+      prompt: replot
+        ? `Pass the device to ${nameOf(gladiator)}, then tap Ready to rewrite Phase ${state.phase} as KN or RO.`
+        : `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
+      primary: combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
+    };
+  }
+
+  if (hotseat && state.plotting?.stage === 'plotting') {
+    const gladiator = currentPlotter(state);
+    if (state.plotting?.replot) {
+      return {
+        step: `Rewrite Phase ${state.phase}`,
+        prompt: `${nameOf(gladiator)} fell prone and survived. Rewrite Phase ${state.phase} as KN (Kneel) or RO with a direction, then tap Lock In KN / RO.`,
+        primary: '#lock-plot',
+      };
+    }
+    const allowance = remainingTurnPlotAllowance(state, gladiator.id);
+    return {
+      step: `Plot Turn ${state.turn}`,
+      prompt: `${nameOf(gladiator)}: pick up to ${allowance.allowance} actions across Phases 1–8 (one extra 16.4 phase is allowed), then tap Lock In Plot.`,
+      primary: '#lock-plot',
+    };
+  }
+
+  if (state.phaseStep === 'combat' && state.combat) {
+    if (state.combat.stage === 'resolved') {
+      return {
+        step: `Resolve Phase ${state.phase}/8`,
+        prompt: 'Combat is resolved. You may still throw a held weapon or shield, then tap Continue to next phase.',
+        primary: '#combat-continue',
+      };
+    }
+    if (state.combat.revealed) {
+      return {
+        step: `Resolve Phase ${state.phase}/8`,
+        prompt: 'Allocations are revealed. You may throw a held weapon or shield, then tap Resolve attacks to run the Attack Sequence Chart.',
+        primary: '#combat-resolve',
+      };
+    }
+    const actor = combatActor(state);
+    const pool = actor ? availableCombatFactors(state, actor.id) : {available: 0, positional: 0, zeroCfAttackOnly: false};
+    const opponent = actor ? opponentOf(state, actor.id) : null;
+    const canAttack = actor ? canAttackTarget(actor, opponent) : false;
+    const bonus = pool.zeroCfAttackOnly && pool.positional > 0
+      ? ` Your +${pool.positional} positional bonus must go to Attack.`
+      : '';
+    const unarmed = actor && !holdsWeapon(actor)
+      ? ' You have no weapon, so you cannot attack (12.2).'
+      : '';
+    return {
+      step: 'Combat Allocation',
+      prompt: canAttack
+        ? `${nameOf(actor)}: Engaged! Split your ${pool.available} CFs between Attack target(s) and Defense.${bonus}${pool.zeroCfAttackOnly ? ' Positional CFs at 0 CF are attack-only.' : ''}`
+        : `${nameOf(actor)}: allocate CFs to Defense this phase.${unarmed}`,
+      primary: '#combat-lock',
+    };
+  }
+
+  if (hotseat && state.plotting?.stage === 'resolution') {
+    return {
+      step: `Resolve Phase ${state.phase}/8`,
+      prompt: `Orders are locked. Tap Resolve Next Phase to run movement, recovery, kicks, and combat for phase ${state.phase}.`,
+      primary: '#resolve-phase',
+    };
+  }
+
+  return {
+    step: `Phase ${state.phase}/8`,
+    prompt: 'Sandbox: choose a gladiator, plot this phase, then tap Advance Phase. Use R to recover a nearby item and (K#) to kick.',
+    primary: '#advance-phase',
+  };
+};
+
+export const renderGuidedStepBanner = (root, state, view = 'match') => {
+  if (!root) {
+    return;
+  }
+  const model = guidedStepModel(state, view);
+  root.hidden = false;
+  root.innerHTML = `
+    <section class="guided-step" data-testid="guided-step" aria-live="polite">
+      <span class="guided-step__pill" data-testid="guided-step-pill">${model.step}</span>
+      <p class="guided-step__prompt" data-testid="guided-step-prompt">${model.prompt}</p>
+    </section>
+  `;
+  document.querySelectorAll('.is-guided').forEach((node) => node.classList.remove('is-guided'));
+  const primary = model.primary ? document.querySelector(model.primary) : null;
+  if (primary) {
+    primary.classList.add('is-guided');
+  }
+};

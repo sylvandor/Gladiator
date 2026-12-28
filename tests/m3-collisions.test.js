@@ -413,7 +413,7 @@ describe('full phase resolution and serialization', () => {
   it('ends the match when a standing gladiator collides with a prone non-rolling opponent (7.4)', () => {
     let state = startedMatch(['medium', 'medium']);
     state = placeFacing(state, 'g1', origin, 3);
-    state = placeFacing(state, 'g2', south, 0, {posture: 'prone'});
+    state = placeFacing(state, 'g2', south, 0, {posture: 'prone', phasesMovedThisTurn: 6});
     state = plotAndMove(state, {g1: 'F', g2: ''});
     expect(state.status).toBe('ended');
     expect(state.victory?.winnerId).toBe('g1');

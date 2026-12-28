@@ -90,6 +90,7 @@ export const createGladiator = ({
       kind: type === 'retiarius' ? 'trident' : 'sword',
       held: true,
       dropped: false,
+      recoveredThisPhase: false,
     },
     net: {
       held: type === 'retiarius',
@@ -98,6 +99,7 @@ export const createGladiator = ({
     endurance: {
       losses: 0,
       exceededAllowance: false,
+      allowancePenalty: 0,
     },
     phasesMovedThisTurn: 0,
     mustStumble: false,

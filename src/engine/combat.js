@@ -17,9 +17,11 @@ import {
   swordCombatFront,
 } from './frontage.js';
 import {applyCrtDamage, finishMatch} from './damage.js';
+import {holdsWeapon, weaponRecoveredThisPhase} from './possessions.js';
 import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
+import {maxPhasesThisTurn} from './endurance.js';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -97,6 +99,9 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (defender.posture === 'kneeling' && area === 5) {
     next = halfInFavorOfDefender(next);
   }
+  if (weaponRecoveredThisPhase(attacker)) {
+    next = halfInFavorOfDefender(next);
+  }
   return next;
 };
 
@@ -140,19 +145,36 @@ const beginHotseatCombat = (state) => {
 
 const legalAttackCf = (available) => (available === 1 ? 1 : Math.floor(available / 2));
 
+const unableToWriteMovementOrders = (defender) => {
+  if (defender.conscious === false) {
+    return true;
+  }
+  // 15.6 / 15.7: falling prone this phase does not by itself bar orders.
+  // Surrender applies only when this phase is one in which he could not write
+  // movement orders, such as unconsciousness or an exhausted allowance.
+  if (defender.allowedToWriteOrdersThisPhase === false) {
+    return true;
+  }
+  if (defender.allowedToWriteOrdersThisPhase === true) {
+    return false;
+  }
+  return (defender.phasesMovedThisTurn ?? 0) >= maxPhasesThisTurn(defender);
+};
+
 const applyHelplessProneSurrender = (state) => {
   const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
   for (const defender of living) {
-    // Combat starts after movement. A gladiator who is still prone cannot move
-    // again until the next movement phase (15.2), including leftover turn allowance.
-    if (defender.posture !== 'prone') {
+    // 15.6: unable to move means this phase is one in which he is not allowed
+    // to write movement orders. A conscious prone gladiator who could still
+    // plot KN or RO is not forced to surrender.
+    if (defender.posture !== 'prone' || !unableToWriteMovementOrders(defender)) {
       continue;
     }
     const opponent = living.find((gladiator) =>
       gladiator.id !== defender.id
       && isCombatCapable(gladiator)
       && gladiator.posture !== 'prone'
-      && gladiator.weapon?.held
+      && holdsWeapon(gladiator)
       && gladiator.position
       && defender.position
       && cubeDistance(gladiator.position, defender.position) === 1
@@ -189,12 +211,34 @@ export const beginCombatPhase = (state) => {
   next.phaseStep = 'combat';
   const preview = detectEngagements(next);
   if (preview.length === 0) {
+    next.combat = {
+      stage: 'revealed',
+      engagements: [],
+      rotations: [],
+      allocations: {},
+      locked: {},
+      revealed: true,
+      currentGladiatorId: null,
+      results: [],
+      attacks: [],
+      cfLosses: [],
+      cancelledAttacks: {},
+      offBalance: {},
+      defense: {},
+    };
+    if (next.playMode === 'hotseat') {
+      next.plotting = {
+        ...(next.plotting ?? {}),
+        stage: 'resolution',
+        revealed: true,
+        currentGladiatorId: null,
+      };
+    }
     next.log = [
       ...(next.log ?? []),
-      {type: 'combatSkipped', rule: '8.11 / 8.1', reason: 'No engaged adjacent gladiators.'},
+      {type: 'combatThrowWindow', rule: '12.5', reason: 'No melee engagement; throws remain available during combat resolution.'},
     ];
-    next.combat = null;
-    return {state: next, skipped: true};
+    return {state: next, skipped: false};
   }
 
   const {engagements, rotations} = applyCombatRotations(next);
@@ -670,12 +714,12 @@ export const resolveNextCombatAttack = (state) => {
   const deferredMisses = [];
   group.forEach((attack) => {
     attack.simultaneous = simultaneous;
-    const attacker = next.gladiators.find((gladiator) => gladiator.id === attack.attackerId);
+    const attacker = findGladiator(next, attack.attackerId);
     const attackerUnable = !attacker
       || attacker.alive === false
       || attacker.conscious === false
       || attacker.posture === 'prone';
-    if (attack.cancelled || currentAttackCf(attack) <= 0 || attackerUnable) {
+    if (attack.cancelled || currentAttackCf(attack) <= 0 || attackerUnable || !holdsWeapon(attacker)) {
       attack.cancelled = true;
       attack.resolved = true;
       next.log.push({
@@ -683,7 +727,7 @@ export const resolveNextCombatAttack = (state) => {
         attackerId: attack.attackerId,
         area: attack.area,
         subPhase: attack.subPhase,
-        rule: attackerUnable ? '9.36 / 15.3' : '8.461',
+        rule: attackerUnable ? '9.36 / 15.3' : (holdsWeapon(attacker) ? '8.461' : '12.5 / 12.2'),
       });
       return;
     }

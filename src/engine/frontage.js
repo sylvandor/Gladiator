@@ -4,6 +4,7 @@ import {
   facingToward,
   neighborInDirection,
 } from './hex.js';
+import {holdsWeapon} from './possessions.js';
 
 const normalizeFacing = (facing) => ((facing % 6) + 6) % 6;
 
@@ -56,6 +57,9 @@ export const canAttackTarget = (attacker, defender) => {
     return false;
   }
   if (attacker.ensnared) {
+    return false;
+  }
+  if (!holdsWeapon(attacker)) {
     return false;
   }
   return isInCombatFront(attacker, defender, attackRangeFor(attacker));

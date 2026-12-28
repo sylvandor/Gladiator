@@ -14,7 +14,7 @@
   "weaponDrop": "[(3 dice - ST) - NAA] - Arm CF loss <= 0",
   "shieldDrop": "(3 dice - ST) - NAA <= 0; NAA = Net Attacker Advantage",
   "dropLocation": "Direction: 1 = Front; others clockwise. Distance: Die - 1",
-  "throwing": "To hit: Die = Distance",
+  "throwing": "Direction chosen; distance = die roll with no -1 (12.5). Weapon in occupied hex: CRT; shield: Stun table -1 vs head.",
   "kicking": {
     "distance": "Die - N (# of written actions)",
     "success": "positive total moves the object that many hexes",

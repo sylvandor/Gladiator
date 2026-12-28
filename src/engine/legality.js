@@ -4,25 +4,12 @@ import {
   parseOrder,
   specialAllowedWith,
 } from './orders.js';
-
-const handsInUse = (gladiator) => {
-  let count = 0;
-  if (gladiator.weapon?.held && !gladiator.weapon?.dropped) {
-    count += 1;
-  }
-  if (gladiator.shield?.present && !gladiator.shield?.dropped) {
-    count += 1;
-  }
-  if (gladiator.net?.held && !gladiator.net?.dropped) {
-    count += 1;
-  }
-  return count;
-};
+import {handsInUse} from './equipment.js';
+import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 
 export const remainingAllowance = (gladiator) => {
-  const lost = gladiator.lostMovementPhases ?? 0;
   const used = gladiator.phasesMovedThisTurn ?? 0;
-  return Math.max(0, (gladiator.moveAllowance ?? 0) - lost - used);
+  return Math.max(0, turnMoveAllowance(gladiator) - used);
 };
 
 export const itemsRecoverableBy = (state, gladiator) =>
@@ -71,6 +58,14 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
   if (order.empty) {
     if (gladiator.mustStumble && !prone) {
       errors.push('A stumbling gladiator must plot S, even if movement allowance is exhausted.');
+    }
+    const posture = gladiator.posture ?? 'standing';
+    const used = gladiator.phasesMovedThisTurn ?? 0;
+    const canWriteMove = gladiator.conscious !== false
+      && gladiator.alive !== false
+      && (used < maxPhasesThisTurn(gladiator) || gladiator.mustStumble);
+    if (posture === 'prone' && canWriteMove && !gladiator.ensnared) {
+      errors.push('A prone gladiator must plot KN or RO (13.1, 15.7).');
     }
     return {ok: errors.length === 0, errors, order, consumesAllowance: false};
   }
@@ -181,9 +176,9 @@ export const validateOrder = (state, gladiator, orderInput, {allowIllegal = fals
     }
   }
 
-  const allowanceLeft = remainingAllowance(gladiator);
-  if (consumesAllowance(order, gladiator) && allowanceLeft <= 0 && order.family !== 'S') {
-    errors.push(`Movement allowance exhausted (${gladiator.moveAllowance} phases this turn).`);
+  const used = gladiator.phasesMovedThisTurn ?? 0;
+  if (consumesAllowance(order, gladiator) && used >= maxPhasesThisTurn(gladiator) && order.family !== 'S') {
+    errors.push(`Movement allowance exhausted, including the one extra 16.4 phase (${turnMoveAllowance(gladiator)} + 1).`);
   }
 
   void allowIllegal;

@@ -62,6 +62,7 @@ export {
   applyTurn,
   findGladiator,
   previewOrderGeometry,
+  poseAtKick,
   executeOrderOnGladiator,
   movementDistance,
 } from './movement.js';
@@ -117,6 +118,8 @@ export {
   revealCurrentPhaseOrders,
   resolveNextPhase,
   getRedactedStateForPlayer,
+  allowedToWriteOrdersNow,
+  gladiatorsNeedingProneReplot,
 } from './plotting.js';
 export {
   GLADIATOR_COLORS,
@@ -176,6 +179,7 @@ export {
   acknowledgeCombatHandoff,
   resolveCombatPhase,
   resolveNextCombatAttack,
+  prepareCombatSequence,
   applyCombatCfLoss,
   applyCombatCfLossDuringPhase,
   attackSubPhases,
@@ -198,6 +202,27 @@ export {
   resolveWoundCheck,
   shieldBoxes,
 } from './damage.js';
+export {
+  holdsWeapon,
+  holdsShield,
+  weaponRecoveredThisPhase,
+} from './possessions.js';
+export {
+  handsInUse,
+  dropHeldItem,
+  recoveryModifiers,
+  attemptRecovery,
+  resolveKicks,
+  resolveRecoveries,
+  throwHeldItem,
+  voluntaryDropItem,
+} from './equipment.js';
+export {
+  turnMoveAllowance,
+  maxPhasesThisTurn,
+  applyEnduranceAtTurnStart,
+} from './endurance.js';
+export {voluntarySurrender} from './surrender.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {tables} from '../data/index.js';

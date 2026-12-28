@@ -15,6 +15,12 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   color: var(--ink);
@@ -46,6 +52,13 @@ select {
   font: inherit;
 }
 
+.app-chrome {
+  position: sticky;
+  top: 0;
+  z-index: 45;
+  background: #fbf6ec;
+}
+
 .app-header {
   display: flex;
   justify-content: space-between;
@@ -53,10 +66,7 @@ select {
   gap: 1rem;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--line);
-  background: rgba(251, 246, 236, 0.92);
-  position: sticky;
-  top: 0;
-  z-index: 5;
+  background: #fbf6ec;
 }
 
 .app-header h1,
@@ -91,6 +101,86 @@ select {
   border-radius: 999px;
   padding: 0.45rem 0.9rem;
   cursor: pointer;
+  min-height: 40px;
+  min-width: 40px;
+}
+
+.is-guided {
+  box-shadow: 0 0 0 3px rgba(196, 163, 90, 0.85);
+}
+
+.guided-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0.55rem 1.25rem 0.7rem;
+  padding: 0.7rem 0.9rem;
+  background: #fffaf0;
+  border: 1px solid var(--gold);
+  border-radius: 14px;
+}
+
+.guided-step__pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.2rem 0.75rem;
+  border-radius: 999px;
+  background: var(--crimson);
+  color: #fff;
+  font-family: Helvetica, Arial, sans-serif;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.guided-step__prompt,
+.inline-helper,
+.throw-direction {
+  margin: 0;
+  color: var(--ink);
+}
+
+.inline-helper {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+#guided-step-root {
+  background: #fbf6ec;
+}
+
+.arena-controls select,
+.seed-panel input,
+.setup-card input,
+.setup-card select,
+.combat-row input,
+#throw-direction,
+#throw-area {
+  min-height: 40px;
+}
+
+.reaction-toggle {
+  min-height: 40px;
+}
+
+.reaction-toggle input,
+.throw-head input {
+  width: 40px;
+  height: 40px;
+}
+
+.throw-head,
+.recover-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
+}
+
+.recover-toggle input {
+  width: 40px;
+  height: 40px;
 }
 
 .primary-btn,
@@ -172,6 +262,10 @@ select {
 .seed-panel summary {
   cursor: pointer;
   color: var(--muted);
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0.35rem 0;
 }
 
 .seed-panel label,
@@ -717,7 +811,8 @@ select {
 }
 
 .combat-stepper button {
-  min-width: 2rem;
+  min-width: 40px;
+  min-height: 40px;
 }
 
 .combat-meta,
@@ -737,6 +832,8 @@ select {
 
 .combat-row input {
   width: 3.2rem;
+  min-width: 40px;
+  min-height: 40px;
   margin-left: 0.3rem;
 }
 
@@ -808,6 +905,18 @@ select {
   #match-root {
     padding-left: 0.8rem;
     padding-right: 0.8rem;
+  }
+
+  .guided-step {
+    margin-left: 0.8rem;
+    margin-right: 0.8rem;
+  }
+
+  .action-grid button,
+  .phase-actions button,
+  .plot-cell,
+  .combat-stepper button {
+    min-height: 44px;
   }
 
   .arena-panel canvas {
