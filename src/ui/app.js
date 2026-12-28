@@ -751,6 +751,7 @@ export const startApp = () => {
     setOnlineViewerId(null);
     writeRoomQuery(null);
     campaign = envelope.campaign ?? null;
+    campaignError = '';
     campaignSetup = envelope.campaignSetup ?? campaignSetup;
     game = envelope.match ?? createEmptyState();
     selectedIndex = envelope.selectedIndex ?? 0;
@@ -984,6 +985,7 @@ export const startApp = () => {
     }
     if (action === 'start-campaign-experience' || action === 'start-campaign-owning') {
       campaign = null;
+      campaignError = '';
       campaignSetup = {
         mode: action === 'start-campaign-owning' ? 'owning' : 'experience',
         playerCount: 2,
@@ -1939,6 +1941,7 @@ export const startApp = () => {
       return;
     }
     game = createEmptyState();
+    campaignError = '';
     view = 'campaign';
     persistAutosave();
     render({scrollTop: true});
@@ -2044,6 +2047,7 @@ export const startApp = () => {
         });
         campaign = resolveCampaignAuction(campaign);
       } else if (action === 'launch-match') {
+        campaignError = '';
         launchCampaignMatch();
         return;
       }
