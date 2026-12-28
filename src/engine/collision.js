@@ -27,6 +27,30 @@ import {
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
+const leftHexThisPhase = (trace) => {
+  if (!trace) {
+    return false;
+  }
+  if (trace.originalLeftHex != null) {
+    return Boolean(trace.originalLeftHex);
+  }
+  if (trace.originalStart && trace.originalEnd) {
+    return !cubeEquals(trace.originalStart, trace.originalEnd);
+  }
+  return Boolean(trace.leftHex);
+};
+
+const lastMovementKindForProne = (trace, displaced) => {
+  if (displaced) {
+    return 'backward';
+  }
+  if (!leftHexThisPhase(trace)) {
+    return null;
+  }
+  const kind = trace.kind ?? null;
+  return kind === 'none' ? null : kind;
+};
+
 const drmById = (id) => collision.drms.find((entry) => entry.id === id);
 
 const numericDrm = (id) => {
@@ -275,7 +299,7 @@ const preContactHex = (trace) => {
   if (!trace) {
     return null;
   }
-  if (trace.leftHex) {
+  if (leftHexThisPhase(trace)) {
     return cloneHex(trace.originalLastHexBeforeEnd ?? trace.lastHexBeforeEnd ?? trace.start);
   }
   return cloneHex(trace.originalStart ?? trace.start ?? null);
@@ -442,18 +466,20 @@ const clearPendingStumbleWhenProne = (gladiator) => {
   }
 };
 
-const applyProne = (gladiator, lastKind) => {
+const applyProne = (gladiator, lastKind, movementFacing = null) => {
   gladiator.posture = 'prone';
   clearPendingStumbleWhenProne(gladiator);
+  const baseFacing = movementFacing ?? gladiator.facing;
   if (lastKind === 'backward' || lastKind === 'sidestepBackward') {
+    gladiator.facing = baseFacing;
     return;
   }
   if (lastKind === 'forward' || lastKind === 'sidestepForward') {
-    gladiator.facing = oppositeFacing(gladiator.facing);
+    gladiator.facing = oppositeFacing(baseFacing);
   }
 };
 
-const applyStunResult = (state, defender, collisionDrm, rng) => {
+const applyStunResult = (state, defender, collisionDrm, rng, lastKind = null, movementFacing = null) => {
   const rolls = rollDice(2, rng);
   const total = rolls[0] + rolls[1] + collisionDrm;
   const row = lookupWoundStun(total);
@@ -475,7 +501,7 @@ const applyStunResult = (state, defender, collisionDrm, rng) => {
     dropCollisionItem(state, defender, 'shield', rng);
   }
   if (row.extra === 'prone' || availableCf(defender) <= 0) {
-    applyProne(defender, null);
+    applyProne(defender, lastKind, movementFacing);
     if (availableCf(defender) <= 0) {
       defender.conscious = false;
     }
@@ -630,7 +656,6 @@ const occupyHex = (state, traces, gladiatorId, hex) => {
     if (!trace.path.some((step) => cubeEquals(step, hex))) {
       trace.path = [...trace.path, cloneHex(hex)];
     }
-    trace.leftHex = !cubeEquals(trace.end, trace.start);
     trace.lastHexBeforeEnd = cloneHex(trace.path[trace.path.length - 2] ?? trace.start);
   }
 };
@@ -683,8 +708,8 @@ const separateProneCollisionPair = (state, traces, collision, proneEntry, otherE
     return;
   }
   const contested = cloneHex(prone.position);
-  const otherMoved = Boolean(otherEntry.trace?.leftHex) && !cubeEquals(otherEntry.trace.start, contested);
-  const proneMoved = Boolean(proneEntry.trace?.leftHex) && !cubeEquals(proneEntry.trace.start, contested);
+  const otherMoved = leftHexThisPhase(otherEntry.trace) && !cubeEquals(otherEntry.trace.originalStart ?? otherEntry.trace.start, contested);
+  const proneMoved = leftHexThisPhase(proneEntry.trace) && !cubeEquals(proneEntry.trace.originalStart ?? proneEntry.trace.start, contested);
   if (otherMoved) {
     const dest = firstEmptyHex(
       state,
@@ -785,7 +810,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const choice = choices?.[collision.id] ?? choices?.[attacker.id] ?? choices?.default ?? 'occupy';
   const attackerMoved = collision.forcedEntry
     ? !cubeEquals(attackerEntry, contested)
-    : attackerTrace.leftHex && !cubeEquals(attackerEntry, contested);
+    : leftHexThisPhase(attackerTrace) && !cubeEquals(attackerEntry, contested);
 
   occupyHex(state, traces, attacker.id, contested);
   occupyHex(state, traces, defender.id, contested);
@@ -827,7 +852,15 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   faceEachOther(state, attacker.id, defender.id);
 
   const collisionDrm = attackerImpact.impactFactor - defenderImpact.impactFactor;
-  const stun = applyStunResult(state, defender, collisionDrm, rng);
+  const defenderDisplaced = !cubeEquals(defender.position, contested);
+  const stun = applyStunResult(
+    state,
+    defender,
+    collisionDrm,
+    rng,
+    lastMovementKindForProne(defenderTrace, defenderDisplaced),
+    defenderTrace?.endFacing ?? defender.facing,
+  );
 
   const event = {
     type: 'collisionResolved',
@@ -853,7 +886,6 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   state.log.push(event);
 
   const stumble = checkCollisionStumble(state, defender, rng);
-  const defenderDisplaced = !cubeEquals(defender.position, contested);
   const forcedHexes = defenderDisplaced
     ? Math.max(1, cubeDistance(contested, defender.position))
     : 0;
@@ -949,6 +981,7 @@ export const resolveCollisions = (state, traces, rng, choices = {}) => {
     trace.originalEnd = cloneHex(trace.end);
     trace.originalPath = trace.path.map(cloneHex);
     trace.originalLastHexBeforeEnd = cloneHex(trace.lastHexBeforeEnd);
+    trace.originalLeftHex = Boolean(trace.leftHex) || !cubeEquals(trace.start, trace.end);
     const gladiator = findGladiator(state, trace.gladiatorId);
     if (gladiator) {
       gladiator.position = cloneHex(trace.end);

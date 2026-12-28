@@ -1,4 +1,4 @@
-import {previewOrderGeometry} from '../engine/index.js';
+import {poseAfterEarlierPlots, previewOrderGeometry} from '../engine/index.js';
 import {
   arenaShowCoords,
   gladiatorAtCanvasPoint as hitGladiator,
@@ -27,14 +27,29 @@ const notationFromDraft = (draft) => {
   return tokens.join('');
 };
 
-const pathPreviewFor = (state, selectedIndex, orderDraft) => {
+const secretPlotting = (state) =>
+  (state?.playMode === 'hotseat' || state?.playMode === 'solo' || state?.playMode === 'online')
+  && !state?.plotting?.revealed;
+
+export const previewPoseForPhase = (state, gladiator, selectedPhase) => {
+  if (!gladiator) {
+    return null;
+  }
+  if (!secretPlotting(state) || !selectedPhase || Number(selectedPhase) <= 1) {
+    return {position: gladiator.position, facing: gladiator.facing};
+  }
+  return poseAfterEarlierPlots(gladiator, state.plots?.[gladiator.id], selectedPhase);
+};
+
+export const pathPreviewFor = (state, selectedIndex, orderDraft, selectedPhase = 1) => {
   const gladiator = state.gladiators?.[selectedIndex];
   const notation = notationFromDraft(orderDraft);
   if (!gladiator?.position || !notation) {
     return [];
   }
   try {
-    return previewOrderGeometry(gladiator, notation).path ?? [];
+    const pose = previewPoseForPhase(state, gladiator, selectedPhase) ?? gladiator;
+    return previewOrderGeometry({...gladiator, ...pose}, notation).path ?? [];
   } catch (error) {
     console.error({
       code: 'ORDER_PREVIEW_FAILED',
@@ -50,7 +65,7 @@ export const renderArena = (state, selectedIndex, options = {}) => {
     return;
   }
   renderArenaCanvas(canvas, state, selectedIndex, {
-    path: pathPreviewFor(state, selectedIndex, options.orderDraft),
+    path: pathPreviewFor(state, selectedIndex, options.orderDraft, options.selectedPhase),
   });
 };
 

@@ -197,6 +197,23 @@ select {
   height: 44px;
 }
 
+.recover-item-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  margin: 0.35rem 0 0.35rem 0.75rem;
+}
+
+.recover-item-choice select {
+  min-height: 44px;
+  min-width: 10rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.7rem;
+  background: #fff;
+}
+
 .primary-btn,
 #new-match,
 .campaign-screen button.primary-btn {
@@ -1670,6 +1687,8 @@ select {
   .campaign-panel input,
   .campaign-panel select,
   .throw-direction select,
+  .recover-item-choice,
+  .recover-item-choice select,
   #gladiator {
     min-height: 44px;
     max-width: 100%;

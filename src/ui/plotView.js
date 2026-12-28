@@ -191,7 +191,20 @@ export const renderPrivacyCurtain = (root, state) => {
   `;
 };
 
-export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false) => {
+const recoverItemLabel = (item) => {
+  if (item?.kind === 'shield') {
+    return `${item.shieldSize === 'small' ? 'Small' : 'Large'} shield`;
+  }
+  if (item?.kind === 'net') {
+    return 'Net';
+  }
+  if (item?.weaponKind === 'trident') {
+    return 'Trident';
+  }
+  return 'Sword';
+};
+
+export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = false, recoverChoice = {}) => {
   const plotting = isSecretPlay(state) && state.plotting?.stage === 'plotting' && state.phaseStep !== 'missus';
   const gladiator = currentPlotter(state);
   const onlineLocked = state.playMode === 'online' && Boolean(state.plotting?.locked?.[gladiator?.id]);
@@ -233,6 +246,14 @@ export const renderPlotStrip = (root, state, selectedPhase, recoverChecked = fal
         <input type="checkbox" id="attempt-recovery-plot" data-testid="attempt-recovery-plot"${recoverChecked ? ' checked' : ''} />
         Attempt recovery this phase (12.61)
       </label>`}
+      ${!replot && recoverChoice.show ? `<label class="recover-item-choice">
+        Pick up
+        <select id="recover-item-plot" data-testid="recover-item-plot">
+          ${(recoverChoice.items ?? []).map((item) => `
+            <option value="${escapeHtml(item.id)}"${item.id === recoverChoice.selectedId ? ' selected' : ''}>${escapeHtml(recoverItemLabel(item))}</option>
+          `).join('')}
+        </select>
+      </label>` : ''}
       <div class="plot-strip__grid">${phases}</div>
       <p class="plot-strip__status">${allowance.remaining} of ${allowance.allowance} movement phases left. Selected phase ${selectedPhase}.</p>
       ${validation.ok ? '' : `<p class="order-hint">${escapeHtml(plainOrderHint(validation.errors[0]))}</p>`}

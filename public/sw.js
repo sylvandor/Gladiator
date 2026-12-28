@@ -1,7 +1,10 @@
-const CACHE = 'gladiator-static-v3';
+importScripts('/sw-precache.js');
+
+const CACHE = 'gladiator-static-v4';
 const PRECACHE = [
   '/',
   '/index.html',
+  '/sw-precache.js',
   '/manifest.webmanifest',
   '/img/icon.svg',
   '/img/icon-192.png',
@@ -10,9 +13,72 @@ const PRECACHE = [
   '/img/favicon.ico',
 ];
 
+const SW_PRECACHE_FAILED = 'SW_PRECACHE_FAILED';
+
+const logPrecacheFailure = (error) => {
+  const errorClass = error?.name || error?.constructor?.name || 'Error';
+  console.error(SW_PRECACHE_FAILED, errorClass);
+};
+
+const cacheUrl = async (cache, url) => {
+  const response = await fetch(url, {cache: 'reload'});
+  if (!response || !response.ok) {
+    throw new Error('precache response was not ok');
+  }
+  await cache.put(url, response.clone());
+  return response;
+};
+
+const discoverLinkedAssets = async (cache, urls, seen) => {
+  const pending = [...urls];
+  while (pending.length) {
+    const url = pending.shift();
+    if (!url || seen.has(url) || url.startsWith('/api/')) {
+      continue;
+    }
+    seen.add(url);
+    try {
+      const response = await cacheUrl(cache, url);
+      const type = response.headers.get('content-type') || '';
+      const text = await response.text();
+      let discovered = [];
+      if (type.includes('javascript') || url.endsWith('.js') || url.endsWith('.mjs')) {
+        discovered = self.SW_PRECACHE.assetUrlsFromJs(text, self.location.origin, url);
+      } else if (type.includes('css') || url.endsWith('.css') || url.endsWith('.scss')) {
+        discovered = self.SW_PRECACHE.assetUrlsFromCss(text, self.location.origin, url);
+      } else if (type.includes('html') || url.endsWith('.html') || url === '/') {
+        discovered = self.SW_PRECACHE.assetUrlsFromHtml(text, self.location.origin);
+      }
+      discovered.forEach((next) => {
+        if (!seen.has(next)) {
+          pending.push(next);
+        }
+      });
+    } catch (error) {
+      logPrecacheFailure(error);
+    }
+  }
+};
+
+const cacheAppShell = async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(PRECACHE);
+  const response = await fetch('/index.html', {cache: 'reload'});
+  const html = await response.clone().text();
+  await cache.put('/index.html', response);
+  const seen = new Set(PRECACHE);
+  const assets = self.SW_PRECACHE.assetUrlsFromHtml(html, self.location.origin);
+  await discoverLinkedAssets(cache, assets, seen);
+};
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    cacheAppShell()
+      .catch((error) => {
+        logPrecacheFailure(error);
+        throw error;
+      })
+      .then(() => self.skipWaiting()),
   );
 });
 

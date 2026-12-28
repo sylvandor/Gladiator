@@ -278,12 +278,13 @@ const writeTurnPlot = (state, gladiatorId, plots = {}) => {
     }
     const notation = typeof entry === 'string' ? entry : (entry.notation ?? '');
     const recover = Boolean(typeof entry === 'object' && entry.recover);
+    const recoverItemId = typeof entry === 'object' ? (entry.recoverItemId ?? null) : null;
     const targetId = typeof entry === 'object' ? (entry.targetId ?? null) : null;
     next = plotTurnPhaseOrder(
       next,
       gladiatorId,
       phase,
-      recover || targetId ? {notation, recover, targetId} : notation,
+      recover || targetId || recoverItemId ? {notation, recover, recoverItemId, targetId} : notation,
     );
   }
   return next;
@@ -371,18 +372,22 @@ export const applyOnlineAction = (room, {
   try {
     switch (action.type) {
       case 'plotPhase':
-      case 'PLOT_TURN_PHASE_ORDER':
+      case 'PLOT_TURN_PHASE_ORDER': {
+        const rawNotation = action.notation ?? action.payload?.notation ?? action.payload?.order ?? '';
+        const plotObject = rawNotation && typeof rawNotation === 'object' ? rawNotation : null;
         state = plotTurnPhaseOrder(
           state,
           gladiatorId,
           action.phase ?? action.payload?.phase,
           {
-            notation: action.notation ?? action.payload?.notation ?? action.payload?.order ?? '',
-            recover: Boolean(action.recover ?? action.payload?.recover),
-            targetId: action.targetId ?? action.payload?.targetId ?? null,
+            notation: plotObject ? (plotObject.notation ?? '') : rawNotation,
+            recover: Boolean(action.recover ?? action.payload?.recover ?? plotObject?.recover),
+            recoverItemId: action.recoverItemId ?? action.payload?.recoverItemId ?? plotObject?.recoverItemId ?? null,
+            targetId: action.targetId ?? action.payload?.targetId ?? plotObject?.targetId ?? null,
           },
         );
         break;
+      }
       case 'clearPlot':
       case 'CLEAR_TURN_PLOT':
         state = clearTurnPlot(state, gladiatorId);

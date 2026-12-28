@@ -768,7 +768,8 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
   const pa = positionalAdvantageForGladiator(state, attacker.id, defender.id);
-  const singleDefender = attackersAgainst(combatState, defender.id).size >= 2;
+  const convertedTwentyFive = Boolean(state.combat?.allocations?.[attacker.id]?.twentyFiveApplied);
+  const singleDefender = convertedTwentyFive || attackersAgainst(combatState, defender.id).size >= 2;
   const outsideSingleFront = singleDefender
     && !isInCombatFront(defender, attacker, attackRangeFor(defender));
   let positionalDrm = 0;

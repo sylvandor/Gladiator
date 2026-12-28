@@ -145,6 +145,7 @@ const normalizePlotInput = (orderInput) => {
   return {
     notation: order.notation,
     recover: Boolean(orderInput.recover) || order.family === 'R',
+    recoverItemId: orderInput.recoverItemId ?? null,
     targetId: orderInput.targetId ?? null,
   };
 };
@@ -175,6 +176,7 @@ export const plotPhaseOrder = (state, gladiatorId, orderInput) => {
   next.plots[gladiatorId][next.phase] = {
     notation: validation.order.notation,
     recover: input.recover || validation.order.family === 'R',
+    recoverItemId: (input.recover || validation.order.family === 'R') ? (input.recoverItemId ?? null) : null,
     targetId: validation.order.net === '(TN)' ? (input.targetId ?? null) : null,
     plottedAt: {turn: next.turn, phase: next.phase},
   };
@@ -491,6 +493,7 @@ export const executeMovementStep = (state, options = {}) => {
     next.executed[gladiator.id][next.phase] = {
       notation: skipped ? '' : notation,
       recover: Boolean(!skipped && (plotted?.recover || validation.order?.family === 'R')),
+      recoverItemId: skipped ? null : (plotted?.recoverItemId ?? null),
       illegal,
       fellProne: Boolean(gladiator.fellDuringStumble),
       startPosition: starts[gladiator.id]?.position ?? gladiator.position,

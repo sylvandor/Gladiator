@@ -19,9 +19,10 @@ export const recoverImpliedByNotation = (notation) => {
 };
 
 export const restoredPlotAssignment = (plot) => ({
-  notation: plot?.notation ?? '',
-  recover: Boolean(plot?.recover),
-  targetId: plot?.targetId ?? null,
+  notation: typeof plot === 'string' ? plot : (plot?.notation ?? ''),
+  recover: Boolean(typeof plot === 'object' && plot?.recover),
+  recoverItemId: typeof plot === 'object' ? (plot?.recoverItemId ?? null) : null,
+  targetId: typeof plot === 'object' ? (plot?.targetId ?? null) : null,
 });
 
 export const AI_PROGRESS_FAILED = 'AI_PROGRESS_FAILED';

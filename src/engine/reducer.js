@@ -72,6 +72,7 @@ export const reduce = (state, action) => {
         {
           notation: action.payload?.order ?? action.payload?.notation ?? '',
           recover: Boolean(action.payload?.recover),
+          recoverItemId: action.payload?.recoverItemId ?? null,
           targetId: action.payload?.targetId ?? null,
         },
       );
@@ -95,6 +96,7 @@ export const reduce = (state, action) => {
         {
           notation: canonicalOrderNotation(action.payload?.order ?? action.payload?.notation ?? ''),
           recover: Boolean(action.payload?.recover),
+          recoverItemId: action.payload?.recoverItemId ?? null,
           targetId: action.payload?.targetId ?? null,
         },
       );

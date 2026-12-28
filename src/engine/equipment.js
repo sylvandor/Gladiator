@@ -378,6 +378,47 @@ const itemNearHex = (state, hex) =>
     item.position && hex && cubeDistance(item.position, hex) <= 1,
   ) ?? null;
 
+export const itemsReachableOnPath = (state, path = []) => {
+  const seen = new Set();
+  const items = [];
+  (path ?? []).forEach((hex) => {
+    (state.droppedItems ?? []).forEach((item) => {
+      if (!item?.id || seen.has(item.id) || !item.position || !hex) {
+        return;
+      }
+      if (cubeDistance(item.position, hex) <= 1) {
+        seen.add(item.id);
+        items.push(item);
+      }
+    });
+  });
+  return items;
+};
+
+export const choosePreferredRecoveryItem = (gladiator, items = []) => {
+  const ranked = (items ?? []).slice().sort((left, right) => {
+    const score = (item) => {
+      let value = 0;
+      if (item.kind === 'weapon' && !holdsWeapon(gladiator)) {
+        value += 8;
+      }
+      if (item.kind === 'shield' && !holdsShield(gladiator)) {
+        value += 6;
+      }
+      if (item.kind === 'net' && !(gladiator.net?.held && !gladiator.net?.dropped)) {
+        value += 7;
+      }
+      if (item.ownerId && item.ownerId === gladiator.id) {
+        value += 3;
+      }
+      value -= cubeDistance(gladiator.position, item.position);
+      return value;
+    };
+    return score(right) - score(left) || String(left.id).localeCompare(String(right.id));
+  });
+  return ranked[0] ?? null;
+};
+
 const opponentStatusForRecovery = (state, recoverer, item, traces, fromLastHex) => {
   const opponents = (state.gladiators ?? []).filter((gladiator) =>
     gladiator.id !== recoverer.id
@@ -414,7 +455,24 @@ const wantsRecovery = (state, gladiator, executed, order) => {
   return Boolean(plotted?.recover);
 };
 
-const chooseRecoveryOnPath = (state, path) => {
+const chooseRecoveryOnPath = (state, path, recoverItemId = null) => {
+  if (recoverItemId) {
+    const item = (state.droppedItems ?? []).find((entry) => entry.id === recoverItemId) ?? null;
+    if (!item) {
+      return null;
+    }
+    let chosen = null;
+    path.forEach((hex) => {
+      if (!hex || cubeDistance(hex, item.position) > 1) {
+        return;
+      }
+      const distance = cubeDistance(hex, item.position);
+      if (!chosen || distance < chosen.distance) {
+        chosen = {item, recoverHex: hex, distance};
+      }
+    });
+    return chosen;
+  }
   let chosen = null;
   path.forEach((hex) => {
     const item = itemNearHex(state, hex);
@@ -453,7 +511,10 @@ export const resolveRecoveries = (state, rng, traces = []) => {
     }
     const trace = traces.find((entry) => entry.gladiatorId === gladiator.id);
     const path = (trace?.path?.length ? trace.path : [gladiator.position]).filter(Boolean);
-    const chosen = chooseRecoveryOnPath(state, path);
+    const plotted = state.plots?.[gladiator.id]?.[state.phase]
+      ?? state.plots?.[gladiator.id]?.[String(state.phase)];
+    const recoverItemId = executed?.recoverItemId ?? plotted?.recoverItemId ?? null;
+    const chosen = chooseRecoveryOnPath(state, path, recoverItemId);
     if (!chosen) {
       return;
     }

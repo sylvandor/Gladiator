@@ -30,7 +30,7 @@ import {
   plotTurnPhaseOrder,
 } from './plotting.js';
 import {createSeededRng} from './rng.js';
-import {handsInUse, throwHeldItem} from './equipment.js';
+import {choosePreferredRecoveryItem, handsInUse, itemsReachableOnPath, throwHeldItem} from './equipment.js';
 import {voluntarySurrender} from './surrender.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
 import {PHASES_PER_TURN} from './turn.js';
@@ -480,15 +480,14 @@ const grantSimulatedRecovery = (gladiator, item) => {
   }
 };
 
-const simulateRecoveryIfElected = (state, gladiator, recover) => {
+const simulateRecoveryIfElected = (state, gladiator, recover, recoverItemId = null) => {
   if (!recover || !missingEquipment(gladiator) || handsInUse(gladiator) >= 2) {
     return gladiator;
   }
-  const item = itemsRecoverableBy(state, gladiator)
-    .filter((entry) => !entry.ownerId || entry.ownerId === gladiator.id)
-    .sort((left, right) =>
-      cubeDistance(gladiator.position, left.position) - cubeDistance(gladiator.position, right.position),
-    )[0];
+  const reachable = itemsRecoverableBy(state, gladiator)
+    .filter((entry) => !entry.ownerId || entry.ownerId === gladiator.id);
+  const item = (recoverItemId && reachable.find((entry) => entry.id === recoverItemId))
+    || choosePreferredRecoveryItem(gladiator, reachable);
   if (!item) {
     return gladiator;
   }
@@ -524,9 +523,17 @@ export const chooseAiPhasePlot = (state, gladiatorId, options = {}) => {
   const used = options.usedAllowance ?? (gladiator.phasesMovedThisTurn ?? 0);
   const budget = remainingPlotBudget(gladiator, used);
   const notation = pickBestNotation(redacted, gladiator, profile, budget, rng);
+  const recover = shouldElectRecovery(redacted, gladiator, notation);
+  const path = notation
+    ? (previewOrderGeometry(gladiator, notation).path ?? [gladiator.position])
+    : [gladiator.position];
+  const recoverItem = recover
+    ? choosePreferredRecoveryItem(gladiator, itemsReachableOnPath(redacted, path))
+    : null;
   return {
     notation,
-    recover: shouldElectRecovery(redacted, gladiator, notation),
+    recover,
+    recoverItemId: recoverItem?.id ?? null,
     style: resolveAiStyle(options.style ?? gladiator.aiStyle),
     redacted: true,
   };
@@ -538,6 +545,7 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
   const style = resolveAiStyle(options.style ?? findGladiator(redacted, gladiatorId).aiStyle);
   const phases = {};
   const recovers = {};
+  const recoverItems = {};
   let simulatedState = clone(redacted);
   let simulated = findGladiator(simulatedState, gladiatorId);
   let used = simulated.phasesMovedThisTurn ?? 0;
@@ -554,11 +562,12 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
     });
     phases[phase] = choice.notation;
     recovers[phase] = Boolean(choice.recover);
+    recoverItems[phase] = choice.recoverItemId ?? null;
     simulated = simulateOwnOrder(simulated, choice.notation, {
       turn: simulatedState.turn,
       phase,
     });
-    simulated = simulateRecoveryIfElected(simulatedState, simulated, choice.recover);
+    simulated = simulateRecoveryIfElected(simulatedState, simulated, choice.recover, choice.recoverItemId);
     simulatedState.gladiators = simulatedState.gladiators.map((entry) =>
       entry.id === gladiatorId ? simulated : entry,
     );
@@ -571,6 +580,7 @@ export const chooseAiTurnPlot = (state, gladiatorId, options = {}) => {
   return {
     phases,
     recovers,
+    recoverItems,
     style,
     redacted: true,
   };
@@ -962,7 +972,9 @@ export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
       next,
       gladiatorId,
       next.phase,
-      choice.recover ? {notation: choice.notation, recover: true} : choice.notation,
+      choice.recover
+        ? {notation: choice.notation, recover: true, recoverItemId: choice.recoverItemId ?? null}
+        : choice.notation,
     );
     next = lockGladiatorPlot(next, gladiatorId);
     next.log = [
@@ -980,11 +992,12 @@ export const commitAiTurnPlot = (state, gladiatorId, options = {}) => {
   const plot = chooseAiTurnPlot(next, gladiatorId, options);
   Object.entries(plot.phases).forEach(([phase, notation]) => {
     const recover = Boolean(plot.recovers?.[phase] || plot.recovers?.[Number(phase)]);
+    const recoverItemId = plot.recoverItems?.[phase] ?? plot.recoverItems?.[Number(phase)] ?? null;
     next = plotTurnPhaseOrder(
       next,
       gladiatorId,
       Number(phase),
-      recover ? {notation, recover: true} : notation,
+      recover ? {notation, recover: true, recoverItemId} : notation,
     );
   });
   next = lockGladiatorPlot(next, gladiatorId);

@@ -126,7 +126,7 @@ export const droppedItemVisual = (item = {}, owner = null) => {
   const dropped = item ?? {};
   const kind = dropped.kind === 'shield' || dropped.kind === 'net' ? dropped.kind : 'weapon';
   const weaponKind = dropped.weaponKind ?? owner?.weapon?.kind ?? 'sword';
-  const shieldSize = dropped.size ?? owner?.shield?.size ?? 'large';
+  const shieldSize = dropped.shieldSize ?? dropped.size ?? owner?.shield?.size ?? 'large';
   return {
     kind,
     weaponKind: weaponKind === 'trident' || weaponKind === 'spear' ? weaponKind : 'sword',
