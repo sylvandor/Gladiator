@@ -808,6 +808,43 @@ describe('M9 Campaign Codex review regressions', () => {
     expect(() => placeMandatoryBet(replacement, ownerA)).toThrow(/sesterces|treasury|liabilit/i);
   });
 
+  it('cancels the pairing and returns to 22.3 rolls when a paired owner is eliminated during betting', () => {
+    let campaign = createCampaign({seed: 8, mode: 'owning', playerCount: 3, matchLimit: 10});
+    campaign = rollCampaignPairing(campaign);
+    const firstOwner = campaign.selection.firstOwnerId;
+    const secondOwner = campaign.selection.secondOwnerId;
+    const spectator = campaign.players.find((player) => player.id !== firstOwner && player.id !== secondOwner);
+    const first = campaign.gladiators.find((entry) => entry.ownerId === firstOwner);
+    const second = campaign.gladiators.find((entry) => entry.ownerId === secondOwner);
+    campaign = selectCampaignFighter(campaign, firstOwner, first.id);
+    campaign = chooseCampaignArmament(campaign, firstOwner, 'sword');
+    campaign = selectCampaignFighter(campaign, secondOwner, second.id);
+    campaign = chooseCampaignArmament(campaign, secondOwner, 'sword');
+    campaign.players.find((player) => player.id === firstOwner).sesterces = 1000;
+    campaign = placeSideBet(campaign, {
+      backerId: spectator.id,
+      layerId: secondOwner,
+      gladiatorId: first.id,
+      amount: 50,
+      odds: 1,
+    });
+    const before = Object.fromEntries(campaign.players.map((player) => [player.id, player.sesterces]));
+    campaign = offerCampaignOdds(campaign, secondOwner, 5);
+    expect(campaign.players.find((player) => player.id === firstOwner).eliminated).toBe(true);
+    expect(campaign.status).not.toBe('ended');
+    expect(campaign.phase).toBe('pairing');
+    expect(campaign.selection).toBeNull();
+    expect(campaign.pairing).toBeNull();
+    expect(campaign.bets.mandatory).toEqual([]);
+    expect(campaign.bets.side).toEqual([]);
+    campaign.players.forEach((player) => {
+      expect(player.sesterces).toBe(before[player.id]);
+    });
+    campaign = rollCampaignPairing(campaign);
+    expect(campaign.phase).toBe('select');
+    expect([campaign.selection.firstOwnerId, campaign.selection.secondOwnerId]).not.toContain(firstOwner);
+  });
+
   it('awards the 21.25 fast-kill bonus when a critical stun causes the Moment of Truth', () => {
     const faces = [3, 3, 3, 4, 5, 6, 6];
     let index = 0;
