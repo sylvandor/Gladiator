@@ -2,6 +2,8 @@ import {resumeExistingCombat} from './combat.js';
 import {evaluateMatchEnd, finishMatch} from './damage.js';
 import {cubeDistance} from './hex.js';
 import {assertMomentOfTruthResolved, beginMomentOfTruth, isAdvancedGame} from './missus.js';
+import {resumeNetEscapeAfterMissus} from './net.js';
+import {isSecretPlayMode, reconcilePlottingAfterFighterRemoved} from './plotting.js';
 import {livingEnemiesOf, livingFighters} from './teams.js';
 import {holdsWeapon} from './possessions.js';
 
@@ -65,6 +67,12 @@ export const voluntarySurrender = (state, gladiatorId) => {
   }
   if (next.status !== 'ended' && next.phaseStep === 'combat' && next.combat) {
     return resumeExistingCombat(next).state;
+  }
+  if (next.status !== 'ended' && (next.phaseStep === 'netEscape' || next.netEscape)) {
+    return resumeNetEscapeAfterMissus(next);
+  }
+  if (next.status !== 'ended' && isSecretPlayMode(next) && !next.plotting?.revealed) {
+    return reconcilePlottingAfterFighterRemoved(next);
   }
   return next;
 };

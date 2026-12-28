@@ -671,6 +671,55 @@ export const lockGladiatorPlot = (state, gladiatorId) => {
   return next;
 };
 
+export const reconcilePlottingAfterFighterRemoved = (state) => {
+  const next = ensurePlottingState(state);
+  if (!isSecretPlayMode(next) || next.plotting.revealed) {
+    return next;
+  }
+  next.gladiators.forEach((gladiator) => {
+    if (!isLivingPlotter(gladiator)) {
+      next.plotting.locked[gladiator.id] = true;
+    }
+  });
+  if (isProneReplot(next)) {
+    const remainingIds = (next.plotting.replot.gladiatorIds ?? []).filter((id) =>
+      isLivingPlotter(findGladiator(next, id)),
+    );
+    next.plotting.replot.gladiatorIds = remainingIds;
+    const unlockedId = remainingIds.find((id) => !next.plotting.locked[id]);
+    if (!unlockedId) {
+      return finishProneReplot(next);
+    }
+    if (isSimultaneousSecretPlayMode(next)) {
+      next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+      next.plotting.currentGladiatorId = null;
+      return next;
+    }
+    const currentId = next.plotting.currentGladiatorId;
+    const current = currentId ? findGladiator(next, currentId) : null;
+    if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
+      next.plotting.currentGladiatorId = unlockedId;
+      next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+    }
+    return next;
+  }
+  if (allPlotsLocked(next)) {
+    return revealTurnPlots(next);
+  }
+  if (isSimultaneousSecretPlayMode(next)) {
+    next.plotting.stage = PLOTTING_STAGES.PLOTTING;
+    next.plotting.currentGladiatorId = null;
+    return next;
+  }
+  const currentId = next.plotting.currentGladiatorId;
+  const current = currentId ? findGladiator(next, currentId) : null;
+  if (!current || !isLivingPlotter(current) || next.plotting.locked?.[currentId]) {
+    next.plotting.currentGladiatorId = nextUnlockedPlotter(next, currentId);
+    next.plotting.stage = PLOTTING_STAGES.HANDOFF;
+  }
+  return next;
+};
+
 export const revealCurrentPhaseOrders = (state) => {
   const next = ensurePlottingState(clone(state));
   const orders = {};
@@ -947,8 +996,7 @@ const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
       };
     }
     if (
-      state.phaseStep === 'netEscape'
-      && state.netEscape
+      state.netEscape
       && netEscapeChoiceHidden(state, entry.type)
       && SECRET_NET_ESCAPE_LOG_TYPES.has(entry.type)
     ) {
@@ -1026,7 +1074,7 @@ const netEscapeChoiceHidden = (state, type) => {
 };
 
 const redactNetEscape = (state, gladiatorId) => {
-  if (state.phaseStep !== 'netEscape' || !state.netEscape) {
+  if (!state.netEscape) {
     return state;
   }
   if (netEscapeFreeingHidden(state)) {
