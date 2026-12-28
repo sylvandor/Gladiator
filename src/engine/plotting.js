@@ -5,7 +5,7 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict, beginMomentOfTruth, maybeBeginMomentOfTruth, takeNextProneCollision} from './missus.js';
+import {acknowledgeMissusVerdict, assertMomentOfTruthResolved, beginMomentOfTruth, maybeBeginMomentOfTruth, takeNextProneCollision} from './missus.js';
 import {
   advancePhase,
   advancePhaseStep,
@@ -595,7 +595,9 @@ const revealTurnPlots = (state) => {
   next.plotting.revealed = true;
   next.plotting.stage = PLOTTING_STAGES.RESOLUTION;
   next.plotting.currentGladiatorId = null;
-  next.phaseStep = 'plot';
+  if (!(next.missus && !next.missus.resolved)) {
+    next.phaseStep = 'plot';
+  }
   next.log = [
     ...(next.log ?? []),
     {
@@ -609,6 +611,7 @@ const revealTurnPlots = (state) => {
 
 export const lockGladiatorPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   assertHotseatPlotWindow(next, gladiatorId);
 
   const validation = validateTurnPlot(next, gladiatorId);

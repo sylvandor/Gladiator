@@ -46,12 +46,25 @@ const assertSetupType = (draft, type) => {
   }
 };
 
-const opponentIsRetiariusInDraft = (draft) =>
-  (draft.gladiators ?? []).some((entry) => entry.type === 'retiarius');
+const draftTeamId = (draft, index) =>
+  draft.combatMode === 'team' && draft.playerCount === 4
+    ? (index < 2 ? 'A' : 'B')
+    : null;
+
+const opponentIsRetiariusInDraft = (draft, index) =>
+  (draft.gladiators ?? []).some((entry, otherIndex) => {
+    if (otherIndex === index || entry.type !== 'retiarius') {
+      return false;
+    }
+    const selfTeam = draftTeamId(draft, index);
+    const otherTeam = draftTeamId(draft, otherIndex);
+    return !(selfTeam && otherTeam && selfTeam === otherTeam);
+  });
 
 const reassignDraftShields = (draft) => {
-  const vsRetiarius = opponentIsRetiariusInDraft(draft);
-  draft.gladiators = draft.gladiators.map((entry) => applyAssignedShield(entry, vsRetiarius));
+  draft.gladiators = draft.gladiators.map((entry, index) =>
+    applyAssignedShield(entry, opponentIsRetiariusInDraft(draft, index)),
+  );
   return draft;
 };
 
@@ -209,7 +222,7 @@ export const setSetupSeed = (draft, seed, {reroll = true} = {}) => {
 export const setSetupCombatMode = (draft, combatMode) => {
   const next = clone(draft);
   next.combatMode = combatMode === 'team' && next.playerCount === 4 ? 'team' : 'ffa';
-  return next;
+  return reassignDraftShields(next);
 };
 
 export const setSetupPlayerCount = (draft, playerCount) => {
@@ -269,7 +282,7 @@ export const updateSetupGladiator = (draft, index, patch) => {
       updated.type,
       updated.armorRoll,
       updated.shieldSize,
-      opponentIsRetiariusInDraft(next),
+      opponentIsRetiariusInDraft(next, index),
     );
   }
 
@@ -322,9 +335,9 @@ export const verifySetupShield = (draft, index) => {
     current.type,
     current.armorRoll,
     current.shieldSize,
-    opponentIsRetiariusInDraft(next),
+    opponentIsRetiariusInDraft(next, index),
   )) {
-    next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
+    next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next, index));
     return next;
   }
 
@@ -338,7 +351,7 @@ export const applyAssignedSetupShield = (draft, index) => {
   if (!current) {
     throw new Error(`No setup gladiator at index ${index}`);
   }
-  next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next));
+  next.gladiators[index] = applyAssignedShield(current, opponentIsRetiariusInDraft(next, index));
   return next;
 };
 
@@ -355,7 +368,7 @@ export const previewSetupGladiator = (draft, index) => {
   const assignedShield = assignedShieldSize(
     entry.type,
     entry.armorRoll,
-    opponentIsRetiariusInDraft(draft),
+    opponentIsRetiariusInDraft(draft, index),
   );
 
   return {
@@ -375,7 +388,7 @@ export const previewSetupGladiator = (draft, index) => {
         entry.type,
         entry.armorRoll,
         entry.shieldSize,
-        opponentIsRetiariusInDraft(draft),
+        opponentIsRetiariusInDraft(draft, index),
       ),
   };
 };
@@ -395,7 +408,7 @@ export const classCountExceedsCounters = (draft) => {
 export const canStartMatch = (draft) =>
   draft.gladiators.length === draft.playerCount
   && classCountExceedsCounters(draft) == null
-  && draft.gladiators.every((entry) =>
+  && draft.gladiators.every((entry, index) =>
     allowedTypes(draft).includes(entry.type)
     && entry.armorRoll != null
     && Array.isArray(entry.characteristicRolls)
@@ -404,7 +417,7 @@ export const canStartMatch = (draft) =>
       entry.type,
       entry.armorRoll,
       entry.shieldSize,
-      opponentIsRetiariusInDraft(draft),
+      opponentIsRetiariusInDraft(draft, index),
     )
     && entry.shieldVerified,
   );
