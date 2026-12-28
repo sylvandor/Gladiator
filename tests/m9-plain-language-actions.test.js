@@ -214,6 +214,26 @@ describe('relevant action controls', () => {
     expect(visible.standards).toEqual(expect.arrayContaining(['F', 'KN', 'RO', 'R', 'S']));
   });
 
+  it('keeps later-phase kick controls available while currently ensnared during full-turn plotting (17.355)', () => {
+    const state = hotseatMatch(['medium', 'retiarius'], {advancedGame: true});
+    state.gladiators[0].ensnared = true;
+    state.gladiators[0].ensnaredBy = 'g2';
+
+    const fullTurn = visibleActionControls(state, state.gladiators[0], {fullTurnPlot: true});
+    expect(fullTurn.kick).toBe(true);
+    expect(fullTurn.quick).toBe(true);
+    expect(fullTurn.turns).toBe(true);
+
+    const currentPhase = visibleActionControls(state, state.gladiators[0], {fullTurnPlot: false});
+    expect(currentPhase.kick).toBe(false);
+
+    expect(validateOrder(state, state.gladiators[0], 'X(K1)').ok).toBe(false);
+    let plotted = acknowledgeHandoff(state);
+    plotted = plotTurnPhaseOrder(plotted, 'g1', 2, 'X(K1)');
+    expect(plotted.plots.g1[2].notation).toBe('X(K1)');
+    expect(validateTurnPlot(plotted, 'g1').ok).toBe(true);
+  });
+
   it('limits a prone rewrite to kneel and roll', () => {
     const state = hotseatMatch(['medium', 'heavy']);
     state.plotting.replot = true;
@@ -605,6 +625,28 @@ describe('review fixes for plain-language controls', () => {
     expect(secretRoot.innerHTML).toMatch(/secret/i);
     expect(secretRoot.innerHTML).not.toMatch(/\bCharge\b/);
     expect(secretRoot.innerHTML).not.toMatch(/\bC\b/);
+  });
+
+  it('translates each combat-log order from its own source entry', () => {
+    const root = fakeRoot();
+    const logState = sandboxMatch(['medium', 'heavy']);
+    logState.log = [
+      ...Array.from({length: 40}, (_, index) => ({
+        type: 'phaseAdvanced',
+        turn: 1,
+        phase: (index % 8) + 1,
+      })),
+      {type: 'turnPhasePlotted', gladiatorId: 'g1', phase: 1, notation: '(R)F'},
+      {type: 'turnPhasePlotted', gladiatorId: 'g2', phase: 1, notation: 'C'},
+      {type: 'movementExecuted', gladiatorId: 'g1', notation: '(Q)RO-FR'},
+    ];
+    renderCombatLog(root, logState, {filter: 'all', open: true});
+    expect(root.innerHTML).toContain('Spartacus plotted phase 1: Turn right before moving, Forward.');
+    expect(root.innerHTML).toContain('Crixus plotted phase 1: Charge.');
+    expect(root.innerHTML).toContain('Spartacus executed Quick Move, Roll forward right.');
+    expect(root.innerHTML).not.toContain('Spartacus plotted phase 1: Charge.');
+    expect(root.innerHTML).not.toContain('(R)F');
+    expect(root.innerHTML).not.toContain('(Q)RO-FR');
   });
 
   it('rewrites every order-validation message the engine can produce', () => {

@@ -99,14 +99,24 @@ export const renderCombatLog = (root, state, {filter = 'all', open = true} = {})
     ? getOnlineViewerId()
     : (state?.plotting?.currentGladiatorId ?? state?.combat?.currentGladiatorId ?? null);
   const formattedEntries = combatLogEntries(state, {filter, viewer: true, viewerId});
-  const rawEntries = (state?.log ?? [])
-    .map((entry) => ({entry, formatted: formatCombatLogEntry(entry, state)}))
-    .filter((item) => item.formatted);
+  const sourceByLine = new Map();
+  (state?.log ?? []).forEach((entry) => {
+    const formatted = formatCombatLogEntry(entry, state);
+    if (!formatted) {
+      return;
+    }
+    const key = `${formatted.category}\0${formatted.text}`;
+    const bucket = sourceByLine.get(key);
+    if (bucket) {
+      bucket.push(entry);
+    } else {
+      sourceByLine.set(key, [entry]);
+    }
+  });
   const entries = formattedEntries.map((formatted) => {
-    const match = rawEntries.find((item) =>
-      item.formatted.category === formatted.category && item.formatted.text === formatted.text,
-    );
-    const redacted = match?.entry?.hidden ? null : match?.entry ?? null;
+    const bucket = sourceByLine.get(`${formatted.category}\0${formatted.text}`);
+    const match = bucket?.length ? bucket.shift() : null;
+    const redacted = match?.hidden ? null : match;
     return plainCombatLogText(formatted, redacted, state);
   });
   const filters = COMBAT_LOG_FILTERS.map((item) => `

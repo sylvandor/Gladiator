@@ -395,7 +395,7 @@ export const visibleActionControls = (state, gladiator, options = {}) => {
   return {
     standards,
     roll: fullTurnPlot,
-    kick: fullTurnPlot ? !gladiator?.ensnared : kickAvailable && !gladiator?.ensnared,
+    kick: fullTurnPlot || (kickAvailable && !gladiator?.ensnared),
     recover: fullTurnPlot || recoverAvailable,
     stumble: fullTurnPlot || Boolean(gladiator?.mustStumble),
     nets: nets && (fullTurnPlot || !gladiator?.ensnared),
