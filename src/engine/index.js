@@ -183,6 +183,21 @@ export {
   resolveCrtAttack,
   combatSnapshot,
 } from './combat.js';
+export {
+  applyCrtDamage,
+  applyWounds,
+  cfCategoriesEntered,
+  currentShieldThreshold,
+  evaluateMatchEnd,
+  finishMatch,
+  recoverStun,
+  resolveArmorProtection,
+  resolveCriticalHit,
+  resolveShieldDamage,
+  resolveShieldDropCheck,
+  resolveWoundCheck,
+  shieldBoxes,
+} from './damage.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {tables} from '../data/index.js';

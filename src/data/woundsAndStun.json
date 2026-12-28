@@ -1,5 +1,5 @@
 {
-  "source": "Avalon Hill Gladiator (1981) Wound & Stun Severity Table, rulebook 9.1",
+  "source": "Avalon Hill Gladiator (1981) Wound & Stun Severity Table, rulebook 9.1, and log sheet Display 8",
   "note": "wounds column uses three dice; stun factors column uses two dice",
   "rows": [
     { "key": "8 or less", "min": null, "max": 8, "wounds": 0, "stun": 1, "extra": null },
@@ -13,5 +13,84 @@
     { "key": "19 or more", "min": 19, "max": null, "wounds": "kill", "stun": 9, "extra": "prone" }
   ],
   "armorDrms": { "A": -8, "B": -6, "C": -3 },
-  "recoveryFromStun": "CON - (die - 1) = Amount"
+  "recoveryFromStun": "CON - (die - 1) = Amount",
+  "woundTracks": {
+    "source": "1981 log sheet Display 8. Wound boxes are checked from the gladiator's W factor downward. Box 1 of every area is marked K and is not a CF category. Each printed CF category applies -1 CF when its first box is checked (9.31). Categories are the merged modifier cells on the log sheet, not a uniform box count.",
+    "verified": true,
+    "areas": {
+      "1": {
+        "name": "Head",
+        "cfModifier": -1,
+        "killBox": 1,
+        "categories": [
+          {"from": 2, "to": 2},
+          {"from": 3, "to": 4},
+          {"from": 5, "to": 7},
+          {"from": 8, "to": 11},
+          {"from": 12, "to": 15},
+          {"from": 16, "to": 18}
+        ],
+        "note": "Head modifier cells: box 2 alone, then 3-4, 5-7, 8-11, 12-15, and 16-18. With W 12, boxes 12 and 11 sit in different categories, so the first two head wounds cost 2 CF."
+      },
+      "2": {
+        "name": "Chest",
+        "cfModifier": -1,
+        "killBox": 1,
+        "categories": [
+          {"from": 2, "to": 2},
+          {"from": 3, "to": 4},
+          {"from": 5, "to": 7},
+          {"from": 8, "to": 10},
+          {"from": 11, "to": 13},
+          {"from": 14, "to": 16},
+          {"from": 17, "to": 18}
+        ],
+        "note": "Chest modifier cells: box 2 alone, then 3-4, 5-7, 8-10, 11-13, 14-16, and 17-18. With W 12, boxes 11 and 12 are one category and cost 1 CF."
+      },
+      "3": {
+        "name": "Groin",
+        "cfModifier": -1,
+        "killBox": 1,
+        "categories": [
+          {"from": 2, "to": 2},
+          {"from": 3, "to": 5},
+          {"from": 6, "to": 10},
+          {"from": 11, "to": 14},
+          {"from": 15, "to": 18}
+        ],
+        "note": "Groin modifier cells: box 2 alone, then 3-5, 6-10, 11-14, and 15-18."
+      },
+      "4": {
+        "name": "Arms",
+        "cfModifier": -1,
+        "killBox": 1,
+        "categories": [
+          {"from": 2, "to": 2},
+          {"from": 3, "to": 4},
+          {"from": 5, "to": 7},
+          {"from": 8, "to": 10},
+          {"from": 11, "to": 13},
+          {"from": 14, "to": 15},
+          {"from": 16, "to": 17},
+          {"from": 18, "to": 18}
+        ],
+        "note": "Arm modifier cells: box 2 alone, then 3-4, 5-7, 8-10, 11-13, 14-15, 16-17, and box 18 alone. Arm CF loss is the weapon-drop modifier in 12.2."
+      },
+      "5": {
+        "name": "Legs",
+        "cfModifier": -1,
+        "killBox": 1,
+        "categories": [
+          {"from": 2, "to": 2},
+          {"from": 3, "to": 4},
+          {"from": 5, "to": 7},
+          {"from": 8, "to": 10},
+          {"from": 11, "to": 13},
+          {"from": 14, "to": 16},
+          {"from": 17, "to": 18}
+        ],
+        "note": "Leg modifier cells match the chest track: box 2 alone, then 3-4, 5-7, 8-10, 11-13, 14-16, and 17-18."
+      }
+    }
+  }
 }

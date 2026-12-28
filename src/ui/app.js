@@ -25,7 +25,7 @@ import {
   renderCombatPanel,
 } from './combatView.js';
 import {renderLogSheets} from './logSheetView.js';
-import {reactionTimerAction, setupChangeRequiresRender} from './format.js';
+import {reactionTimerAction, setupChangeRequiresRender, victoryBannerHtml} from './format.js';
 import {
   currentPlotter,
   renderActionLog,
@@ -86,6 +86,7 @@ export const startApp = () => {
   const resolutionRoot = document.getElementById('resolution-root');
   const combatRoot = document.getElementById('combat-root');
   const actionLogRoot = document.getElementById('action-log-root');
+  const victoryRoot = document.getElementById('victory-root');
   const sandboxActions = document.getElementById('sandbox-phase-actions');
   const gladiatorPicker = document.getElementById('gladiator-picker');
   const arenaControls = matchRoot.querySelector('.arena-controls');
@@ -262,13 +263,14 @@ export const startApp = () => {
     renderResolutionBar(resolutionRoot, game);
     renderCombatPanel(combatRoot, game, combatDraft);
     renderActionLog(actionLogRoot, game);
+    renderVictory(victoryRoot, game);
 
     syncGladiatorSelect(gladiatorSelect, visible, selectedIndex);
     renderArena(visible, selectedIndex);
     renderLogSheets(logRoot, visible, selectedIndex);
 
     document.getElementById('turn-phase-label').textContent = game.status === 'ended'
-      ? `Match ended · ${game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'Surrender'}`
+      ? `Match ended · ${game.victory?.winnerName ?? game.gladiators.find((gladiator) => gladiator.id === game.winnerId)?.name ?? 'No winner'}`
       : combatAllocating
         ? `Turn ${game.turn} · Phase ${game.phase} / 8 · combat`
         : hotseat && !resolving
@@ -854,5 +856,23 @@ export const startApp = () => {
 
   bindArenaSelection(canvas, () => game, selectGladiator);
   bindDiceUi();
+  victoryRoot?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-action="play-again"]')) {
+      newMatchButton.click();
+    }
+  });
   render();
+};
+
+const renderVictory = (root, state) => {
+  if (!root) {
+    return;
+  }
+  if (state.status !== 'ended' || !state.victory) {
+    root.hidden = true;
+    root.innerHTML = '';
+    return;
+  }
+  root.hidden = false;
+  root.innerHTML = victoryBannerHtml(state);
 };

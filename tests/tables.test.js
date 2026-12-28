@@ -133,6 +133,19 @@ describe('canonical JSON tables', () => {
     expect(tables.errata.items).toHaveLength(6);
     expect(tables.shieldDamage.startingDamagePoints).toBe(17);
     expect(tables.shieldDamage.tablesCard).toContain('>= N');
+    expect(tables.shieldDamage.displays.verified).toBe(true);
+    expect(tables.shieldDamage.displays.large.numberedRightToLeft).toEqual([17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9]);
+    expect(tables.shieldDamage.displays.small.numberedRightToLeft).toEqual([17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(tables.woundsAndStun.woundTracks.areas['1'].categories).toEqual([
+      {from: 2, to: 2}, {from: 3, to: 4}, {from: 5, to: 7}, {from: 8, to: 11}, {from: 12, to: 15}, {from: 16, to: 18},
+    ]);
+    expect(tables.woundsAndStun.woundTracks.areas['2'].categories).toEqual(tables.woundsAndStun.woundTracks.areas['5'].categories);
+    expect(tables.woundsAndStun.woundTracks.areas['3'].categories).toEqual([
+      {from: 2, to: 2}, {from: 3, to: 5}, {from: 6, to: 10}, {from: 11, to: 14}, {from: 15, to: 18},
+    ]);
+    expect(tables.woundsAndStun.woundTracks.areas['4'].categories.at(-1)).toEqual({from: 18, to: 18});
+    expect(tables.shieldDamage.displays.large.printedLeftToRight.slice(0, 5)).toEqual(['L', 'H', 'P*', 'P', 9]);
+    expect(tables.shieldDamage.displays.small.printedLeftToRight.slice(0, 6)).toEqual(['S', 'H', 'P*', 'P', 'P', 1]);
     expect(tables.collision.drms.find((entry) => entry.condition === 'Gladiator has large shield').drm).toBe(2);
     expect(tables.collision.drms.find((entry) => entry.id === 'hexSidestepForward').drm).toBe(1);
     expect(tables.collision.drms.find((entry) => entry.id === 'stumbling').drm).toBe(-2);

@@ -1,4 +1,4 @@
-import {armor} from '../data/index.js';
+import {armor, shieldDamage} from '../data/index.js';
 import {BODY_AREAS} from './setupDraft.js';
 
 export const GLADIATOR_COLORS = ['#9b2c2c', '#1f4e79', '#1f7a4d', '#6b3fa0'];
@@ -70,7 +70,9 @@ export const formatShieldStatus = (shield) => {
   if (shield.dropped) {
     return `${size} shield dropped`;
   }
-  return `${size} shield · ${shield.integrity} DP`;
+  const checked = shield.checked ?? 0;
+  const threshold = shield.ruined ? 'ruined' : `box ${checked} checked`;
+  return `${size} shield · ${threshold}`;
 };
 
 export const formatWeaponStatus = (weapon) => {
@@ -92,6 +94,20 @@ export const formatStunStatus = (stun) => {
 };
 
 export const gladiatorColor = (index) => GLADIATOR_COLORS[index % GLADIATOR_COLORS.length];
+
+const shieldTrackFor = (gladiator) => {
+  const size = gladiator.shield?.size;
+  const display = size ? shieldDamage.displays[size] : null;
+  if (!display) {
+    return [];
+  }
+  const boxes = display.printedLeftToRight.slice(1);
+  const checked = gladiator.shield?.checked ?? 0;
+  return boxes.map((label, index) => ({
+    label: String(label),
+    checked: index >= boxes.length - checked,
+  }));
+};
 
 export const logSheetModel = (gladiator, index = 0) => {
   const characteristics = gladiator.characteristics ?? {};
@@ -124,9 +140,26 @@ export const logSheetModel = (gladiator, index = 0) => {
     ),
     phasesMovedThisTurn: gladiator.phasesMovedThisTurn ?? 0,
     posture: gladiator.posture,
-    postureLabel: gladiator.conscious === false
-      ? 'Unconscious'
-      : postureLabel(gladiator.posture),
+    postureLabel: gladiator.alive === false
+      ? 'Dead'
+      : gladiator.conscious === false
+        ? 'Unconscious'
+        : postureLabel(gladiator.posture),
+    alive: gladiator.alive !== false,
+    conscious: gladiator.conscious !== false,
+    statusBadge: gladiator.alive === false
+      ? 'Dead'
+      : gladiator.conscious === false
+        ? 'Unconscious'
+        : (gladiator.stun ?? 0) > 0
+          ? 'Stunned'
+          : 'Fighting',
+    injuries: gladiator.injuries ?? [],
+    helmetLost: Boolean(gladiator.helmetLost),
+    mortal: Boolean(gladiator.mortal),
+    shieldChecked: gladiator.shield?.checked ?? 0,
+    shieldRuined: Boolean(gladiator.shield?.ruined),
+    shieldTrack: shieldTrackFor(gladiator),
     stun: gladiator.stun ?? 0,
     stunLabel: formatStunStatus(gladiator.stun),
     mustStumble: Boolean(gladiator.mustStumble),
@@ -135,7 +168,10 @@ export const logSheetModel = (gladiator, index = 0) => {
     shieldSize: gladiator.shield?.size ?? null,
     woundCapacity: gladiator.woundCapacity,
     areas: BODY_AREAS.map((area) => {
-      const piece = gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
+      const helmetGone = area.id === 1 && (gladiator.helmetLost || gladiator.helmet === false);
+      const piece = helmetGone
+        ? null
+        : gladiator.armor?.[area.id] ?? gladiator.armor?.[String(area.id)] ?? null;
       return {
         id: area.id,
         name: area.name,

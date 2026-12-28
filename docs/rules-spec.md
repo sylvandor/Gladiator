@@ -1,6 +1,6 @@
 # Gladiator rules specification
 
-This document is a paraphrased technical specification for implementing Avalon Hill *Gladiator* (1981). It is not a verbatim copy of the printed rulebook. Section numbers follow the 1981 rules. Canonical table values live in `src/data/*.json`. Items that still cannot be read from the verified 1981 sources are listed at the end rather than guessed.
+This document is a paraphrased technical specification for implementing Avalon Hill *Gladiator* (1981). It is not a verbatim copy of the printed rulebook. Section numbers follow the 1981 rules. Canonical table values live in `src/data/*.json`. Display values read from the 1981 log sheet are recorded at the end.
 
 ## Settled design decisions
 
@@ -274,7 +274,7 @@ Each phase, in order:
   - **M** Missed badly. Attacker is off balance and must cancel remaining attacks that phase. If attacked during the rest of the phase, the defender must deduct the CFs allocated to the attack from the defense allocation to the body area of the opponent's next attack.
   - **S** Shield Hit. Check for shield damage. If the defender lacks a shield, treat as a P result.
   - **S\*** Shield Edge Hit. Check for shield damage and add 1 to the shield-damage die roll. Check for shield dropped (12.1). If the defender lacks a shield, treat as a P result.
-  - **P** Parried with Weapon. Check for weapon drop (12.2). If the attacker lacks a weapon, treat as an H result.
+  - **P** Parried with Weapon. Check for weapon drop (12.2). If the defender lacks a weapon, treat as an H result.
   - **P\*** Parried with Weapon and Shield. Check for weapon drop (12.2). If the defender lacks either a weapon or a shield, treat as an H result.
   - **H** Body Hit. Check for wounds.
   - **H + #** Increased Severity Body Hit. Check for wounds with a +# DRM.
@@ -301,10 +301,14 @@ Each phase, in order:
   - 9.21 Complete armor (letter, no number): A subtracts 8, B subtracts 6, C subtracts 3 from the wound dice.
   - 9.22 Partial armor (letter + number): the number is the penetration threshold. The attacker rolls two dice. If the roll is equal to or less than (≤) the armor number, the armor protects and the letter's DRM applies. If the roll is greater than the armor number, there is no armor protection. Confirmed from printed 9.22.
 - 9.3 Wound effects: wounds are checked off on the body-area record.
-  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category.
+  - 9.31 The first box checked in a CF category reduces CF by the CF modifier shown for that category. Wound boxes are checked from the gladiator's W factor downward. Display 8 prints a K in box 1 of every area; box 1 is the kill box and is not a CF category. Each printed category applies −1 CF. The categories are the merged modifier cells on the 1981 log sheet:
+  - Head: (2), (3–4), (5–7), (8–11), (12–15), (16–18). With W 12, boxes 12 and 11 sit in different categories, so the first two head wounds cost 2 CF.
+  - Chest and Legs: (2), (3–4), (5–7), (8–10), (11–13), (14–16), (17–18). With W 12, boxes 11 and 12 sit in (11–13), so those two chest wounds cost 1 CF.
+  - Groin: (2), (3–5), (6–10), (11–14), (15–18).
+  - Arms: (2), (3–4), (5–7), (8–10), (11–13), (14–15), (16–17), (18). Arm CF loss is the weapon-drop modifier in 12.2.
   - 9.32 When all wound boxes in any one body area are checked, the gladiator is killed.
   - 9.33 A gladiator reduced to 0 CFs by wounds may remain alive and conscious. He cannot attack unless 8.2 positional-advantage bonuses temporarily return his CF to a positive number for that phase. Those positional CFs must be used in attack and cannot be used to defend. Unconsciousness and prone come from 9.36, when stun, or stun plus wounds, bring CF to 0 or less. Confirmed from 1981 rulebook PDF p.7 / printed p.6.
-  - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack.
+  - 9.34 If a living gladiator has current CF less than 0, the amount below 0 is added to all attack dice rolls made against that gladiator on the CRT in that phase, even if a positional advantage temporarily awards enough CFs to attack. Stun does not change the CF display (11.2), so this bonus uses the CF display, not CF minus stun.
 - 9.35 Reducing Strength or Agility by a Critical Hit (9.5) does not further reduce CF.
 - 9.36 A gladiator whose CF total is reduced to 0 or less by stun, or by stun plus wound losses, loses consciousness and is treated as prone in the current hex.
 - 9.4 Critical Hits: whenever a body area suffers one or more wounds, there is a chance of critical anatomical injury. Compute 2d6 + max(0, wounds sustained in that attack − 1). Find that number in the dice-roll columns (2–6, 7, 8, …, 13, 14+) and read the cell in the row for the body area hit. This is a result lookup, not a pass/fail threshold. Confirmed from 1981 rulebook PDF p.8 / printed p.7 and Tables Back.
@@ -326,12 +330,14 @@ Each phase, in order:
   - M Mortal wound: used with multiple wounds or a severed artery. The gladiator may continue the match but dies at the end and may not advance in the Campaign Game.
   - 2x Double the wounds sustained in this attack.
   - 3x Triple the wounds sustained in this attack.
+  - 2xM Double the wounds sustained in this attack and inflict a mortal wound. The printed results list defines 2x, 3x, and M separately; the table cells combine them.
+  - 3xM Triple the wounds sustained in this attack and inflict a mortal wound.
   - K Killed instantly.
   - ST Reduce Strength by one.
   - AG Reduce Agility by one.
   - LMP Lose movement capability in one phase of every turn starting with the next game turn.
-  - STU The Stumble standard move replaces the written move at the start of the next movement phase. Does not apply in phases where the gladiator does not attempt to leave the current hex.
-  - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase.
+  - STU At the start of any movement phase in which the gladiator attempts to leave the current hex, roll one die for each STU result. A 1 on any die replaces the written move with the Stumble standard move (9.51).
+  - SA Severed Artery: one additional wound to the same body area at the end of each subsequent phase. The Critical Hit Table prints this result as SAM.
   - WD Weapon Dropped (12.2).
   - SD Shield Dropped (12.1).
   - 9.51 Critical Hit results are cumulative.
@@ -339,15 +345,15 @@ Each phase, in order:
 ## 10. Shield Damage
 
 - 10.1 Shields absorb hits only up to a point; then they are battered and useless.
-- 10.1 All shields, regardless of size, start each match with 17 damage points.
+- 10.1 All shields, regardless of size, start each match with 17 damage points. Both printed Shield Displays begin with a rightmost numbered box of 17.
 - 10.2 When the defender suffers a shield hit (S or S*) on the CRT in a non-net attack, check shield damage: the attacker rolls three dice and adds current Strength and the CFs used in the attack (plus 1 for S*). Compare with N, the number in the rightmost unchecked Shield Display box.
 - **10.2 Shield Damage**: 3 dice + ST + CF + 1 if S* compared with N. Tables card: result ≥ N damages the shield.
 - 10.2 If the total equals N, check off that rightmost unchecked box.
 - 10.21 If the total is greater than N, check off a number of unchecked boxes equal to one plus the excess.
 - 10.22 If the total is less than N, there is no shield damage.
-- Per-box Shield Display numbers are printed on the 1981 log sheet and were not in the verified tables package; they remain listed at the end of this document.
-- 10.3 A ruined shield no longer protects and may be dropped.
-- **Errata 18.3: Combat factors are not halved for defensive purposes.** Apply this wherever a printed rule halves CF for defense.
+- Display 13, large shield, printed left to right: L, H, P*, P, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 16, 17, 17. Checking runs right to left, so the numbered boxes are 17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9, then status boxes P, P*, H.
+- Display 13, small shield, printed left to right: S, H, P*, P, P, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17. Checking runs right to left, so the numbered boxes are 17 down to 1, then status boxes P, P, P*, H.
+- 10.3 When the last numbered shield box is checked, the shield is useless and must be thrown away. If that same hit also checks a P or H status box, resolve that CRT result. An H status result cancels a P status result from the same hit. A checked P* status box is resolved as CRT P*.
 
 ## 11. Stun
 
@@ -361,11 +367,11 @@ Each phase, in order:
 
 ## 12. Shield & Weapon Loss
 
-- 12.1 Shield Drop: any S* result in a non-net CRT attack may drop the defender's shield, regardless of damage. Roll three dice and subtract the attacker's current Strength, the attacker's Strength advantage over the defender, and net attacker advantage. If the result is 0 or less, the shield is dropped. A shield may also drop automatically from a Critical Hit or collision.
+- 12.1 Shield Drop: any S* result in a non-net CRT attack may drop the defender's shield, regardless of damage. Roll three dice and subtract the attacker's current Strength and the net attacker's advantage. If the result is 0 or less, the shield is dropped. A shield may also drop automatically from a Critical Hit or collision. Confirmed from printed 12.1.
   - **12.1 Shield Drop (S\*)**: (3 dice − ST) − NAA ≤ 0. NAA = Net Attacker Advantage.
 - 12.2 Weapon Drop: any P or P* result in a non-net CRT attack may cause weapon loss. The defender rolls three dice and subtracts the attacker's current Strength, net attacker advantage, and CFs the defender has lost to arm wounds. If the result is 0 or less, the weapon is dropped.
   - **12.2 Weapon Drop (P or P\*)**: [(3 dice − ST) − NAA] − Arm CF loss ≤ 0.
-- 12.3 Shield and weapon can both drop from the same attack if the result calls for both. Positional advantage can matter.
+- 12.3 In both drop checks, attacking CFs are adjusted by the defending CFs on that body area. The adjustment may include positional-advantage CFs (8.2) and defender weakness (9.34). If the attack uses 2 CF against 3 defense CF, 1 is added to the drop roll instead of 2 being subtracted. Shield and weapon can both drop from the same attack if the result calls for both. Confirmed from printed 12.3.
 - 12.4 Drop Location: a dropped item falls within five hexes of the defender. Direction: roll a die (1 = center front hexside, 2 = next hexside clockwise, and so on). Distance: die − 1. A modified result of 0 means the item falls in the defender's hex.
 - 12.43 A dropped or discarded item is placed face up or otherwise marked.
 - 12.5 Throwing Weapon/Shield: a voluntarily discarded weapon or shield may be thrown. Direction as 12.4. Distance: die − N, where N is the number of written actions. This costs no CF and may occur at any time during combat resolution unless the thrower is ensnared, including after the 5th combat sub-phase.
@@ -406,7 +412,7 @@ Each phase, in order:
 - 15.4 A prone gladiator defends at half strength: all CFs allocated to defense are halved, fractions rounded down.
 - 15.5 A prone gladiator who is attacked gives the opponent a +4 CF positional bonus (8.2).
 - 15.6 A prone gladiator who cannot move this phase and is in the combat front of an adjacent opponent who can make any attack with a positive net attack advantage must surrender. In the Advanced Game, see 19, The Moment of Truth.
-- **Errata 18.3: Combat factors are not halved for defensive purposes.**
+- Rule 15.4 still halves prone defense. Question Box 18.3 does not override 15.4.
 
 ## 16. Endurance
 
@@ -494,6 +500,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 18.1 The trident attacks much like a sword and parries in the absence of a shield. CFs remaining after any net attack may be allocated for attack and defense as in the Basic Game (8.3).
 - 18.2 The trident may attack any target in the combat front within two hexes.
 - 18.3 While the Retiarius still holds the net, trident attacks are made at half CF, fractions rounded down in favor of the defender.
+- **Errata 18.3:** Combat factors are not halved for defensive purposes. This applies only to that trident attack while the Retiarius still holds the net. It does not override Rule 15.4.
 - 18.4 A Retiarius attacking at two-hex range cannot be attacked by that target in the same phase, except by a thrown object or against another Retiarius or other multi-hex weapon.
 - 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
   - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.
@@ -570,7 +577,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 3. **6.4** Add to the QUICK MOVE definition: "or used more than once."
 4. **7.5** Add: If both gladiators moved and end their movement in the same hex, a collision occurs but neither receives positional-advantage modifiers. This does not apply if one gladiator does not leave his hex and does not change facing.
 5. **7.53** Add: This check is made immediately after stun resolution, but stumble results and attacker benefits do not take effect until the next phase.
-6. **18.3** Add: Combat factors are not halved for defensive purposes.
+6. **18.3** Add: Combat factors are not halved for defensive purposes. This note applies only to the Retiarius trident attack while the net is still held. It does not cancel Rule 15.4.
 
 ## Colosseum Edition v5.1 — differences (reference only)
 
@@ -603,9 +610,7 @@ The following formerly ambiguous items are settled from the 1981 rulebook, Table
 - 17.34 PN modifier = −6.
 - 17.351: 3 dice − NF ≤ 6 escapes.
 
-## Items still unread from the verified sources
+## Display values read from the 1981 log sheet
 
-These values are printed on the 1981 components but were not included in the verified tables package. They are listed here rather than guessed:
-
-- Per-box Shield Display numbers for large and small shields on the log sheet.
-- Per-area wound-track CF modifier boxes on Display 8 of the log sheet.
+- Shield Display numbers and status boxes are recorded in section 10 and `src/data/shieldDamage.json`.
+- Display 8 wound-track CF categories are recorded in section 9.31 and `src/data/woundsAndStun.json`.

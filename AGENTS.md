@@ -6,7 +6,7 @@ Rules baseline: 1981 Avalon Hill rules plus the official errata. The paraphrased
 
 ## Architecture map
 - Entry point: `index.html` loads `js/main.js`, which starts `src/ui/app.js`. Vite builds the page, `css/`, and the ES modules.
-- Engine in `src/engine/`: serializable match state, setup, cube-hex movement, collisions, combat, selectors, and the reducer. Keep this layer free of DOM, canvas, and browser APIs.
+- Engine in `src/engine/`: serializable match state, setup, cube-hex movement, collisions, combat, wounds, selectors, and the reducer. Keep this layer free of DOM, canvas, and browser APIs.
 - UI in `src/ui/`: match setup, arena canvas wiring, and per-gladiator log sheets. Arena drawing still uses `js/gladiator/grid.js`; on-page dice still use `js/gladiator/die.js`.
 - Hex positions are cube coordinates (`q`, `r`, `s`) with `q + r + s = 0`. Facing is an integer `0–5`.
 - Persistence and external services: none. State lives in the page.

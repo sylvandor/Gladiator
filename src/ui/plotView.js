@@ -216,6 +216,11 @@ const logLine = (entry, state) => {
       return `${name ?? 'Gladiator'} stumble check: d${entry.roll} − stun ${entry.stun} = ${entry.total}${entry.stumbled ? ', stumble next phase' : ', holds footing'} (14.1, errata 7.53).`;
     case 'backwardObjectStumbleCheck':
       return `${name ?? 'Gladiator'} backward-object stumble check: ${entry.total}${entry.stumbled ? ', stumble next phase' : ', clear'} (14.2).`;
+    case 'proneSurrender': {
+      const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
+      const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
+      return `${loser} is prone, cannot move, and must surrender to ${winner} (15.6).`;
+    }
     case 'proneCollisionSurrender': {
       const winner = state.gladiators.find((gladiator) => gladiator.id === entry.winnerId)?.name ?? entry.winnerId;
       const loser = state.gladiators.find((gladiator) => gladiator.id === entry.loserId)?.name ?? entry.loserId;
@@ -250,14 +255,59 @@ const logLine = (entry, state) => {
       const defender = state.gladiators.find((gladiator) => gladiator.id === entry.defenderId)?.name ?? entry.defenderId;
       const area = {1: 'Head', 2: 'Chest', 3: 'Groin', 4: 'Arms', 5: 'Legs'}[entry.area] ?? entry.area;
       const result = entry.result === '-' ? 'Miss' : entry.result;
-      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}, modified ${entry.modifiedRoll} → ${result}.`;
+      const damage = entry.damage;
+      const bits = [];
+      if (damage?.armor) {
+        bits.push(`armor ${damage.armor.armor ?? 'none'} ${damage.armor.protected ? `DRM ${damage.armor.drm}` : 'bypassed'}`);
+      }
+      if (damage?.wounds != null) {
+        bits.push(`${damage.wounds} wound(s)`);
+      }
+      if (damage?.critical) {
+        bits.push(`critical ${damage.critical.total} → ${damage.critical.code}`);
+      }
+      if (damage?.boxesChecked) {
+        bits.push(`shield checked ${damage.boxesChecked}`);
+      }
+      const extra = bits.length ? ` ${bits.join('; ')}.` : '';
+      return `${attacker} attacks ${defender} ${area} with ${entry.attackCf} CF vs ${entry.defenseCf} defense: dice ${entry.rolls?.join('+')}=${entry.dice}, column ${entry.column}, modified ${entry.modifiedRoll} → ${result}.${extra}`;
     }
+    case 'woundCheckResolved':
+      return `Wound check on area ${entry.area}: dice ${entry.rolls?.join('+')}=${entry.dice}, armor DRM ${entry.armor?.drm ?? 0}, total ${entry.total} → ${entry.wounds} wound(s).`;
+    case 'criticalHitResolved':
+      return `Critical hit ${entry.total} on area ${entry.area}: ${entry.code}${entry.effect?.note ? ` (${entry.effect.note})` : ''}.`;
+    case 'shieldDamageResolved':
+      return entry.damaged
+        ? `Shield damage ${entry.total} vs ${entry.threshold}: ${entry.boxesChecked} box(es) checked.`
+        : `Shield holds: ${entry.total} is below ${entry.threshold}.`;
+    case 'shieldDropChecked':
+      return `Shield drop check ${entry.total}: ${entry.dropped ? 'shield dropped' : 'shield held'} (12.1).`;
+    case 'weaponDropChecked':
+      return `Weapon drop check ${entry.total}: ${entry.dropped ? 'weapon dropped' : 'weapon held'} (12.2).`;
+    case 'itemDropped': {
+      const owner = state.gladiators.find((gladiator) => gladiator.id === entry.ownerId)?.name ?? 'Gladiator';
+      return `${owner} drops ${entry.kind} (12.4).`;
+    }
+    case 'combatFactorLost':
+      return `${name ?? 'Gladiator'} loses ${entry.amount} CF (${entry.reason}); CF now ${entry.cf}.`;
+    case 'gladiatorKilled':
+      return `${name ?? 'Gladiator'} is killed (${entry.reason}).`;
+    case 'gladiatorUnconscious':
+      return `${name ?? 'Gladiator'} falls unconscious (9.36).`;
+    case 'stunRecovered':
+      return `${name ?? 'Gladiator'} recovers ${entry.removed} stun (11.5); ${entry.stun} remain.`;
+    case 'severedArteryWound':
+      return `${name ?? 'Gladiator'} bleeds 1 wound in area ${entry.area} (SA).`;
+    case 'matchEnded':
+      return entry.draw ? 'Match over: no living gladiator remains.' : `Match over: ${entry.winnerName} wins.`;
+    case 'stumbleCritical':
+      return `${name ?? 'Gladiator'} stumbles from a critical hit (STU).`;
     case 'combatAttackCancelled':
       return `${name ?? 'Gladiator'} attack on area ${entry.area} cancelled (8.461).`;
     case 'combatMissOffBalance':
       return `${name ?? 'Gladiator'} missed badly and is off balance (8.6 M).`;
     case 'combatResolved':
-      return 'Combat resolved. Wound application follows in M5.';
+      return 'Combat resolved.';
     case 'combatSkipped':
       return 'No combat this phase (8.1 / 8.11).';
     default:

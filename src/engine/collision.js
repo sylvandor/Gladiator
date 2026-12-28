@@ -12,6 +12,7 @@ import {
 import {previewOrderGeometry} from './movement.js';
 import {parseOrder} from './orders.js';
 import {rollDice, rolld6} from './rng.js';
+import {finishMatch} from './damage.js';
 import {lookupWoundStun} from './tables.js';
 
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
@@ -674,8 +675,6 @@ const proneSurrender = (state, traces, collisionEvent, pairIds) => {
     return false;
   }
 
-  state.status = 'ended';
-  state.winnerId = other.gladiator.id;
   state.log.push({
     type: 'proneCollisionSurrender',
     collisionId: collisionEvent.id,
@@ -685,6 +684,7 @@ const proneSurrender = (state, traces, collisionEvent, pairIds) => {
     rule: '7.4 / 19.1',
     note: 'Basic Game: the prone gladiator surrenders and the match ends. Advanced Game proceeds to Moment of Truth.',
   });
+  finishMatch(state, other.gladiator.id);
   return true;
 };
 

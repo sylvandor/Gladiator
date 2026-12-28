@@ -1,14 +1,34 @@
 {
-  "source": "Avalon Hill Gladiator (1981) rules 10.1-10.3 and tables card formula 10.2",
+  "source": "Avalon Hill Gladiator (1981) rules 10.1-10.3, Tables card 10.2, and log sheet Display 13",
   "startingDamagePoints": 17,
+  "startingThresholdNote": "Both printed Shield Displays begin with a rightmost numbered box of 17. Rule 10.1 calls this 17 damage points. The large shield track has 18 numbered boxes; the small shield track has 17.",
   "formula": "3 dice + ST + CF + 1 if (S*)",
-  "compareTo": "N = number in the rightmost unchecked shield box",
+  "compareTo": "N = number in the rightmost unchecked numbered shield box",
   "equal": "If the total equals N, check off that rightmost unchecked box (10.2).",
   "greater": "If the total is greater than N, check off a number of unchecked boxes equal to one plus the excess (10.21).",
   "less": "If the total is less than N, there is no shield damage (10.22).",
   "tablesCard": "3 dice + ST + CF + 1 if (S*) >= N",
+  "checkOrder": "Boxes are checked from right to left. Numbered boxes are checked first. Further damage on the hit that ruins the shield continues into the status boxes.",
+  "statusResults": {
+    "P": "Resolve as a CRT P result (10.3).",
+    "P*": "Resolve as a CRT P* result when that status box is checked.",
+    "H": "Resolve as a CRT H result. An H status result cancels a P result from the same shield hit (10.3)."
+  },
   "displays": {
-    "verified": false,
-    "note": "Per-box Shield Display numbers for large and small shields are printed on the 1981 log sheet. They were not included in the verified tables package and are listed here rather than guessed."
+    "verified": true,
+    "large": {
+      "label": "L",
+      "name": "Large shield",
+      "printedLeftToRight": ["L", "H", "P*", "P", 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15, 16, 16, 16, 17, 17],
+      "numberedRightToLeft": [17, 17, 16, 16, 16, 15, 15, 14, 14, 13, 13, 12, 12, 11, 11, 10, 10, 9],
+      "statusRightToLeft": ["P", "P*", "H"]
+    },
+    "small": {
+      "label": "S",
+      "name": "Small shield",
+      "printedLeftToRight": ["S", "H", "P*", "P", "P", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+      "numberedRightToLeft": [17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1],
+      "statusRightToLeft": ["P", "P", "P*", "H"]
+    }
   }
 }

@@ -15,6 +15,7 @@ import {
   setupChangeRequiresRender,
   setupPreviewModel,
   startMatchHint,
+  victoryBannerHtml,
 } from '../src/ui/format.js';
 import {createSetupDraft, updateSetupGladiator} from '../src/engine/index.js';
 
@@ -49,10 +50,38 @@ describe('log sheet selectors', () => {
     expect(sheet.areas[0].armor.code).toBe('A8');
     expect(sheet.areas[1].armor.code).toBe('B7');
     expect(sheet.shieldLabel).toContain('Large');
+    expect(sheet.shieldTrack.map((box) => box.label).slice(0, 4)).toEqual(['H', 'P*', 'P', '9']);
+    expect(sheet.shieldTrack.at(-1).label).toBe('17');
+    expect(sheet.shieldTrack.every((box) => box.checked === false)).toBe(true);
     expect(sheet.weaponLabel).toBe('Sword held');
     expect(sheet.postureLabel).toBe('Standing');
     expect(sheet.stunLabel).toBe('None');
     expect(sheet.hex).toBe(formatHex(state.gladiators[0].position));
+  });
+
+  it('shows no head armor on the log sheet after a helmet is lost', () => {
+    const state = createMatch({
+      seed: 9,
+      gladiators: [
+        {type: 'medium', name: 'Flamma', overrides: {armorRoll: 4, characteristicRolls: [1, 1]}},
+        {type: 'medium', name: 'Crixus', overrides: {armorRoll: 4, characteristicRolls: [1, 1]}},
+      ],
+    });
+    const before = logSheetModel(state.gladiators[0], 0);
+    expect(before.areas[0].armor.rating).toBe('A complete');
+    const lost = {
+      ...state.gladiators[0],
+      helmet: false,
+      helmetLost: true,
+    };
+    const sheet = logSheetModel(lost, 0);
+    expect(sheet.helmetLost).toBe(true);
+    expect(sheet.areas[0].armor).toEqual({
+      code: '—',
+      rating: 'None',
+      detail: 'No armor',
+    });
+    expect(sheet.areas[1].armor.code).toBe(before.areas[1].armor.code);
   });
 
   it('hides unexecuted phase orders on the log sheet until the phase resolves', () => {
@@ -164,5 +193,18 @@ describe('setup preview formatting', () => {
       playMode: 'hotseat',
       seconds: 10,
     })).toBe('start');
+  });
+
+  it('escapes gladiator names in the victory banner', () => {
+    const html = victoryBannerHtml({
+      victory: {
+        winnerName: '<svg onload=alert(1)>',
+        summary: [{name: '<b>Crixus</b>', alive: true, conscious: true, cf: 4, stun: 0}],
+      },
+    });
+    expect(html).toContain('&lt;svg onload=alert(1)&gt; wins the match.');
+    expect(html).toContain('&lt;b&gt;Crixus&lt;/b&gt;');
+    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('<b>Crixus</b>');
   });
 });

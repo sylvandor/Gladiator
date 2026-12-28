@@ -13,8 +13,11 @@ import {
   canAttackTarget,
   detectEngagements,
   isCombatCapable,
+  isInCombatFront,
   swordCombatFront,
 } from './frontage.js';
+import {applyCrtDamage, finishMatch} from './damage.js';
+import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 
@@ -135,6 +138,52 @@ const beginHotseatCombat = (state) => {
   }
 };
 
+const legalAttackCf = (available) => (available === 1 ? 1 : Math.floor(available / 2));
+
+const applyHelplessProneSurrender = (state) => {
+  const living = (state.gladiators ?? []).filter((gladiator) => gladiator.alive !== false);
+  for (const defender of living) {
+    // Combat starts after movement. A gladiator who is still prone cannot move
+    // again until the next movement phase (15.2), including leftover turn allowance.
+    if (defender.posture !== 'prone') {
+      continue;
+    }
+    const opponent = living.find((gladiator) =>
+      gladiator.id !== defender.id
+      && isCombatCapable(gladiator)
+      && gladiator.posture !== 'prone'
+      && gladiator.weapon?.held
+      && gladiator.position
+      && defender.position
+      && cubeDistance(gladiator.position, defender.position) === 1
+      && isInCombatFront(gladiator, defender));
+    if (!opponent) {
+      continue;
+    }
+    let attackCf = legalAttackCf(availableCombatFactors(state, opponent.id).available);
+    if (opponent.posture === 'kneeling') {
+      attackCf = halfInFavorOfDefender(attackCf);
+    }
+    const defenseBase = availableCombatFactors(state, defender.id).defenseMax;
+    const defenseCf = defender.conscious === false ? 0 : Math.floor(defenseBase / 2);
+    if (attackCf > defenseCf) {
+      state.log = [
+        ...(state.log ?? []),
+        {
+          type: 'proneSurrender',
+          loserId: defender.id,
+          winnerId: opponent.id,
+          rule: '15.6',
+        },
+      ];
+      const remaining = living.filter((gladiator) => gladiator.id !== defender.id);
+      finishMatch(state, remaining.length === 1 ? opponent.id : null);
+      return true;
+    }
+  }
+  return false;
+};
+
 export const beginCombatPhase = (state) => {
   const next = clone(state);
   next.phaseStep = 'combat';
@@ -149,6 +198,21 @@ export const beginCombatPhase = (state) => {
   }
 
   const {engagements, rotations} = applyCombatRotations(next);
+  next.combat = {engagements, rotations};
+  rotations.forEach((rotation) => {
+    next.log = [
+      ...(next.log ?? []),
+      {
+        type: 'combatRotated',
+        ...rotation,
+      },
+    ];
+  });
+  if (applyHelplessProneSurrender(next)) {
+    next.combat = null;
+    next.phaseStep = 'plot';
+    return {state: next, skipped: true};
+  }
   next.combat = {
     stage: 'allocating',
     engagements,
@@ -163,6 +227,15 @@ export const beginCombatPhase = (state) => {
     offBalance: {},
   };
   beginHotseatCombat(next);
+  engagements.forEach((engagement) => {
+    engagement.gladiatorIds.forEach((gladiatorId) => {
+      const gladiator = findGladiator(next, gladiatorId);
+      if (gladiator && !isCombatCapable(gladiator)) {
+        next.combat.allocations[gladiatorId] = emptyAllocation();
+        next.combat.locked[gladiatorId] = true;
+      }
+    });
+  });
   next.log = [
     ...(next.log ?? []),
     {
@@ -176,12 +249,6 @@ export const beginCombatPhase = (state) => {
       rotations,
     },
   ];
-  rotations.forEach((rotation) => {
-    next.log.push({
-      type: 'combatRotated',
-      ...rotation,
-    });
-  });
   return {state: next, skipped: false};
 };
 
@@ -417,8 +484,12 @@ export const applyCombatCfLossDuringPhase = (state, gladiatorId, amount, reason 
   return next;
 };
 
-const defenseAgainst = (combatState, defenderId, area) => {
-  const defense = combatState.defense?.[defenderId]?.[area] ?? 0;
+const defenseAgainst = (state, combatState, defenderId, area) => {
+  let defense = combatState.defense?.[defenderId]?.[area] ?? 0;
+  const defender = findGladiator(state, defenderId);
+  if (defender?.posture === 'prone') {
+    defense = Math.floor(defense / 2);
+  }
   const offBalance = combatState.offBalance?.[defenderId];
   if (offBalance && offBalance.area === area) {
     return defense - offBalance.amount;
@@ -446,12 +517,27 @@ const applyMissPenalty = (state, combatState, attackerId, rawCf) => {
   });
 };
 
-const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = false} = {}) => {
+const applyResolvedAttackDamage = (state, combatState, event, rng) => {
+  const damage = applyCrtDamage(state, event, rng, combatState, applyCombatCfLoss);
+  if (damage) {
+    event.damage = damage;
+  }
+  if (state.status === 'ended') {
+    combatState.attacks.forEach((other) => {
+      if (!other.resolved) {
+        other.cancelled = true;
+        other.resolved = true;
+      }
+    });
+  }
+};
+
+const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = false, deferDamage = false} = {}) => {
   const attacker = findGladiator(state, attack.attackerId);
   const defender = findGladiator(state, attack.defenderId);
   const rawCf = currentAttackCf(attack);
   const attackCf = attackCfAgainst(attacker, defender, attack.area, rawCf);
-  const defenseCf = defenseAgainst(combatState, defender.id, attack.area);
+  const defenseCf = defenseAgainst(state, combatState, defender.id, attack.area);
   if (combatState.offBalance?.[defender.id]?.area === attack.area) {
     combatState.offBalance[defender.id] = null;
   }
@@ -460,7 +546,7 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     attackCf,
     defenseCf,
     rolls,
-    defenderCf: (defender.cf?.current ?? 0) - (defender.stun ?? 0),
+    defenderCf: defender.cf?.current ?? 0,
   });
 
   const event = {
@@ -489,6 +575,10 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
   attack.result = event;
   state.log.push(event);
   combatState.results.push(event);
+
+  if (!deferDamage) {
+    applyResolvedAttackDamage(state, combatState, event, rng);
+  }
 
   if (crt.result === 'M' && !deferMissPenalty) {
     applyMissPenalty(state, combatState, attacker.id, rawCf);
@@ -571,7 +661,6 @@ export const resolveNextCombatAttack = (state) => {
       type: 'combatResolved',
       rule: '8.5 / 8.6',
       results: combatState.results,
-      note: 'Wound, armor, critical, shield, and stun application remain M5 hooks.',
     });
     writeCombatState(next, combatState);
     return next;
@@ -581,7 +670,12 @@ export const resolveNextCombatAttack = (state) => {
   const deferredMisses = [];
   group.forEach((attack) => {
     attack.simultaneous = simultaneous;
-    if (attack.cancelled || currentAttackCf(attack) <= 0) {
+    const attacker = next.gladiators.find((gladiator) => gladiator.id === attack.attackerId);
+    const attackerUnable = !attacker
+      || attacker.alive === false
+      || attacker.conscious === false
+      || attacker.posture === 'prone';
+    if (attack.cancelled || currentAttackCf(attack) <= 0 || attackerUnable) {
       attack.cancelled = true;
       attack.resolved = true;
       next.log.push({
@@ -589,15 +683,25 @@ export const resolveNextCombatAttack = (state) => {
         attackerId: attack.attackerId,
         area: attack.area,
         subPhase: attack.subPhase,
-        rule: '8.461',
+        rule: attackerUnable ? '9.36 / 15.3' : '8.461',
       });
       return;
     }
-    const event = resolveOneAttack(next, combatState, attack, rng, {deferMissPenalty: simultaneous});
+    const event = resolveOneAttack(next, combatState, attack, rng, {
+      deferMissPenalty: simultaneous,
+      deferDamage: simultaneous,
+    });
     if (simultaneous && event?.result === 'M') {
       deferredMisses.push({attackerId: attack.attackerId, rawCf: event.allocatedCf});
     }
   });
+  if (simultaneous) {
+    group.forEach((attack) => {
+      if (attack.result) {
+        applyResolvedAttackDamage(next, combatState, attack.result, rng);
+      }
+    });
+  }
   deferredMisses.forEach(({attackerId, rawCf}) => {
     applyMissPenalty(next, combatState, attackerId, rawCf);
   });
@@ -611,7 +715,6 @@ export const resolveNextCombatAttack = (state) => {
       type: 'combatResolved',
       rule: '8.5 / 8.6',
       results: combatState.results,
-      note: 'Wound, armor, critical, shield, and stun application remain M5 hooks.',
     });
   }
   return next;

@@ -24,6 +24,10 @@ const logSheetCard = (sheet, selected) => `
       </div>
     </header>
     <p class="log-sheet__place">Hex ${escapeHtml(sheet.hex)} · Facing ${escapeHtml(sheet.facingLabel)}</p>
+    <p class="status-badge status-badge--${escapeHtml((sheet.statusBadge ?? 'Fighting').toLowerCase())}">${escapeHtml(sheet.statusBadge ?? 'Fighting')}</p>
+    ${sheet.injuries?.length ? `<p class="injury-list">Injuries: ${sheet.injuries.map((injury) => escapeHtml(injury)).join(', ')}${sheet.helmetLost ? ' · helmet lost' : ''}${sheet.mortal ? ' · mortal' : ''}</p>` : (sheet.helmetLost || sheet.mortal ? `<p class="injury-list">${sheet.helmetLost ? 'Helmet lost' : ''}${sheet.mortal ? ' Mortal wound' : ''}</p>` : '')}
+    <p class="shield-track">Shield boxes checked: ${sheet.shieldChecked ?? 0}${sheet.shieldRuined ? ' · ruined' : ''}</p>
+    ${sheet.shieldTrack?.length ? `<div class="shield-boxes" aria-label="Shield display">${sheet.shieldTrack.map((box) => `<span class="shield-box${box.checked ? ' is-hit' : ''}">${escapeHtml(box.label)}</span>`).join('')}</div>` : ''}
     <dl class="stat-grid">
       <div><dt>CF</dt><dd>${sheet.cfCurrent} / ${sheet.cfMax}</dd></div>
       <div><dt>NF</dt><dd>${sheet.nf}</dd></div>

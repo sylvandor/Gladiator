@@ -80,6 +80,28 @@ export const gladiatorSelectOptions = (gladiators) =>
 
 export const setupChangeRequiresRender = (action) => action !== 'name';
 
+export const escapeHtml = (value) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+export const victoryBannerHtml = (state) => {
+  const winner = escapeHtml(state.victory?.winnerName ?? 'No winner');
+  const rows = (state.victory?.summary ?? []).map((entry) =>
+    `<li>${escapeHtml(entry.name)}: ${entry.alive ? (entry.conscious ? 'standing' : 'unconscious') : 'dead'} · CF ${entry.cf} · stun ${entry.stun}</li>`,
+  ).join('');
+  return `
+    <section class="victory-banner" data-testid="victory-banner" role="dialog" aria-label="Match over">
+      <h2>Match Over</h2>
+      <p>${state.victory?.draw ? 'No living gladiator remains.' : `${winner} wins the match.`}</p>
+      <ul>${rows}</ul>
+      <button type="button" class="primary-btn" data-action="play-again">Play Again / New Match</button>
+    </section>
+  `;
+};
+
 export const reactionTimerAction = ({
   timerActive,
   plotterId,
