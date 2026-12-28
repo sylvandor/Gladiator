@@ -11,6 +11,7 @@ import {
 } from '../src/engine/index.js';
 import {
   gladiatorSelectOptions,
+  selectionAfterBodyAreaFocus,
   reactionTimerAction,
   setupChangeRequiresRender,
   setupPreviewModel,
@@ -201,6 +202,21 @@ describe('setup preview formatting', () => {
       playMode: 'solo',
       seconds: 10,
     })).toBe('keep');
+  });
+
+  it('clears the movement draft only when body-area focus switches fighters', () => {
+    expect(selectionAfterBodyAreaFocus(0, 1, {canSwitchFighter: true})).toEqual({
+      selectedIndex: 1,
+      switched: true,
+    });
+    expect(selectionAfterBodyAreaFocus(0, 0, {canSwitchFighter: true})).toEqual({
+      selectedIndex: 0,
+      switched: false,
+    });
+    expect(selectionAfterBodyAreaFocus(0, 1, {canSwitchFighter: false})).toEqual({
+      selectedIndex: 0,
+      switched: false,
+    });
   });
 
   it('escapes gladiator names in the victory banner', () => {

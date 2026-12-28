@@ -1,4 +1,6 @@
 import {matchLogSheets} from '../engine/index.js';
+import {renderBodySilhouette} from './silhouetteView.js';
+import {display8Categories} from './visualMap.js';
 import {logSheetsForDisplay} from './format.js';
 
 const escapeHtml = (value) =>
@@ -15,7 +17,19 @@ const woundPips = (wounds, capacity) => {
   ).join('');
 };
 
-const logSheetCard = (sheet, selected) => `
+const display8Strip = (area, capacity) => {
+  const categories = display8Categories(area.id, area.wounds, capacity);
+  if (!categories.length) {
+    return '';
+  }
+  return `<div class="display8-strip" aria-label="Display 8 ${escapeHtml(area.name)} categories">${
+    categories.map((category) =>
+      `<span class="display8-cell${category.checked ? ' is-hit' : ''}">${escapeHtml(category.label)}</span>`,
+    ).join('')
+  }</div>`;
+};
+
+const logSheetCard = (sheet, selected, focusedArea) => `
   <article class="log-sheet${selected ? ' is-active' : ''}" data-action="select-gladiator" data-index="${sheet.index}" tabindex="0">
     <header class="log-sheet__header">
       <span class="color-badge" style="background:${sheet.color}"></span>
@@ -46,30 +60,37 @@ const logSheetCard = (sheet, selected) => `
       <li><span>Weapon</span><strong>${escapeHtml(sheet.weaponLabel)}</strong></li>
       <li><span>Shield</span><strong>${escapeHtml(sheet.shieldLabel)}</strong></li>
     </ul>
-    <table class="wound-table">
-      <thead>
-        <tr>
-          <th>Area</th>
-          <th>Armor</th>
-          <th>Wounds</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${sheet.areas.map((area) => `
+    <div class="log-sheet__wounds">
+      ${renderBodySilhouette(sheet, selected ? focusedArea : null)}
+      <table class="wound-table">
+        <thead>
           <tr>
-            <td>${area.id} ${escapeHtml(area.name)}</td>
-            <td>
-              <strong>${escapeHtml(area.armor.code)}</strong>
-              <small>${escapeHtml(area.armor.rating)}</small>
-            </td>
-            <td>
-              <span>${area.wounds} / ${sheet.woundCapacity}</span>
-              <div class="wound-pips">${woundPips(area.wounds, sheet.woundCapacity)}</div>
-            </td>
+            <th>Area</th>
+            <th>Armor</th>
+            <th>Wounds</th>
           </tr>
-        `).join('')}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          ${sheet.areas.map((area) => `
+            <tr class="wound-row${selected && Number(focusedArea) === area.id ? ' is-focused' : ''}"
+                data-action="focus-area"
+                data-area="${area.id}"
+                data-index="${sheet.index}">
+              <td>${area.id} ${escapeHtml(area.name)}</td>
+              <td>
+                <strong>${escapeHtml(area.armor.code)}</strong>
+                <small>${escapeHtml(area.armor.rating)}</small>
+              </td>
+              <td>
+                <span>${area.wounds} / ${sheet.woundCapacity}</span>
+                <div class="wound-pips">${woundPips(area.wounds, sheet.woundCapacity)}</div>
+                ${display8Strip(area, sheet.woundCapacity)}
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
     <section class="plot-block">
       <h3>Attack &amp; Defense</h3>
       <div class="alloc-row"><span>Attack</span>${[1, 2, 3, 4, 5].map((n) => `<i>${sheet.attackAlloc?.[n] ?? n}</i>`).join('')}</div>
@@ -84,9 +105,9 @@ const logSheetCard = (sheet, selected) => `
   </article>
 `;
 
-export const renderLogSheets = (root, state, selectedIndex, {pinSelected = false, scrollSelected = false} = {}) => {
+export const renderLogSheets = (root, state, selectedIndex, focusedArea = null, {pinSelected = false, scrollSelected = false} = {}) => {
   const sheets = logSheetsForDisplay(matchLogSheets(state), selectedIndex, {pinSelected});
-  root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex)).join('');
+  root.innerHTML = sheets.map((sheet) => logSheetCard(sheet, sheet.index === selectedIndex, focusedArea)).join('');
   if (scrollSelected) {
     root.querySelector('.log-sheet.is-active')?.scrollIntoView({block: 'nearest'});
   }

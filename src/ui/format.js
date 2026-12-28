@@ -152,6 +152,17 @@ export const logSheetsForDisplay = (sheets, selectedIndex, {pinSelected = false}
   return [selected, ...list.filter((sheet) => sheet.index !== selectedIndex)];
 };
 
+export const selectionAfterBodyAreaFocus = (selectedIndex, nextIndex, {canSwitchFighter = true} = {}) => {
+  if (!canSwitchFighter) {
+    return {selectedIndex, switched: false};
+  }
+  const switched = Number(nextIndex) !== Number(selectedIndex);
+  return {
+    selectedIndex: Number(nextIndex),
+    switched,
+  };
+};
+
 export const combatResolutionActorId = (state, selectedId) => {
   if (state?.combat?.revealed && state.combat.stage !== 'resolved') {
     return selectedId ?? state.gladiators?.[0]?.id ?? null;
