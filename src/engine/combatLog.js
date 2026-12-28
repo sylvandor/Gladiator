@@ -14,6 +14,15 @@ export const COMBAT_LOG_FILTERS = [
 
 const AREA_NAMES = {1: 'Head', 2: 'Chest', 3: 'Groin', 4: 'Arms', 5: 'Legs'};
 
+const NET_ACTION_LABELS = {
+  TN: 'Toss net',
+  SN: 'Swing net',
+  LN: 'Lay net',
+  RN: 'Repel net',
+};
+
+const plainNetActionLabel = (kind) => NET_ACTION_LABELS[kind] ?? kind ?? 'net';
+
 const nameOf = (state, id) =>
   state?.gladiators?.find((gladiator) => gladiator.id === id)?.name ?? id ?? 'Gladiator';
 
@@ -309,10 +318,10 @@ export const formatCombatLogEntry = (entry, state = {}) => {
       const attacker = nameOf(state, entry.attackerId);
       const target = nameOf(state, entry.targetId);
       const rotation = entry.attackerRotated ? ', no positional bonus (8.12)' : '';
-      return line('net', `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}${negativeCfNote(entry)}${rotation}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`, entry);
+      return line('net', `${attacker} ${plainNetActionLabel(entry.kind)} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}${negativeCfNote(entry)}${rotation}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`, entry);
     }
     case 'netAttackMissed':
-      return line('net', `${name} missed the ${entry.kind} net attack.`, entry);
+      return line('net', `${name} missed the ${plainNetActionLabel(entry.kind)} attack.`, entry);
     case 'netAttackCancelled':
       return line('net', `${name} net attack cancelled (${entry.reason ?? 'illegal'}).`, entry);
     case 'gladiatorEnsnared':

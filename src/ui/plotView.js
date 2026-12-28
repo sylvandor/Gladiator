@@ -5,7 +5,7 @@ import {
   validateTurnPlot,
 } from '../engine/index.js';
 import {combatResolutionActorId} from './format.js';
-import {formatOrderPlain, plainOrderHint} from './actionCatalog.js';
+import {formatOrderPlain, plainNetActionLabel, plainOrderHint} from './actionCatalog.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -507,10 +507,10 @@ const logLine = (entry, state) => {
     case 'netAttackResolved': {
       const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
       const target = state.gladiators.find((gladiator) => gladiator.id === entry.targetId)?.name ?? entry.targetId;
-      return `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`;
+      return `${attacker} ${plainNetActionLabel(entry.kind)} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`;
     }
     case 'netAttackMissed':
-      return `${name ?? 'Retiarius'} missed the ${entry.kind} net attack.`;
+      return `${name ?? 'Retiarius'} missed the ${plainNetActionLabel(entry.kind)} attack.`;
     case 'netAttackCancelled':
       return `${name ?? 'Retiarius'} net attack cancelled (${entry.reason ?? 'illegal'}).`;
     case 'gladiatorEnsnared':

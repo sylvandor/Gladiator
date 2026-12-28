@@ -26,7 +26,7 @@ import {
 } from '../src/ui/actionCatalog.js';
 import {plainCombatLogText, renderCombatLog} from '../src/ui/combatLogView.js';
 import {guidedStepModel} from '../src/ui/guideView.js';
-import {renderPlotStrip, renderResolutionBar} from '../src/ui/plotView.js';
+import {renderActionLog, renderPlotStrip, renderResolutionBar} from '../src/ui/plotView.js';
 import {renderRulesDrawer} from '../src/ui/rulesDrawerView.js';
 import {RULES_REFERENCE, searchRulesReference} from '../src/data/rulesReference.js';
 
@@ -783,6 +783,59 @@ describe('review fixes for plain-language controls', () => {
     const helper = html.match(/id="plot-helper">([^<]+)</)?.[1] ?? '';
     expect(helper.split(/[.!?]/).filter((part) => part.trim()).length).toBeLessThanOrEqual(2);
     expect(helper).not.toMatch(/\bSFL\b|\(K#\)|KN or RO/);
+  });
+
+  it('prints net attacks in the log and plot view as plain words', () => {
+    const state = sandboxMatch(['retiarius', 'medium'], {advancedGame: true});
+    state.log = [
+      {
+        type: 'netAttackResolved',
+        attackerId: 'g1',
+        targetId: 'g2',
+        kind: 'TN',
+        rolls: [4, 5, 6],
+        dice: 15,
+        drmTotal: 1,
+        modifiedRoll: 16,
+        result: 'H',
+      },
+      {
+        type: 'netAttackMissed',
+        gladiatorId: 'g1',
+        kind: 'SN',
+      },
+      {
+        type: 'netAttackResolved',
+        attackerId: 'g1',
+        targetId: 'g2',
+        kind: 'LN',
+        rolls: [3, 3, 3],
+        dice: 9,
+        drmTotal: 0,
+        modifiedRoll: 9,
+        result: 'C',
+      },
+    ];
+    const resolved = formatCombatLogEntry(state.log[0], state);
+    expect(resolved.text).toContain('Toss net');
+    expect(resolved.text).not.toMatch(/\bTN\b/);
+    const missed = formatCombatLogEntry(state.log[1], state);
+    expect(missed.text).toMatch(/Swing net/);
+    expect(missed.text).not.toMatch(/\bSN\b/);
+
+    const combatRoot = fakeRoot();
+    renderCombatLog(combatRoot, state, {open: true});
+    expect(combatRoot.innerHTML).toContain('Toss net');
+    expect(combatRoot.innerHTML).toContain('Swing net');
+    expect(combatRoot.innerHTML).toContain('Lay net');
+    expect(combatRoot.innerHTML).not.toMatch(/\bTN\b|\bSN\b|\bLN\b/);
+
+    const plotRoot = fakeRoot();
+    renderActionLog(plotRoot, state);
+    expect(plotRoot.innerHTML).toContain('Toss net');
+    expect(plotRoot.innerHTML).toContain('Swing net');
+    expect(plotRoot.innerHTML).toContain('Lay net');
+    expect(plotRoot.innerHTML).not.toMatch(/\bTN\b|\bSN\b|\bLN\b/);
   });
 
   it('keeps net-toss target buttons in plain language', () => {

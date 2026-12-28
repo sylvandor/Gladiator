@@ -197,6 +197,15 @@ const tokenPlain = (token, beforeStandard) => {
   return actionButtonLabel({standard: token}) || token;
 };
 
+const NET_ACTION_LABELS = {
+  TN: 'Toss net',
+  SN: 'Swing net',
+  LN: 'Lay net',
+  RN: 'Repel net',
+};
+
+export const plainNetActionLabel = (kind) => NET_ACTION_LABELS[kind] ?? kind ?? 'net';
+
 export const formatOrderPlain = (notation) => {
   if (notation && typeof notation === 'object') {
     if (notation.hidden) {
