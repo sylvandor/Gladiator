@@ -5,7 +5,7 @@ import {
 } from './orders.js';
 import {orderConsumesAllowance, validateOrder} from './legality.js';
 import {maxPhasesThisTurn, turnMoveAllowance} from './endurance.js';
-import {acknowledgeMissusVerdict, assertMomentOfTruthResolved, beginMomentOfTruth, maybeBeginMomentOfTruth, takeNextProneCollision} from './missus.js';
+import {acknowledgeMissusVerdict, assertMomentOfTruthResolved, beginMomentOfTruth, maybeBeginMomentOfTruth, openQueuedMomentOfTruth, takeNextProneCollision} from './missus.js';
 import {
   advancePhase,
   advancePhaseStep,
@@ -278,6 +278,7 @@ export const setReactionTimeLimit = (state, seconds) => {
 
 export const acknowledgeHandoff = (state) => {
   const next = ensurePlottingState(clone(state));
+  assertMomentOfTruthResolved(next);
   if (!isSecretPlayMode(next)) {
     throw new Error('Pass-the-device handoff is only used in hotseat or solo mode.');
   }
@@ -502,6 +503,7 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
 
 export const plotTurnPhaseOrder = (state, gladiatorId, phase, orderInput) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   const phaseNumber = Number(phase);
   if (!Number.isInteger(phaseNumber) || phaseNumber < 1 || phaseNumber > PHASES_PER_TURN) {
     throw new Error(`Phase must be between 1 and ${PHASES_PER_TURN}.`);
@@ -586,6 +588,7 @@ export const clearTurnPhaseOrder = (state, gladiatorId, phase) =>
 
 export const clearTurnPlot = (state, gladiatorId) => {
   const next = ensurePlottingState(initializeMatchProgress(clone(state)));
+  assertMomentOfTruthResolved(next);
   assertHotseatPlotWindow(next, gladiatorId);
   if (isProneReplot(next)) {
     return plotTurnPhaseOrder(next, gladiatorId, next.phase, '');
@@ -784,6 +787,10 @@ export const continueAfterMissus = (state) => {
         loser.appealSitOut = true;
       }
     }
+    next.missus = null;
+    if (openQueuedMomentOfTruth(next, 'plotting')) {
+      return next;
+    }
     return resumeSecretPlottingAfterMissus(next);
   }
   const dispatched = next.missus?.stage === 'dispatched';
@@ -791,6 +798,9 @@ export const continueAfterMissus = (state) => {
   next.missus = next.missus ? {...next.missus, resolved: true} : next.missus;
   if (dispatched) {
     next.missus = null;
+    if (openQueuedMomentOfTruth(next, resume)) {
+      return next;
+    }
     const queued = takeNextProneCollision(next);
     if (queued) {
       beginMomentOfTruth(next, {...queued, resume});
@@ -830,6 +840,9 @@ export const continueAfterMissus = (state) => {
     loser.appealSitOut = true;
   }
   next.missus = null;
+  if (openQueuedMomentOfTruth(next, resume)) {
+    return next;
+  }
   const queued = takeNextProneCollision(next);
   if (queued) {
     beginMomentOfTruth(next, {...queued, resume});
@@ -864,6 +877,7 @@ export const resolveNextPhase = (state) => {
   if (current.status === 'ended') {
     return current;
   }
+  assertMomentOfTruthResolved(current);
   if (isSecretPlayMode(current)) {
     if (current.plotting.replot || !current.plotting.revealed || current.plotting.stage !== PLOTTING_STAGES.RESOLUTION) {
       throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
