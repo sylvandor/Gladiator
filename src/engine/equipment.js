@@ -648,6 +648,9 @@ export const throwHeldItem = (state, payload = {}) => {
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');
   }
+  if (gladiator.appealSitOut) {
+    throw new Error('A fighter sitting out an appeal may not attack (19.24).');
+  }
   const kind = payload.kind;
   if (kind !== 'weapon' && kind !== 'shield') {
     throw new Error('Throw kind must be weapon or shield.');
