@@ -79,11 +79,17 @@ export const initializeMatchProgress = (state) => {
   const consciousPlotter = (next.gladiators ?? []).find((gladiator) => (
     gladiator.alive !== false && gladiator.conscious !== false
   ));
-  const secretPlay = next.playMode === 'hotseat' || next.playMode === 'solo';
+  const secretPlay = next.playMode === 'hotseat' || next.playMode === 'solo' || next.playMode === 'online';
   const emptySecretTurn = secretPlay && !consciousPlotter;
   next.plotting = next.plotting ?? {
-    stage: emptySecretTurn ? 'resolution' : secretPlay ? 'handoff' : 'sandbox',
-    currentGladiatorId: secretPlay ? (consciousPlotter?.id ?? null) : null,
+    stage: emptySecretTurn
+      ? 'resolution'
+      : next.playMode === 'online'
+        ? 'plotting'
+        : (secretPlay ? 'handoff' : 'sandbox'),
+    currentGladiatorId: (next.playMode === 'hotseat' || next.playMode === 'solo')
+      ? (consciousPlotter?.id ?? null)
+      : null,
     locked: {},
     revealed: !secretPlay || emptySecretTurn,
     reactionTimeSeconds: null,
@@ -127,7 +133,7 @@ const normalizePlotInput = (orderInput) => {
 };
 
 const assertHotseatLegacyPlotLocked = (state) => {
-  if (state.playMode === 'hotseat' || state.playMode === 'solo') {
+  if (state.playMode === 'hotseat' || state.playMode === 'solo' || state.playMode === 'online') {
     throw new Error('Secret turn plots are locked; use the secret plotting actions.');
   }
 };
@@ -333,7 +339,7 @@ const recordDeferredSpecials = (state, gladiator, order, preview, start) => {
 };
 
 const assertHotseatPlotsRevealed = (state) => {
-  if ((state.playMode === 'hotseat' || state.playMode === 'solo') && !state.plotting?.revealed) {
+  if ((state.playMode === 'hotseat' || state.playMode === 'solo' || state.playMode === 'online') && !state.plotting?.revealed) {
     throw new Error('All living gladiators must lock in secret plots before resolution (4.2, 6.2).');
   }
 };
@@ -546,7 +552,7 @@ export const resolveCombatHook = (state) => {
 };
 
 const resetHotseatPlotting = (state) => {
-  if (state.playMode !== 'hotseat' && state.playMode !== 'solo') {
+  if (state.playMode !== 'hotseat' && state.playMode !== 'solo' && state.playMode !== 'online') {
     return state;
   }
   const locked = {};
@@ -557,13 +563,17 @@ const resetHotseatPlotting = (state) => {
     if (!living) {
       state.plots[gladiator.id] = emptyTurnPlots();
     }
-    if (living && !currentGladiatorId) {
+    if (living && !currentGladiatorId && state.playMode !== 'online') {
       currentGladiatorId = gladiator.id;
     }
   });
-  const noConsciousPlotter = !currentGladiatorId;
+  const noConsciousPlotter = !state.gladiators.some((gladiator) => (
+    gladiator.alive !== false && gladiator.conscious !== false
+  ));
   state.plotting = {
-    stage: noConsciousPlotter ? 'resolution' : 'handoff',
+    stage: noConsciousPlotter
+      ? 'resolution'
+      : (state.playMode === 'online' ? 'plotting' : 'handoff'),
     currentGladiatorId,
     locked,
     revealed: noConsciousPlotter,

@@ -43,6 +43,21 @@ import {
 } from './plotView.js';
 import {renderSetupView} from './setupView.js';
 import {renderGuidedStepBanner} from './guideView.js';
+import {
+  createOnlineRoomRequest,
+  inviteLinkFor,
+  joinOnlineRoomRequest,
+  loadSeatSession,
+  newActionId,
+  pollOnlineRoomRequest,
+  roomCodeFromLocation,
+  saveSeatSession,
+  shouldApplyOnlinePayload,
+  submitOnlineActionRequest,
+  writeRoomQuery,
+} from './onlineClient.js';
+import {renderOnlineLobby} from './onlineView.js';
+import {setOnlineViewerId} from './plotView.js';
 
 let recoverDraft = false;
 
@@ -82,6 +97,7 @@ const notationFromDraft = (draft) => {
 
 export const startApp = () => {
   const setupRoot = document.getElementById('setup-root');
+  const lobbyRoot = document.getElementById('online-lobby-root');
   const matchRoot = document.getElementById('match-root');
   const logRoot = document.getElementById('log-sheets');
   const canvas = document.getElementById('canvas');
@@ -115,6 +131,10 @@ export const startApp = () => {
   let reactionPlotterId = null;
   let combatDraft = null;
   let combatDraftOwner = null;
+  let online = null;
+  let lobby = null;
+  let pollTimer = null;
+  let pollInFlight = false;
 
   const selectedGladiator = () => game.gladiators[selectedIndex];
 
@@ -125,9 +145,116 @@ export const startApp = () => {
 
   const showView = () => {
     const inMatch = view === 'match';
-    setupRoot.hidden = inMatch;
+    setupRoot.hidden = view !== 'setup';
+    if (lobbyRoot) {
+      lobbyRoot.hidden = view !== 'lobby';
+    }
     matchRoot.hidden = !inMatch;
     newMatchButton.hidden = !inMatch;
+  };
+
+  const stopPolling = () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  };
+
+  const applyOnlinePayload = (payload, {enterMatch = false} = {}) => {
+    if (!shouldApplyOnlinePayload(online, payload)) {
+      return;
+    }
+    if (!payload || payload.unchanged) {
+      if (payload?.waitingForOpponent != null && online) {
+        online.waitingForOpponent = payload.waitingForOpponent;
+        online.version = payload.version ?? online.version;
+        online.status = payload.status ?? online.status;
+      }
+      return;
+    }
+    online = {
+      ...(online ?? {}),
+      code: payload.code,
+      version: payload.version,
+      status: payload.status,
+      waitingForOpponent: payload.waitingForOpponent,
+      inviteUrl: payload.inviteUrl ?? inviteLinkFor(payload.code),
+      seats: payload.seats,
+      seatToken: payload.seatToken ?? online?.seatToken,
+      gladiatorId: payload.seat?.gladiatorId ?? online?.gladiatorId,
+      playerId: payload.seat?.playerId ?? online?.playerId,
+    };
+    if (online.seatToken) {
+      saveSeatSession(online);
+    }
+    setOnlineViewerId(online.gladiatorId);
+    if (payload.state) {
+      game = payload.state;
+    }
+    lobby = {
+      mode: 'host',
+      code: online.code,
+      inviteUrl: online.inviteUrl,
+      seats: online.seats,
+      status: online.status,
+      waitingForOpponent: online.waitingForOpponent,
+    };
+    writeRoomQuery(online.code);
+    if (enterMatch || online.status === 'playing' || online.status === 'ended') {
+      view = 'match';
+      lobby = null;
+    } else if (online.status === 'waiting') {
+      view = 'lobby';
+    }
+  };
+
+  const pollOnline = async () => {
+    if (!online?.code || !online?.seatToken || pollInFlight) {
+      return;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      return;
+    }
+    pollInFlight = true;
+    try {
+      const payload = await pollOnlineRoomRequest(online.code, online.seatToken, online.version);
+      const previousVersion = online.version;
+      applyOnlinePayload(payload);
+      if (!payload.unchanged || payload.version !== previousVersion) {
+        render();
+      } else if (view === 'lobby') {
+        render();
+      }
+    } catch (error) {
+      showHint(error.message);
+    } finally {
+      pollInFlight = false;
+    }
+  };
+
+  const startPolling = () => {
+    stopPolling();
+    pollTimer = setInterval(pollOnline, 1200);
+  };
+
+  const submitOnline = async (action) => {
+    if (!online?.code || !online?.seatToken) {
+      throw new Error('You are not seated in an online room.');
+    }
+    const payload = await submitOnlineActionRequest(online.code, online.seatToken, {
+      expectedVersion: online.version,
+      actionId: newActionId(),
+      action: {
+        ...action,
+        gladiatorId: action.gladiatorId ?? online.gladiatorId,
+      },
+    });
+    applyOnlinePayload(payload, {enterMatch: true});
+    orderDraft = emptyDraftOrder();
+    recoverDraft = false;
+    showHint('');
+    renderMatch();
+    return payload;
   };
 
   const stopAutoPlay = () => {
@@ -263,13 +390,26 @@ export const startApp = () => {
     if (view !== 'match') {
       return;
     }
-    syncSelectedToPlotter();
+    if (game.playMode === 'online' && online?.gladiatorId) {
+      const onlineIndex = game.gladiators.findIndex((entry) => entry.id === online.gladiatorId);
+      if (onlineIndex >= 0) {
+        selectedIndex = onlineIndex;
+      }
+    } else {
+      syncSelectedToPlotter();
+    }
     const visible = viewerState(game);
     const gladiator = selectedGladiator();
     const hotseat = isSecretPlay(game);
-    const plotting = hotseat && game.plotting?.stage === 'plotting';
+    const onlinePlay = game.playMode === 'online';
+    const plotting = hotseat && game.plotting?.stage === 'plotting'
+      && !(onlinePlay && game.plotting?.locked?.[online?.gladiatorId]);
     const resolving = hotseat && game.plotting?.stage === 'resolution';
-    const handoff = hotseat && (game.plotting?.stage === 'handoff' || game.plotting?.stage === 'combatHandoff' || game.combat?.stage === 'handoff');
+    const handoff = hotseat && !onlinePlay && (game.plotting?.stage === 'handoff' || game.plotting?.stage === 'combatHandoff' || game.combat?.stage === 'handoff');
+    const onlineWaiting = onlinePlay && (
+      (game.plotting?.locked?.[online?.gladiatorId] && !game.plotting?.revealed)
+      || (game.combat && !game.combat.revealed && game.combat.locked?.[online?.gladiatorId])
+    );
     const combatAllocating = game.phaseStep === 'combat' && game.combat && game.combat.stage !== 'resolved';
     const combatActorNow = combatAllocating ? combatActor(game) : null;
     if (combatAllocating && combatActorNow && combatDraftOwner !== combatActorNow.id) {
@@ -336,7 +476,7 @@ export const startApp = () => {
     document.getElementById('advance-phase').textContent =
       game.phase === 8 ? 'Advance Phase / Next Turn' : 'Advance Phase';
 
-    arenaControls.hidden = handoff || ((resolving || combatAllocating) && !combatResolving);
+    arenaControls.hidden = handoff || onlineWaiting || ((resolving || combatAllocating) && !combatResolving);
     arenaControls.querySelectorAll('fieldset').forEach((fieldset) => {
       fieldset.hidden = combatResolving;
     });
@@ -357,7 +497,7 @@ export const startApp = () => {
     const extraActions = document.getElementById('match-extra-actions');
     const inCombatResolution = Boolean(game.combat?.revealed);
     if (extraActions) {
-      extraActions.hidden = handoff || game.status === 'ended';
+      extraActions.hidden = handoff || onlineWaiting || game.status === 'ended';
     }
     ['throw-weapon', 'throw-shield', 'throw-direction', 'throw-area', 'throw-at-head'].forEach((id) => {
       const node = document.getElementById(id);
@@ -391,6 +531,9 @@ export const startApp = () => {
     if (view === 'setup') {
       renderSetupView(setupRoot, draft);
       renderGuidedStepBanner(guidedRoot, game, 'setup');
+    } else if (view === 'lobby') {
+      renderOnlineLobby(lobbyRoot, lobby);
+      renderGuidedStepBanner(guidedRoot, game, 'lobby');
     } else {
       renderMatch();
     }
@@ -418,6 +561,9 @@ export const startApp = () => {
   };
 
   const applyAiProgress = () => {
+    if (game.playMode === 'online') {
+      return;
+    }
     try {
       game = advanceAiControllers(game);
     } catch (error) {
@@ -444,6 +590,20 @@ export const startApp = () => {
       phase: selectedPhase,
       previous: game.plots?.[gladiator.id]?.[selectedPhase] ?? null,
     });
+    const recover = recoverDraft || recoverImpliedByNotation(notation);
+    if (game.playMode === 'online') {
+      submitOnline({
+        type: 'plotPhase',
+        gladiatorId: gladiator.id,
+        phase: selectedPhase,
+        notation,
+        recover,
+      }).catch((error) => {
+        plotHistory.pop();
+        showHint(error.message);
+      });
+      return;
+    }
     try {
       applyGame(reduce(game, {
         type: 'PLOT_TURN_PHASE_ORDER',
@@ -451,7 +611,7 @@ export const startApp = () => {
           gladiatorId: gladiator.id,
           phase: selectedPhase,
           notation,
-          recover: recoverDraft || recoverImpliedByNotation(notation),
+          recover,
         },
       }));
     } catch (error) {
@@ -460,7 +620,19 @@ export const startApp = () => {
     }
   };
 
+  const onlineAdvanceStep = () => submitOnline({
+    type: 'advanceStep',
+    collisionChoices: game.collisionChoices ?? {},
+  });
+
   const resolvePhase = () => {
+    if (game.playMode === 'online') {
+      onlineAdvanceStep().catch((error) => {
+        stopAutoPlay();
+        showHint(error.message);
+      });
+      return;
+    }
     try {
       applyGame(reduce(game, {type: 'RESOLVE_NEXT_PHASE'}));
     } catch (error) {
@@ -566,6 +738,20 @@ export const startApp = () => {
         return;
       }
       const options = matchOptionsFromDraft(draft);
+      if (draft.playMode === 'online') {
+        createOnlineRoomRequest(options).then((payload) => {
+          applyOnlinePayload(payload);
+          selectedIndex = 0;
+          selectedPhase = 1;
+          plotHistory = [];
+          orderDraft = emptyDraftOrder();
+          startPolling();
+          render({scrollTop: true});
+        }).catch((error) => {
+          showHint(error.message);
+        });
+        return;
+      }
       game = reduce(game, {
         type: 'SETUP_MATCH',
         payload: {
@@ -618,6 +804,11 @@ export const startApp = () => {
   newMatchButton.addEventListener('click', () => {
     stopAutoPlay();
     stopReactionTimer();
+    stopPolling();
+    online = null;
+    lobby = null;
+    setOnlineViewerId(null);
+    writeRoomQuery(null);
     draft = createSetupDraft({
       playerCount: draft.playerCount,
       seed: draft.seed,
@@ -729,6 +920,14 @@ export const startApp = () => {
       return;
     }
     if (button.id === 'combat-lock' && actor) {
+      if (game.playMode === 'online') {
+        submitOnline({
+          type: 'submitCombatAllocation',
+          gladiatorId: actor.id,
+          allocation: combatDraft,
+        }).catch((error) => showHint(error.message));
+        return;
+      }
       try {
         applyGame(reduce(game, {
           type: 'LOCK_COMBAT_ALLOCATION',
@@ -740,6 +939,10 @@ export const startApp = () => {
       return;
     }
     if (button.id === 'combat-resolve') {
+      if (game.playMode === 'online') {
+        onlineAdvanceStep().catch((error) => showHint(error.message));
+        return;
+      }
       try {
         applyGame(reduce(game, {type: 'RESOLVE_COMBAT_PHASE'}));
       } catch (error) {
@@ -748,6 +951,10 @@ export const startApp = () => {
       return;
     }
     if (button.id === 'combat-continue') {
+      if (game.playMode === 'online') {
+        onlineAdvanceStep().catch((error) => showHint(error.message));
+        return;
+      }
       try {
         applyGame(reduce(game, {
           type: isSecretPlay(game) ? 'RESOLVE_NEXT_PHASE' : 'ADVANCE_PHASE',
@@ -826,6 +1033,15 @@ export const startApp = () => {
         return;
       }
       selectedPhase = last.phase;
+      if (game.playMode === 'online') {
+        submitOnline({
+          type: 'plotPhase',
+          gladiatorId: gladiator.id,
+          phase: last.phase,
+          notation: last.previous,
+        }).catch((error) => showHint(error.message));
+        return;
+      }
       try {
         const restored = restoredPlotAssignment(last.previous);
         game = reduce(game, {
@@ -852,6 +1068,10 @@ export const startApp = () => {
         return;
       }
       plotHistory = [];
+      if (game.playMode === 'online') {
+        submitOnline({type: 'clearPlot', gladiatorId: gladiator.id}).catch((error) => showHint(error.message));
+        return;
+      }
       try {
         applyGame(reduce(game, {
           type: 'CLEAR_TURN_PLOT',
@@ -873,6 +1093,10 @@ export const startApp = () => {
         return;
       }
       plotHistory = [];
+      if (game.playMode === 'online') {
+        submitOnline({type: 'submitPlot', gladiatorId: gladiator.id}).catch((error) => showHint(error.message));
+        return;
+      }
       try {
         applyGame(reduce(game, {
           type: 'LOCK_TURN_PLOT',
@@ -1022,11 +1246,20 @@ export const startApp = () => {
     renderMatch();
   });
 
-  const currentActorId = () => matchActionActorId(game, selectedGladiator()?.id);
+  const currentActorId = () => {
+    if (game.playMode === 'online') {
+      return online?.gladiatorId ?? selectedGladiator()?.id;
+    }
+    return matchActionActorId(game, selectedGladiator()?.id);
+  };
 
   document.getElementById('surrender-match')?.addEventListener('click', () => {
     const gladiatorId = currentActorId();
     if (!gladiatorId) {
+      return;
+    }
+    if (game.playMode === 'online') {
+      submitOnline({type: 'surrender', gladiatorId}).catch((error) => showHint(error.message));
       return;
     }
     try {
@@ -1042,6 +1275,10 @@ export const startApp = () => {
     const area = Number(document.getElementById('throw-area')?.value ?? 2);
     const atHead = Boolean(document.getElementById('throw-at-head')?.checked);
     if (!gladiatorId) {
+      return;
+    }
+    if (game.playMode === 'online') {
+      submitOnline({type: 'throwItem', gladiatorId, kind, direction, area, atHead}).catch((error) => showHint(error.message));
       return;
     }
     try {
@@ -1071,6 +1308,92 @@ export const startApp = () => {
     }
   });
 
+  const openJoinLobby = async (code) => {
+    const saved = loadSeatSession(code);
+    try {
+      if (saved?.seatToken) {
+        const payload = await joinOnlineRoomRequest(code, saved.seatToken);
+        applyOnlinePayload(payload, {enterMatch: payload.status !== 'waiting'});
+        startPolling();
+        render({scrollTop: true});
+        return;
+      }
+      const preview = await pollOnlineRoomRequest(code, null);
+      lobby = {
+        mode: 'join',
+        code: preview.code,
+        seats: preview.seats,
+        status: preview.status,
+      };
+      view = 'lobby';
+      writeRoomQuery(code);
+      render({scrollTop: true});
+    } catch (error) {
+      lobby = {mode: 'join', code, seats: [], error: error.message};
+      view = 'lobby';
+      render({scrollTop: true});
+    }
+  };
+
+  setupRoot.addEventListener('submit', (event) => {
+    const form = event.target.closest('[data-testid="join-code-form"]');
+    if (!form) {
+      return;
+    }
+    event.preventDefault();
+    const input = form.querySelector('[data-action="room-code"]');
+    const code = String(input?.value ?? '').trim().toUpperCase();
+    if (code) {
+      openJoinLobby(code);
+    }
+  });
+
+  lobbyRoot?.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) {
+      return;
+    }
+    if (button.dataset.action === 'copy-invite') {
+      const link = lobby?.inviteUrl ?? inviteLinkFor(online?.code);
+      try {
+        await navigator.clipboard.writeText(link);
+        button.textContent = 'Copied!';
+      } catch {
+        const input = lobbyRoot.querySelector('[data-testid="invite-link"]');
+        input?.select();
+      }
+      return;
+    }
+    if (button.dataset.action === 'cancel-online') {
+      stopPolling();
+      online = null;
+      lobby = null;
+      setOnlineViewerId(null);
+      writeRoomQuery(null);
+      view = 'setup';
+      render({scrollTop: true});
+      return;
+    }
+    if (button.dataset.action === 'join-online' && lobby?.code) {
+      try {
+        const saved = loadSeatSession(lobby.code);
+        const payload = await joinOnlineRoomRequest(lobby.code, saved?.seatToken);
+        applyOnlinePayload(payload, {enterMatch: payload.status !== 'waiting'});
+        startPolling();
+        render({scrollTop: true});
+      } catch (error) {
+        lobby = {...lobby, error: error.message};
+        render();
+      }
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      pollOnline();
+    }
+  });
+
   bindArenaSelection(canvas, () => game, selectGladiator);
   bindDiceUi();
   victoryRoot?.addEventListener('click', (event) => {
@@ -1078,7 +1401,13 @@ export const startApp = () => {
       newMatchButton.click();
     }
   });
-  render();
+
+  const bootRoom = roomCodeFromLocation();
+  if (bootRoom) {
+    openJoinLobby(bootRoom);
+  } else {
+    render();
+  }
 };
 
 const renderVictory = (root, state) => {

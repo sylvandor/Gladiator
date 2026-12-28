@@ -8,10 +8,18 @@ import {
 import {combatActor} from './combatView.js';
 import {currentPlotter, isSecretPlay} from './plotView.js';
 import {lastAiSummary} from '../engine/index.js';
+import {escapeHtml} from './format.js';
 
 const nameOf = (gladiator) => gladiator?.name ?? 'Gladiator';
 
 export const guidedStepModel = (state, view = 'match') => {
+  if (view === 'lobby') {
+    return {
+      step: 'Online Lobby',
+      prompt: 'Copy the invite link and send it to your friend. The match starts when they join on their own device.',
+      primary: '[data-testid="copy-invite"]',
+    };
+  }
   if (view === 'setup' || state.status === 'empty' || !state.gladiators?.length) {
     const start = typeof document !== 'undefined'
       ? document.querySelector('[data-action="start-match"]')
@@ -21,7 +29,7 @@ export const guidedStepModel = (state, view = 'match') => {
       step: 'Setup',
       prompt: ready
         ? 'Shields are verified. Tap Start Match to enter the arena.'
-        : 'Choose Hotseat or Solo vs. AI, roll armor and traits, verify each shield, then tap Start Match.',
+        : 'Choose Hotseat, Solo vs. AI, or Online, roll armor and traits, verify each shield, then start.',
       primary: '[data-action="start-match"]',
     };
   }
@@ -37,8 +45,9 @@ export const guidedStepModel = (state, view = 'match') => {
   }
 
   const hotseat = isSecretPlay(state);
-  const plotHandoff = hotseat && state.plotting?.stage === 'handoff';
-  const combatHandoff = hotseat && (
+  const online = state.playMode === 'online';
+  const plotHandoff = hotseat && !online && state.plotting?.stage === 'handoff';
+  const combatHandoff = hotseat && !online && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
   if (plotHandoff || combatHandoff) {
@@ -55,6 +64,13 @@ export const guidedStepModel = (state, view = 'match') => {
 
   if (hotseat && state.plotting?.stage === 'plotting') {
     const gladiator = currentPlotter(state);
+    if (online && gladiator && state.plotting?.locked?.[gladiator.id]) {
+      return {
+        step: `Plot Turn ${state.turn}`,
+        prompt: 'Waiting for Opponent to lock their move…',
+        primary: null,
+      };
+    }
     if (state.plotting?.replot) {
       return {
         step: `Rewrite Phase ${state.phase}`,
@@ -65,7 +81,9 @@ export const guidedStepModel = (state, view = 'match') => {
     const allowance = remainingTurnPlotAllowance(state, gladiator.id);
     return {
       step: `Plot Turn ${state.turn}`,
-      prompt: `${nameOf(gladiator)}: pick up to ${allowance.allowance} actions across Phases 1–8 (one extra 16.4 phase is allowed), then tap Lock In Plot.`,
+      prompt: online
+        ? `Your turn — plot Turn ${state.turn}. Pick up to ${allowance.allowance} actions across Phases 1–8, then tap Lock In Plot.`
+        : `${nameOf(gladiator)}: pick up to ${allowance.allowance} actions across Phases 1–8 (one extra 16.4 phase is allowed), then tap Lock In Plot.`,
       primary: '#lock-plot',
     };
   }
@@ -86,6 +104,13 @@ export const guidedStepModel = (state, view = 'match') => {
       };
     }
     const actor = combatActor(state);
+    if (online && actor && state.combat.locked?.[actor.id]) {
+      return {
+        step: 'Combat Allocation',
+        prompt: 'Waiting for Opponent to lock their combat factors…',
+        primary: null,
+      };
+    }
     const pool = actor ? availableCombatFactors(state, actor.id) : {available: 0, positional: 0, zeroCfAttackOnly: false};
     const opponent = actor ? opponentOf(state, actor.id) : null;
     const canAttack = actor ? canAttackTarget(actor, opponent) : false;
@@ -131,8 +156,8 @@ export const renderGuidedStepBanner = (root, state, view = 'match') => {
   root.hidden = false;
   root.innerHTML = `
     <section class="guided-step" data-testid="guided-step" aria-live="polite">
-      <span class="guided-step__pill" data-testid="guided-step-pill">${model.step}</span>
-      <p class="guided-step__prompt" data-testid="guided-step-prompt">${model.prompt}</p>
+      <span class="guided-step__pill" data-testid="guided-step-pill">${escapeHtml(model.step)}</span>
+      <p class="guided-step__prompt" data-testid="guided-step-prompt">${escapeHtml(model.prompt)}</p>
     </section>
   `;
   document.querySelectorAll('.is-guided').forEach((node) => node.classList.remove('is-guided'));

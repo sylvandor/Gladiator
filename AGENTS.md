@@ -1,15 +1,15 @@
 # Gladiator
 
-JavaScript clone of the Avalon Hill *Gladiator* board game. The app is a static Vite page. Rules live in a pure engine; the browser UI sits on top. There is no backend or database.
+JavaScript clone of the Avalon Hill *Gladiator* board game. The app is a static Vite page. Rules live in a pure engine; the browser UI sits on top. Local matches keep state in the page. Online rooms use a Netlify function and Netlify Blobs.
 
 Rules baseline: 1981 Avalon Hill rules plus the official errata. The paraphrased technical spec is `docs/rules-spec.md`. Canonical table values live in `src/data/*.json`.
 
 ## Architecture map
 - Entry point: `index.html` loads `js/main.js`, which starts `src/ui/app.js`. Vite builds the page, `css/`, and the ES modules.
-- Engine in `src/engine/`: serializable match state, setup, cube-hex movement, collisions, combat, wounds, endurance, surrender, solo AI, selectors, and the reducer. Keep this layer free of DOM, canvas, and browser APIs.
-- UI in `src/ui/`: match setup, arena canvas wiring, and per-gladiator log sheets. Arena drawing still uses `js/gladiator/grid.js`; on-page dice still use `js/gladiator/die.js`.
+- Engine in `src/engine/`: serializable match state, setup, cube-hex movement, collisions, combat, wounds, endurance, surrender, solo AI, online rooms, selectors, and the reducer. Keep this layer free of DOM, canvas, and browser APIs.
+- UI in `src/ui/`: match setup, arena canvas wiring, per-gladiator log sheets, and the online room client. Arena drawing still uses `js/gladiator/grid.js`; on-page dice still use `js/gladiator/die.js`.
 - Hex positions are cube coordinates (`q`, `r`, `s`) with `q + r + s = 0`. Facing is an integer `0–5`.
-- Persistence and external services: none. State lives in the page.
+- Persistence: local matches keep state in the page. Online rooms persist through `netlify/functions/rooms.mjs` and Netlify Blobs.
 - Keep compatible: cube-coordinate movement and facing `0–5`.
 
 ## Verification commands
@@ -25,7 +25,7 @@ Rules baseline: 1981 Avalon Hill rules plus the official errata. The paraphrased
 - Follow existing conventions unless specifically approved otherwise.
 - Leave generated `css/*.css` / `css/*.css.map` files alone unless the matching Sass or the build requires an update.
 - Do not modify infrastructure, secrets, production data, or external accounts without appropriate explicit authorization.
-- Out of scope unless asked: rewriting the game in another framework, or adding a backend.
+- Out of scope unless asked: rewriting the game in another framework.
 - Agent Foundation: project instructions stay above the managed block. Refresh cloud policy with `programming/scripts/init-project.sh --cloud` and Cursor copies with `programming/scripts/sync-agent-foundation.sh`. `.cursor/environment.json` lists `github.com/sylvandor/agent-foundation` in `repositoryDependencies` so cloud `install`/`start` can sync.
 
 Keep this file factual and brief.

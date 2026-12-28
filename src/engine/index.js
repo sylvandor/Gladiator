@@ -103,6 +103,8 @@ export {
   PLAY_MODES,
   PLOTTING_STAGES,
   isSecretPlayMode,
+  isPassTheDevicePlayMode,
+  isSimultaneousSecretPlayMode,
   isLivingPlotter,
   livingPlotters,
   plottedNotation,
@@ -247,4 +249,18 @@ export {
   advanceAiControllers,
   lastAiSummary,
 } from './ai.js';
+export {
+  ROOM_CODE_PATTERN,
+  OnlineError,
+  normalizeRoomCode,
+  generateRoomCode,
+  generateSeatToken,
+  inviteUrlFor,
+  createOnlineRoom,
+  findSeatByToken,
+  joinOnlineRoom,
+  waitingForOpponent,
+  redactRoomForSeat,
+  applyOnlineAction,
+} from './online.js';
 export {tables} from '../data/index.js';

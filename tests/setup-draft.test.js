@@ -10,6 +10,7 @@ import {
   previewSetupGladiator,
   rollSetupGladiator,
   setSetupPlayerCount,
+  setSetupPlayMode,
   setSetupSeed,
   updateSetupGladiator,
   verifySetupShield,
@@ -120,6 +121,15 @@ describe('setup draft', () => {
     expect(draft.gladiators[2].name).toBe('Flamma');
     expect(draft.gladiators[3].name).toBe('Commodus');
     expect(canStartMatch(draft)).toBe(true);
+  });
+
+  it('switches online invite setup to a 2-player human match', () => {
+    const draft = setSetupPlayMode(createSetupDraft({playerCount: 4, seed: 1981}), 'online');
+    expect(draft.playMode).toBe('online');
+    expect(draft.playerCount).toBe(2);
+    expect(draft.gladiators).toHaveLength(2);
+    expect(draft.gladiators.every((entry) => entry.controller === 'human')).toBe(true);
+    expect(matchOptionsFromDraft(draft).playMode).toBe('online');
   });
 
   it('rejects a setup that assigns more gladiators of one class than printed counters', () => {

@@ -23,7 +23,11 @@ import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {maxPhasesThisTurn} from './endurance.js';
 
-const isSecretPlayMode = (state) => state?.playMode === 'hotseat' || state?.playMode === 'solo';
+const isSecretPlayMode = (state) =>
+  state?.playMode === 'hotseat' || state?.playMode === 'solo' || state?.playMode === 'online';
+
+const isPassTheDevicePlayMode = (state) =>
+  state?.playMode === 'hotseat' || state?.playMode === 'solo';
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -129,18 +133,27 @@ export const combatSnapshot = (state) => {
 
 const beginHotseatCombat = (state) => {
   const combatants = livingCombatants(state);
-  state.combat.stage = isSecretPlayMode(state) ? 'handoff' : 'allocating';
-  state.combat.currentGladiatorId = combatants[0]?.id ?? null;
+  const passDevice = isPassTheDevicePlayMode(state);
+  state.combat.stage = passDevice ? 'handoff' : 'allocating';
+  state.combat.currentGladiatorId = passDevice || state.playMode !== 'online'
+    ? (combatants[0]?.id ?? null)
+    : null;
   state.combat.locked = {};
   combatants.forEach((gladiator) => {
     state.combat.locked[gladiator.id] = false;
     state.combat.allocations[gladiator.id] = emptyAllocation();
   });
-  if (isSecretPlayMode(state)) {
+  if (passDevice) {
     state.plotting = {
       ...(state.plotting ?? {}),
       stage: 'combatHandoff',
       currentGladiatorId: state.combat.currentGladiatorId,
+    };
+  } else if (state.playMode === 'online') {
+    state.plotting = {
+      ...(state.plotting ?? {}),
+      stage: 'combatAllocating',
+      currentGladiatorId: null,
     };
   }
 };
@@ -305,12 +318,17 @@ const assertCombatAllocationWindow = (state, gladiatorId) => {
   if (state.combat.revealed) {
     throw new Error('Combat allocations are already revealed.');
   }
-  if (isSecretPlayMode(state)) {
+  if (isPassTheDevicePlayMode(state)) {
     if (state.combat.stage === 'handoff' || state.plotting?.stage === 'combatHandoff') {
       throw new Error('The current player must acknowledge the pass-the-device handoff first.');
     }
     if (state.combat.currentGladiatorId !== gladiatorId) {
       throw new Error('Only the current combat gladiator may allocate CFs.');
+    }
+  } else if (state.playMode === 'online') {
+    const engaged = livingCombatants(state).some((gladiator) => gladiator.id === gladiatorId);
+    if (!engaged) {
+      throw new Error('Only engaged gladiators may allocate CFs.');
     }
   }
   if (state.combat.locked?.[gladiatorId]) {
@@ -415,13 +433,21 @@ export const lockCombatAllocation = (state, gladiatorId, allocation = null) => {
     return prepareCombatSequence(next);
   }
 
-  if (isSecretPlayMode(next)) {
+  if (isPassTheDevicePlayMode(next)) {
     next.combat.stage = 'handoff';
     next.combat.currentGladiatorId = nextUnlockedCombatant(next, gladiatorId);
     next.plotting = {
       ...(next.plotting ?? {}),
       stage: 'combatHandoff',
       currentGladiatorId: next.combat.currentGladiatorId,
+    };
+  } else if (next.playMode === 'online') {
+    next.combat.stage = 'allocating';
+    next.combat.currentGladiatorId = null;
+    next.plotting = {
+      ...(next.plotting ?? {}),
+      stage: 'combatAllocating',
+      currentGladiatorId: null,
     };
   } else {
     next.combat.currentGladiatorId = nextUnlockedCombatant(next, gladiatorId);

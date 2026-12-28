@@ -13,7 +13,7 @@ export const DEFAULT_PLAYER_COUNT = 2;
 export const DEFAULT_GLADIATOR_NAMES = ['Spartacus', 'Crixus', 'Flamma', 'Commodus'];
 export const DEFAULT_GLADIATOR_TYPES = ['medium', 'medium', 'light', 'heavy'];
 export const BASIC_GAME_TYPES = ['light', 'medium', 'heavy'];
-export const SETUP_PLAY_MODES = ['hotseat', 'solo'];
+export const SETUP_PLAY_MODES = ['hotseat', 'solo', 'online'];
 export const AI_STYLES = ['cautious', 'balanced', 'aggressive'];
 export const CONTROLLERS = ['human', 'ai'];
 export const BODY_AREAS = [
@@ -51,7 +51,7 @@ const emptyGladiatorDraft = (index, playMode = 'hotseat') => ({
 
 const assertPlayMode = (playMode) => {
   if (!SETUP_PLAY_MODES.includes(playMode)) {
-    throw new Error(`Setup play mode must be hotseat or solo, got ${playMode}`);
+    throw new Error(`Setup play mode must be hotseat, solo, or online, got ${playMode}`);
   }
 };
 
@@ -144,8 +144,12 @@ export const createSetupDraft = ({
 
 export const setSetupPlayMode = (draft, playMode) => {
   assertPlayMode(playMode);
-  const next = clone(draft);
+  let next = clone(draft);
   next.playMode = playMode;
+  if (playMode === 'online' && next.playerCount !== 2) {
+    next = setSetupPlayerCount(next, 2);
+    next.playMode = playMode;
+  }
   next.gladiators = next.gladiators.map((entry, index) => ({
     ...entry,
     controller: playMode === 'solo' && index > 0 ? 'ai' : 'human',
@@ -359,7 +363,7 @@ export const matchOptionsFromDraft = (draft) => {
       playerId: `p${index + 1}`,
       name: entry.name?.trim() || DEFAULT_GLADIATOR_NAMES[index],
       type: entry.type,
-      controller: entry.controller === 'ai' ? 'ai' : 'human',
+      controller: draft.playMode === 'online' ? 'human' : (entry.controller === 'ai' ? 'ai' : 'human'),
       aiStyle: AI_STYLES.includes(entry.aiStyle) ? entry.aiStyle : 'balanced',
       overrides: {
         armorRoll: entry.armorRoll,

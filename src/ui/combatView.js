@@ -10,7 +10,7 @@ import {
   swordCombatFront,
   validateAllocation,
 } from '../engine/index.js';
-import {currentPlotter, viewerState} from './plotView.js';
+import {currentPlotter, getOnlineViewerId, viewerState} from './plotView.js';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -24,6 +24,10 @@ const AREA_NAMES = Object.fromEntries(BODY_AREAS.map((area) => [area.id, area.na
 const formatBonus = (value) => (value > 0 ? `+${value}` : `${value ?? 0}`);
 
 export const combatActor = (state) => {
+  if (state.playMode === 'online') {
+    const viewerId = getOnlineViewerId();
+    return state.gladiators.find((gladiator) => gladiator.id === viewerId) ?? currentPlotter(state);
+  }
   if (state.playMode === 'hotseat' || state.playMode === 'solo') {
     return currentPlotter(state);
   }
@@ -99,6 +103,16 @@ export const renderCombatPanel = (root, state, draft) => {
   const actor = combatActor(state);
   if (!actor) {
     root.innerHTML = '';
+    return;
+  }
+  if (state.playMode === 'online' && state.combat.locked?.[actor.id] && !state.combat.revealed) {
+    root.innerHTML = `
+      <section class="combat-panel online-waiting" data-testid="combat-panel" aria-label="Waiting for opponent">
+        <p class="eyebrow">Combat allocation · 8.3</p>
+        <h2>Waiting for Opponent to lock their combat factors…</h2>
+        <p>Your allocation is locked and stays hidden until both sides submit.</p>
+      </section>
+    `;
     return;
   }
   const pool = availableCombatFactors(state, actor.id);
