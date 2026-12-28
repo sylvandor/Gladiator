@@ -715,7 +715,8 @@ const defenseAgainst = (state, combatState, defenderId, area, attackerId = null)
   if (attacker && defender && !isInCombatFront(defender, attacker, 1)
     && !isInCombatFront(defender, attacker, 2)
     && !isInCombatFront(defender, attacker, 3)) {
-    defense = 0;
+    // 20.3 ignores allocated defense from the rear; unmatched 8.462 CF loss stays.
+    defense = Math.min(defense, 0);
   }
   if (defender?.posture === 'prone') {
     defense = Math.floor(defense / 2);

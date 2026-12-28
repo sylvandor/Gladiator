@@ -933,9 +933,12 @@ export const resumeNetEscapeAfterMissus = (state) => {
   return startNetEscapeAllocationTurn(state);
 };
 
+const momentOfTruthOpen = (state) =>
+  Boolean(state.missus) || (state.pending?.momentOfTruthQueue ?? []).length > 0;
+
 const leaveNetEscapeWindow = (state) => {
   state.netEscape = null;
-  if (state.phaseStep !== 'missus') {
+  if (state.phaseStep !== 'missus' || !momentOfTruthOpen(state)) {
     state.phaseStep = 'combat';
   }
   if (state.plotting && state.phaseStep !== 'missus') {
