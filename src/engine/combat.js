@@ -302,6 +302,13 @@ export const resumeExistingCombat = (state) => {
     if (!unlocked) {
       next.combat.revealed = true;
       next.combat.stage = 'revealed';
+      if (next.plotting) {
+        next.plotting = {
+          ...next.plotting,
+          stage: 'resolution',
+          currentGladiatorId: null,
+        };
+      }
       return {state: prepareCombatSequence(next), skipped: false};
     }
     next.combat.stage = isPassTheDevicePlayMode(next) ? 'handoff' : 'allocating';
@@ -315,6 +322,12 @@ export const resumeExistingCombat = (state) => {
         currentGladiatorId: unlocked.id,
       };
     }
+  } else if (next.plotting && (next.plotting.stage === 'combatHandoff' || next.plotting.stage === 'combatAllocating')) {
+    next.plotting = {
+      ...next.plotting,
+      stage: 'resolution',
+      currentGladiatorId: null,
+    };
   }
   return {state: next, skipped: false};
 };
@@ -340,7 +353,7 @@ export const beginCombatPhase = (state) => {
       offBalance: {},
       defense: {},
     };
-    if (next.playMode === 'hotseat') {
+    if (isSecretPlayMode(next)) {
       next.plotting = {
         ...(next.plotting ?? {}),
         stage: 'resolution',
