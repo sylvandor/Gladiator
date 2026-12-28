@@ -488,6 +488,7 @@ const hexHasStumbleObject = (state, hex, ignoreId) => {
   const item = (state.droppedItems ?? []).some((entry) => cubeEquals(entry.position, hex));
   const proneBody = state.gladiators.some((gladiator) =>
     gladiator.id !== ignoreId
+    && isActiveFighter(gladiator)
     && cubeEquals(gladiator.position, hex)
     && gladiator.posture === 'prone',
   );
@@ -885,6 +886,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
   const occupant = state.gladiators.find((gladiator) =>
     gladiator.id !== defender.id
     && gladiator.id !== attacker.id
+    && isActiveFighter(gladiator)
     && cubeEquals(gladiator.position, defender.position),
   );
   if (occupant) {
@@ -905,6 +907,7 @@ const resolvePair = (state, traces, collision, ids, rng, choices) => {
 
   const attackerBlocked = state.gladiators.find((gladiator) =>
     gladiator.id !== attacker.id
+    && isActiveFighter(gladiator)
     && cubeEquals(gladiator.position, attacker.position),
   );
   if (attackerBlocked) {

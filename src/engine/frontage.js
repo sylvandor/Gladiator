@@ -264,8 +264,10 @@ export const applyMultiOpponentPivots = (state) => {
   const pivots = [];
   (state.gladiators ?? []).filter(isCombatCapable).forEach((gladiator) => {
     const adversaries = adjacentAdversaries(state, gladiator);
-    const threatening = adversaries.filter((other) =>
-      isInCombatFront(other, gladiator, attackRangeFor(other)),
+    const threatening = (state.gladiators ?? []).filter((other) =>
+      isLivingCombatant(other)
+      && areEnemies(state, gladiator, other)
+      && isInCombatFront(other, gladiator, attackRangeFor(other)),
     );
     // 20.1: pivot only if this gladiator is in more than one opponent's combat front.
     if (threatening.length < 2) {

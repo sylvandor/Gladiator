@@ -1242,5 +1242,37 @@ describe('fix-pass net and trident regressions', () => {
     expect(holdsWeapon(state.gladiators[0])).toBe(true);
     expect(state.combat.attacks.find((attack) => attack.attackerId === 'g1')?.cancelled).toBeFalsy();
   });
+
+  it('cancels later two-hex attacks after a trident break promotes a spare sword (18.2)', () => {
+    let state = startedMatch();
+    state = placeFacing(state, 'g1', origin, 0, {
+      net: {held: false, dropped: true},
+      spareWeapon: {kind: 'sword', held: true, dropped: false, recoveredThisPhase: false},
+    });
+    state = placeFacing(state, 'g2', twoNorth, 3, {
+      characteristics: {...characteristics, st: 6},
+    });
+    state = beginCombatPhase(state).state;
+    state = lockCombatAllocation(state, 'g1', {
+      attacks: [{area: 2, cf: 4, order: 1}, {area: 3, cf: 3, order: 2}],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = lockCombatAllocation(state, 'g2', {
+      attacks: [],
+      defense: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0},
+    });
+    state = {...state, rngState: 20};
+    const first = resolveNextCombatAttack(state);
+    expect(first.log.some((entry) => entry.type === 'tridentBreakChecked' && entry.broken)).toBe(true);
+    expect(first.gladiators[0].weapon.kind).toBe('sword');
+    expect(canAttackTarget(first.gladiators[0], first.gladiators[1])).toBe(false);
+    const resolved = resolveNextCombatAttack(first);
+    const later = resolved.combat.attacks.find((attack) => attack.attackerId === 'g1' && attack.order === 2);
+    expect(later?.cancelled).toBe(true);
+    expect(resolved.log.some((entry) => (
+      entry.type === 'combatAttackResolved' && entry.attackerId === 'g1' && entry.order === 2
+    ))).toBe(false);
+  });
 });
+
 
