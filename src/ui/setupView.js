@@ -20,6 +20,14 @@ const areaCells = (areas) =>
   `).join('');
 
 const shieldControls = (preview, index) => {
+  if (preview.type === 'retiarius') {
+    return `
+      <fieldset class="shield-fieldset">
+        <legend>Shield (3.13 / 17.1)</legend>
+        <p class="shield-note is-ok">Retiarius starts with no shield. Medium armor table. Move 5.</p>
+      </fieldset>
+    `;
+  }
   const assigned = preview.assignedShield;
   const selected = preview.shieldSize;
   const mismatch = selected && assigned && selected !== assigned;
@@ -67,7 +75,7 @@ const gladiatorCard = (draft, index) => {
         Class
         <select data-action="type" data-index="${index}">
           ${CLASS_OPTIONS.map((option) => `
-            <option value="${option.value}" ${entry.type === option.value ? 'selected' : ''} ${option.disabled ? 'disabled' : ''}>
+            <option value="${option.value}" ${entry.type === option.value ? 'selected' : ''} ${option.value === 'retiarius' && !draft.advancedGame ? 'disabled' : ''}>
               ${option.label}
             </option>
           `).join('')}
@@ -114,9 +122,9 @@ export const renderSetupView = (root, draft) => {
   root.innerHTML = `
     <section class="setup-screen" aria-labelledby="setup-title">
       <div class="setup-hero">
-        <p class="eyebrow">1981 Avalon Hill · Basic Game</p>
+        <p class="eyebrow">1981 Avalon Hill · ${draft.advancedGame ? 'Advanced Game' : 'Basic Game'}</p>
         <h1 id="setup-title">Match Setup</h1>
-        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena. Online invite matches are 2-player.</p>
+        <p>Choose 2–4 gladiators, roll armor and characteristics from the canonical tables, then enter the arena. Online invite matches are 2-player. Advanced Game adds the Retiarius.</p>
       </div>
       <div class="setup-toolbar">
         <fieldset>
@@ -125,6 +133,13 @@ export const renderSetupView = (root, draft) => {
             <button type="button" class="count-btn${(draft.playMode ?? 'hotseat') === 'hotseat' ? ' is-selected' : ''}" data-action="play-mode" data-mode="hotseat" data-testid="setup-hotseat">Hotseat (Pass Device)</button>
             <button type="button" class="count-btn${draft.playMode === 'solo' ? ' is-selected' : ''}" data-action="play-mode" data-mode="solo" data-testid="setup-solo">Solo vs. AI</button>
             <button type="button" class="count-btn${draft.playMode === 'online' ? ' is-selected' : ''}" data-action="play-mode" data-mode="online" data-testid="setup-online">Online (Invite a Friend)</button>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Game</legend>
+          <div class="count-toggle" role="group" aria-label="Game rules">
+            <button type="button" class="count-btn${!draft.advancedGame ? ' is-selected' : ''}" data-action="game-rules" data-advanced="false" data-testid="setup-basic">Basic Game</button>
+            <button type="button" class="count-btn${draft.advancedGame ? ' is-selected' : ''}" data-action="game-rules" data-advanced="true" data-testid="setup-advanced">Advanced · Retiarius</button>
           </div>
         </fieldset>
         <fieldset>

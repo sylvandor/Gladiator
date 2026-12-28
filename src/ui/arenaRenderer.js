@@ -518,9 +518,42 @@ const drawGladiatorToken = (ctx, gladiator, index, selected) => {
 
   if (token.netHeld) {
     ctx.save();
-    ctx.translate(-2 * scale, 8 * scale);
-    ctx.strokeStyle = token.palette.accent;
-    ctx.strokeRect(-3.5 * scale, -2.5 * scale, 7 * scale, 5 * scale);
+    ctx.translate(-7.4 * scale, 6.2 * scale);
+    ctx.strokeStyle = '#5c4328';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 4.4 * scale, 3.2 * scale, 0.3, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = -3; i <= 3; i += 2) {
+      ctx.beginPath();
+      ctx.moveTo(i * scale, -2.6 * scale);
+      ctx.lineTo(i * scale, 2.6 * scale);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-3.6 * scale, i * 0.7 * scale);
+      ctx.lineTo(3.6 * scale, i * 0.7 * scale);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  if (token.ensnared) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(92, 67, 40, 0.9)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0.4 * scale, 11.5 * scale, 13.5 * scale, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = -8; i <= 8; i += 4) {
+      ctx.beginPath();
+      ctx.moveTo(i * scale, -12 * scale);
+      ctx.lineTo(i * scale, 12 * scale);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-10 * scale, i * scale);
+      ctx.lineTo(10 * scale, i * scale);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

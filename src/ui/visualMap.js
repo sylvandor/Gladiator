@@ -113,6 +113,7 @@ export const tokenState = (gladiator = {}, index = 0) => {
     weapon: weaponVisual(fighter.weapon),
     shield: shieldVisual(fighter.shield),
     netHeld: Boolean(fighter.net?.held) && !fighter.net?.dropped,
+    ensnared: Boolean(fighter.ensnared),
     dimmed: posture === 'dead' || posture === 'unconscious',
     crossed: posture === 'dead' || posture === 'unconscious',
   };

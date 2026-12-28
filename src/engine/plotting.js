@@ -679,6 +679,10 @@ export const resolveNextPhase = (state) => {
     }
   }
 
+  if (current.phaseStep === 'netEscape') {
+    return current;
+  }
+
   if (current.phaseStep === 'combat') {
     if (current.combat && current.combat.stage !== 'resolved') {
       return current;
@@ -737,6 +741,14 @@ const SECRET_COMBAT_LOG_TYPES = new Set([
   'aiCombatAllocated',
 ]);
 
+const SECRET_NET_ESCAPE_LOG_TYPES = new Set([
+  'netFreeAllocated',
+  'netFreeLocked',
+  'dragCfAllocated',
+  'dragCfLocked',
+  'aiNetEscapeAllocated',
+]);
+
 const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
   const combatHidden = combatAllocationsHidden(state);
   return (state.log ?? []).map((entry) => {
@@ -756,6 +768,19 @@ const redactSecretLog = (state, gladiatorId, {plotsRevealed}) => {
       return {
         ...entry,
         allocation: null,
+        hidden: true,
+      };
+    }
+    if (
+      state.phaseStep === 'netEscape'
+      && state.netEscape
+      && netEscapeChoiceHidden(state, entry.type)
+      && SECRET_NET_ESCAPE_LOG_TYPES.has(entry.type)
+    ) {
+      return {
+        ...entry,
+        netFree: null,
+        cf: null,
         hidden: true,
       };
     }
@@ -791,7 +816,51 @@ export const getRedactedStateForPlayer = (state, gladiatorId) => {
   }
 
   next.log = redactSecretLog(next, gladiatorId, {plotsRevealed});
-  return redactCombatAllocations(next, gladiatorId);
+  const redactedCombat = redactCombatAllocations(next, gladiatorId);
+  return redactNetEscape(redactedCombat, gladiatorId);
+};
+
+const netEscapeFreeingHidden = (state) =>
+  Boolean(state.netEscape) && !state.netEscape.revealed;
+
+const netEscapeDragHidden = (state) =>
+  Boolean(state.netEscape)
+  && state.netEscape.stage === 'drag'
+  && !state.netEscape.dragRevealed;
+
+const netEscapeChoiceHidden = (state, type) => {
+  if (type === 'dragCfAllocated' || type === 'dragCfLocked' || type === 'aiNetEscapeAllocated') {
+    return netEscapeDragHidden(state) || netEscapeFreeingHidden(state);
+  }
+  return netEscapeFreeingHidden(state);
+};
+
+const redactNetEscape = (state, gladiatorId) => {
+  if (state.phaseStep !== 'netEscape' || !state.netEscape) {
+    return state;
+  }
+  if (netEscapeFreeingHidden(state)) {
+    Object.keys(state.netEscape.allocations ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        state.netEscape.allocations[id] = {
+          hidden: true,
+          locked: Boolean(state.netEscape.locked?.[id]),
+        };
+      }
+    });
+  }
+  if (netEscapeDragHidden(state) || netEscapeFreeingHidden(state)) {
+    Object.keys(state.netEscape.drag ?? {}).forEach((id) => {
+      if (id !== gladiatorId) {
+        state.netEscape.drag[id] = {
+          hidden: true,
+          locked: Boolean(state.netEscape.drag[id]?.locked),
+          targetId: state.netEscape.drag[id]?.targetId ?? null,
+        };
+      }
+    });
+  }
+  return state;
 };
 
 export const turnPlotAllowanceLabel = (state, gladiatorId) => {

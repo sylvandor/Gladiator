@@ -82,10 +82,29 @@ export const formatWeaponStatus = (weapon) => {
     return 'Unarmed';
   }
   const kind = weapon.kind === 'trident' ? 'Trident' : 'Sword';
+  if (weapon.useless) {
+    return `${kind} broken · useless`;
+  }
   if (weapon.dropped || !weapon.held) {
-    return `${kind} dropped`;
+    return weapon.broken || weapon.damaged ? `${kind} broken · dropped` : `${kind} dropped`;
+  }
+  if (weapon.broken || weapon.damaged) {
+    return `${kind} broken · held · range 1`;
   }
   return `${kind} held`;
+};
+
+export const formatNetStatus = (gladiator) => {
+  if (gladiator?.ensnared) {
+    return 'Ensnared';
+  }
+  if (gladiator?.net?.held && !gladiator.net?.dropped) {
+    return gladiator.net?.grabbed ? 'Grabbed net held' : 'Net held';
+  }
+  if (gladiator?.type === 'retiarius' || gladiator?.net?.dropped) {
+    return 'Net dropped';
+  }
+  return 'No net';
 };
 
 export const formatStunStatus = (stun) => {
@@ -167,6 +186,10 @@ export const logSheetModel = (gladiator, index = 0) => {
     enduranceLosses: gladiator.endurance?.losses ?? 0,
     exceededAllowance: Boolean(gladiator.endurance?.exceededAllowance),
     weaponLabel: formatWeaponStatus(heldWeaponItem(gladiator) ?? gladiator.weapon),
+    netLabel: formatNetStatus(gladiator),
+    ensnared: Boolean(gladiator.ensnared),
+    netFree: gladiator.netFree ?? 0,
+    netLoss: gladiator.netLoss ?? 0,
     shieldLabel: formatShieldStatus(heldShieldItem(gladiator) ?? gladiator.shield),
     shieldSize: (heldShieldItem(gladiator) ?? gladiator.shield)?.size ?? null,
     woundCapacity: gladiator.woundCapacity,

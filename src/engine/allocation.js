@@ -60,7 +60,7 @@ const stumblingThisPhase = (state, gladiator) => {
   return executedOrderIsStumble(executed);
 };
 
-const executedOrderIsStumble = (executed) => {
+export const executedOrderIsStumble = (executed) => {
   if (!executed?.notation) {
     return false;
   }
@@ -74,7 +74,9 @@ const executedOrderIsStumble = (executed) => {
 export const availableCombatFactors = (state, gladiatorId) => {
   const gladiator = state.gladiators.find((entry) => entry.id === gladiatorId);
   const stumbleLoss = stumblingThisPhase(state, gladiator) ? 2 : 0;
-  const base = baseCombatFactors(gladiator) - stumbleLoss;
+  const netSpent = gladiator?.netCfSpent ?? 0;
+  const netFree = gladiator?.netFree ?? 0;
+  const base = baseCombatFactors(gladiator) - stumbleLoss - netSpent - netFree;
   const pa = positionalAdvantageForGladiator(state, gladiatorId);
   const positional = pa.eligible ? pa.total : 0;
   const available = Math.max(0, base + positional);
@@ -85,6 +87,8 @@ export const availableCombatFactors = (state, gladiatorId) => {
     available,
     attackOnly,
     stumbleLoss,
+    netSpent,
+    netFree,
     defenseMax: base <= 0 ? 0 : available,
     zeroCfAttackOnly: base <= 0 && available > 0,
     positionalDetail: pa,

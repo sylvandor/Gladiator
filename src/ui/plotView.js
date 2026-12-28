@@ -33,9 +33,10 @@ const combatAllocationActive = (state) =>
   state.plotting?.stage === 'combatHandoff' || state.plotting?.stage === 'combatAllocating';
 
 const currentActorId = (state) => (
-  combatAllocationActive(state)
+  state.netEscape?.currentGladiatorId
+  ?? (combatAllocationActive(state)
     ? (state.combat?.currentGladiatorId ?? state.plotting?.currentGladiatorId)
-    : (state.plotting?.currentGladiatorId ?? state.combat?.currentGladiatorId)
+    : (state.plotting?.currentGladiatorId ?? state.combat?.currentGladiatorId))
 );
 
 const livingHumans = (state) =>
@@ -113,7 +114,11 @@ export const viewerState = (state) => {
   if (state.playMode === 'solo') {
     return hideFutureOpponentOrders(redacted, viewerId);
   }
-  if (state.playMode !== 'online' && state.plotting?.revealed && !combatHidden) {
+  const netEscapeHidden = state.phaseStep === 'netEscape' && Boolean(state.netEscape) && (
+    !state.netEscape.revealed
+    || (state.netEscape.stage === 'drag' && !state.netEscape.dragRevealed)
+  );
+  if (state.playMode !== 'online' && state.plotting?.revealed && !combatHidden && !netEscapeHidden) {
     return state;
   }
   return redacted;
@@ -131,7 +136,10 @@ export const renderPrivacyCurtain = (root, state) => {
   const combatHandoff = isSecretPlay(state) && state.playMode !== 'online' && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
-  const hotseatHandoff = plotHandoff || combatHandoff;
+  const netEscapeHandoff = isSecretPlay(state) && state.playMode !== 'online' && (
+    state.plotting?.stage === 'netEscapeHandoff' || Boolean(state.netEscape?.handoff)
+  );
+  const hotseatHandoff = plotHandoff || combatHandoff || netEscapeHandoff;
   root.hidden = !hotseatHandoff;
   if (!hotseatHandoff) {
     root.innerHTML = '';
@@ -149,6 +157,20 @@ export const renderPrivacyCurtain = (root, state) => {
         <p>Tap Ready to allocate combat factors for Turn ${state.turn} Phase ${state.phase}. Opponent allocations stay hidden until both sides lock in.</p>
         <button type="button" class="primary-btn" id="combat-handoff-ready" data-testid="combat-handoff-ready">
           Ready to allocate combat
+        </button>
+      </div>
+    `;
+    return;
+  }
+  if (netEscapeHandoff) {
+    const drag = state.netEscape?.stage === 'drag';
+    root.innerHTML = `
+      <div class="privacy-curtain__card" data-testid="privacy-curtain">
+        <p class="eyebrow">Pass the device</p>
+        <h2>Pass device to Player ${number} (${escapeHtml(gladiator?.name ?? 'Gladiator')})</h2>
+        <p>Tap Ready to ${drag ? 'choose drag CFs' : 'allocate Net Free CFs'} for Turn ${state.turn} Phase ${state.phase}. Opponent net-escape choices stay hidden until they lock in.</p>
+        <button type="button" class="primary-btn" id="net-escape-handoff-ready" data-testid="net-escape-handoff-ready">
+          Ready for net escape
         </button>
       </div>
     `;
@@ -227,7 +249,8 @@ export const renderResolutionBar = (root, state) => {
   const resolving = isSecretPlay(state)
     && state.status !== 'ended'
     && state.plotting?.stage === 'resolution'
-    && state.phaseStep !== 'combat';
+    && state.phaseStep !== 'combat'
+    && state.phaseStep !== 'netEscape';
   root.hidden = !resolving;
   if (!resolving) {
     root.innerHTML = '';
@@ -460,6 +483,35 @@ const logLine = (entry, state) => {
       return 'Combat resolved.';
     case 'combatSkipped':
       return 'No combat this phase (8.1 / 8.11).';
+    case 'netAttackResolved': {
+      const attacker = state.gladiators.find((gladiator) => gladiator.id === entry.attackerId)?.name ?? entry.attackerId;
+      const target = state.gladiators.find((gladiator) => gladiator.id === entry.targetId)?.name ?? entry.targetId;
+      return `${attacker} ${entry.kind} vs ${target}: dice ${entry.rolls?.join('+')}=${entry.dice}, DRM ${entry.drmTotal}, modified ${entry.modifiedRoll} → ${entry.result} (CRT 0).`;
+    }
+    case 'netAttackMissed':
+      return `${name ?? 'Retiarius'} missed the ${entry.kind} net attack.`;
+    case 'netAttackCancelled':
+      return `${name ?? 'Retiarius'} net attack cancelled (${entry.reason ?? 'illegal'}).`;
+    case 'gladiatorEnsnared':
+      return `${name ?? 'Gladiator'} is ensnared (17.35).`;
+    case 'netEscapeResolved':
+      return `${name ?? 'Gladiator'} escape 3d6 ${entry.dice} − NF ${entry.netFree} = ${entry.total}: ${entry.escaped ? 'escaped' : 'still ensnared'} (17.351).`;
+    case 'netDragResolved':
+      return `${name ?? 'Retiarius'} drag ${entry.total}: ${entry.dragged ? 'opponent prone' : 'failed'} (17.352).`;
+    case 'tridentBreakChecked':
+      return `Trident break check ${entry.total}: ${entry.broken ? 'broken' : 'held'} (18.5).`;
+    case 'tridentFragmentResolved':
+      return `Broken trident die ${entry.die}: ${entry.useless ? 'useless' : 'usable at 1 hex'} (18.6).`;
+    case 'netAbandoned':
+      return `${name ?? 'Retiarius'} abandoned the net (17.36 / 18.7).`;
+    case 'netEscapeHandoffAcknowledged':
+      return `${name ?? 'Player'} is choosing a secret net-escape allocation.`;
+    case 'grabbedNetDropped':
+      return `${name ?? 'Gladiator'} dropped the grabbed net (17.6).`;
+    case 'netStumble':
+      return `${name ?? 'Gladiator'} stumbles from the net attack and must Stumble next movement phase (14.3).`;
+    case 'netStumbleCheck':
+      return `${name ?? 'Gladiator'} stumble check ${entry.total}: ${entry.stumbled ? 'stumble next phase' : 'kept footing'} (14.1).`;
     default:
       return null;
   }

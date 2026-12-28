@@ -30,6 +30,11 @@ const rngFromState = (state) => {
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
 
+const executedNotation = (state, gladiatorId) =>
+  state.executed?.[gladiatorId]?.[state.phase]?.notation
+  ?? state.executed?.[gladiatorId]?.[String(state.phase)]?.notation
+  ?? '';
+
 const cloneHex = (hex) => (hex ? {q: hex.q, r: hex.r, s: hex.s} : null);
 
 export {holdsShield, holdsWeapon};
@@ -189,6 +194,7 @@ const droppedItemProperties = (gladiator, kind) => {
       weaponKind: gladiator.weapon?.kind ?? 'sword',
       damaged: Boolean(gladiator.weapon?.damaged),
       broken: Boolean(gladiator.weapon?.broken),
+      useless: Boolean(gladiator.weapon?.useless),
       ruined: false,
     };
   }
@@ -208,8 +214,9 @@ const recoveredWeapon = (gladiator, item) => ({
   held: true,
   dropped: false,
   recoveredThisPhase: true,
-  damaged: Boolean(item.damaged),
+  damaged: Boolean(item.damaged || item.broken),
   broken: Boolean(item.broken),
+  useless: Boolean(item.useless),
 });
 
 const recoveredShield = (gladiator, item) => ({
@@ -238,7 +245,15 @@ const grantRecoveredItem = (gladiator, item) => {
     }
   }
   if (item.kind === 'net') {
-    gladiator.net = {held: true, dropped: false};
+    const recoveredOwnNet = Boolean(item.ownerId) && item.ownerId === gladiator.id;
+    gladiator.net = {
+      held: true,
+      dropped: false,
+      grabbed: recoveredOwnNet ? false : Boolean(item.grabbed),
+    };
+    if (!recoveredOwnNet && item.ownerId) {
+      gladiator.net.ownerId = item.ownerId;
+    }
   }
 };
 
@@ -297,6 +312,19 @@ export const resolveKicks = (state, rng) => {
     }
     const hex = kick.hex ?? gladiator.position;
     const item = itemInHex(state, hex);
+    if (item?.noKick || item?.grabbed) {
+      const blocked = {
+        type: 'itemKickResolved',
+        gladiatorId: gladiator.id,
+        itemId: item.id,
+        missed: true,
+        reason: 'grabbed nets may not be kicked',
+        rule: '17.6',
+      };
+      state.log.push(blocked);
+      results.push(blocked);
+      return;
+    }
     if (!item) {
       const miss = {
         type: 'itemKickResolved',
@@ -555,7 +583,8 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
   const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
   const rolls = rollDice(3, rng);
   const dice = rolls.reduce((sum, value) => sum + value, 0);
-  const modifiedRoll = dice + diceModifier + negativeCfBonus;
+  const netLossBonus = Math.max(0, Number(target.netLoss) || 0);
+  const modifiedRoll = dice + diceModifier + negativeCfBonus + netLossBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   const event = {
     type: 'thrownWeaponHit',
@@ -569,6 +598,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
     column,
     diceModifier,
     negativeCfBonus,
+    netLossBonus,
     modifiedRoll,
     result,
     positional: pa.total,
@@ -605,8 +635,8 @@ export const throwHeldItem = (state, payload = {}) => {
   if (!gladiator || gladiator.alive === false) {
     throw new Error('Only a living gladiator may throw a weapon or shield.');
   }
-  if (gladiator.ensnared) {
-    throw new Error('An ensnared gladiator cannot throw a weapon or shield (12.5).');
+  if (gladiator.ensnared || gladiator.cannotAttackThisPhase) {
+    throw new Error('An ensnared gladiator may not attack that phase (17.35).');
   }
   if (gladiator.posture === 'prone') {
     throw new Error('A prone gladiator may not attack in any manner (15.3).');

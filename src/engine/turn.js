@@ -32,6 +32,13 @@ import {
 import {cubeEquals} from './hex.js';
 import {allocateDroppedItemId} from './droppedItems.js';
 import {
+  beginNetEscapeWindow,
+  clearPhaseNetFlags,
+  defaultResolveNetEscape,
+  needsNetEscapeWindow,
+  resolvePendingNetAttacks,
+} from './net.js';
+import {
   consumeHeldShield,
   consumeHeldWeapon,
   heldShieldItem,
@@ -41,7 +48,7 @@ import {
 } from './possessions.js';
 
 export const PHASES_PER_TURN = movement.phasesPerTurn;
-export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'combat'];
+export const PHASE_STEPS = ['plot', 'movement', 'stunRecovery', 'netAttacks', 'netEscape', 'combat'];
 
 const clone = (state) => JSON.parse(JSON.stringify(state));
 
@@ -361,6 +368,7 @@ export const executeMovementStep = (state, options = {}) => {
       mustStumble: Boolean(gladiator.mustStumble),
     };
     gladiator.startedPhasePosture = gladiator.posture ?? 'standing';
+    gladiator.collidedThisPhase = false;
     gladiator.allowedToWriteOrdersThisPhase = gladiator.alive !== false
       && gladiator.conscious !== false
       && (
@@ -442,6 +450,9 @@ export const executeMovementStep = (state, options = {}) => {
       recover: Boolean(!skipped && (plotted?.recover || validation.order?.family === 'R')),
       illegal,
       fellProne: Boolean(gladiator.fellDuringStumble),
+      startPosition: starts[gladiator.id]?.position ?? gladiator.position,
+      startFacing: starts[gladiator.id]?.facing ?? gladiator.facing,
+      path: preview?.path ?? [gladiator.position],
       position: gladiator.position,
       facing: gladiator.facing,
       posture: gladiator.posture,
@@ -491,6 +502,9 @@ export const executeMovementStep = (state, options = {}) => {
 
   const collisionChoices = options.collisionChoices ?? next.collisionChoices ?? {};
   const collisionResult = resolveCollisions(next, traces, rng, collisionChoices);
+  const collidedIds = new Set(
+    (collisionResult.collisions ?? []).flatMap((entry) => [entry.attackerId, entry.defenderId]),
+  );
   collisionResult.traces.forEach((trace) => {
     checkVoluntaryBackwardStumble(next, trace, rng);
     const executed = next.executed[trace.gladiatorId][next.phase];
@@ -501,6 +515,9 @@ export const executeMovementStep = (state, options = {}) => {
     executed.position = gladiator.position;
     executed.facing = gladiator.facing;
     executed.posture = gladiator.posture;
+    executed.path = trace.path ?? executed.path;
+    gladiator.collidedThisPhase = collidedIds.has(gladiator.id)
+      || collidedBeforeRecovery.has(gladiator.id);
   });
 
   const recenter = recenterIfNeeded(next);
@@ -535,12 +552,33 @@ export const resolveStunRecoveryHook = (state) => {
 
 export const resolveNetAttacksHook = (state) => {
   const next = clone(state);
-  next.phaseStep = 'combat';
+  const rng = rngFromState(next);
+  resolvePendingNetAttacks(next, rng);
+  next.rngState = rng.getState();
   next.log = [
     ...(next.log ?? []),
     {type: 'netAttacksHook', hook: 'M8', rule: '4.35', pending: next.pending?.netActions ?? []},
   ];
+  if (needsNetEscapeWindow(next)) {
+    return beginNetEscapeWindow(next);
+  }
+  next.phaseStep = 'combat';
   return next;
+};
+
+export const continueAfterNetEscape = (state) => {
+  const next = clone(state);
+  if (next.phaseStep !== 'netEscape') {
+    return next;
+  }
+  const resolved = defaultResolveNetEscape(next);
+  if (resolved.phaseStep === 'netEscape') {
+    return resolved;
+  }
+  if (resolved.phaseStep === 'combat' && !resolved.combat) {
+    return resolveCombatHook(resolved);
+  }
+  return resolved;
 };
 
 export const resolveCombatHook = (state) => {
@@ -624,6 +662,8 @@ const advanceAfterCombat = (state) => {
   next.phaseStep = 'plot';
   next.pending = {recoveries: [], kicks: [], netActions: [], collisions: []};
   next.combat = null;
+  next.netEscape = null;
+  clearPhaseNetFlags(next);
   return next;
 };
 
@@ -638,6 +678,8 @@ export const advancePhaseStep = (state) => {
       return resolveStunRecoveryHook(current);
     case 'netAttacks':
       return resolveNetAttacksHook(current);
+    case 'netEscape':
+      return continueAfterNetEscape(current);
     case 'combat':
       if (!current.combat) {
         return resolveCombatHook(current);
@@ -668,6 +710,13 @@ export const advancePhase = (state, options = {}) => {
   }
   if (next.phaseStep === 'netAttacks') {
     next = resolveNetAttacksHook(next);
+  }
+  if (next.phaseStep === 'netEscape') {
+    if (options.autoNetEscape) {
+      next = continueAfterNetEscape(next);
+    } else {
+      return next;
+    }
   }
   if (next.phaseStep === 'combat') {
     if (next.combat && next.combat.stage !== 'resolved') {

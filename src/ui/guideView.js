@@ -50,7 +50,10 @@ export const guidedStepModel = (state, view = 'match') => {
   const combatHandoff = hotseat && !online && (
     state.plotting?.stage === 'combatHandoff' || state.combat?.stage === 'handoff'
   );
-  if (plotHandoff || combatHandoff) {
+  const netEscapeHandoff = hotseat && !online && (
+    state.plotting?.stage === 'netEscapeHandoff' || Boolean(state.netEscape?.handoff)
+  );
+  if (plotHandoff || combatHandoff || netEscapeHandoff) {
     const gladiator = currentPlotter(state);
     const replot = Boolean(state.plotting?.replot);
     return {
@@ -58,7 +61,9 @@ export const guidedStepModel = (state, view = 'match') => {
       prompt: replot
         ? `Pass the device to ${nameOf(gladiator)}, then tap Ready to rewrite Phase ${state.phase} as KN or RO.`
         : `Pass the device to ${nameOf(gladiator)}, then tap Ready.`,
-      primary: combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
+      primary: netEscapeHandoff
+        ? '#net-escape-handoff-ready'
+        : combatHandoff ? '#combat-handoff-ready' : '#handoff-ready',
     };
   }
 
@@ -88,11 +93,26 @@ export const guidedStepModel = (state, view = 'match') => {
     };
   }
 
+  if (state.phaseStep === 'netEscape' && state.netEscape) {
+    if (state.netEscape.stage === 'drag') {
+      return {
+        step: 'Drag Prone',
+        prompt: 'The escape failed. The Retiarius may spend remaining CFs to drag the ensnared gladiator prone (17.352), then lock.',
+        primary: '#net-escape-lock',
+      };
+    }
+    return {
+      step: 'Escape the Net',
+      prompt: 'Allocate Net Free CFs and lock. 3 dice − NF ≤ 6 escapes; any result above 0 is Net Loss this phase (17.351).',
+      primary: '#net-escape-lock',
+    };
+  }
+
   if (state.phaseStep === 'combat' && state.combat) {
     if (state.combat.stage === 'resolved') {
       return {
         step: `Resolve Phase ${state.phase}/8`,
-        prompt: 'Combat is resolved. You may still throw a held weapon or shield, then tap Continue to next phase.',
+        prompt: 'Combat is resolved. You may still throw a held weapon or shield, abandon a held net for two-handed trident use next combat (18.7), then tap Continue to next phase.',
         primary: '#combat-continue',
       };
     }
@@ -124,7 +144,7 @@ export const guidedStepModel = (state, view = 'match') => {
       step: 'Combat Allocation',
       prompt: canAttack
         ? `${nameOf(actor)}: Engaged! Split your ${pool.available} CFs between Attack target(s) and Defense.${bonus}${pool.zeroCfAttackOnly ? ' Positional CFs at 0 CF are attack-only.' : ''}`
-        : `${nameOf(actor)}: allocate CFs to Defense this phase.${unarmed}`,
+        : `${nameOf(actor)}: allocate CFs to Defense this phase.${unarmed}${actor?.ensnared ? ' Ensnared: you cannot attack (17.35).' : ''}${actor?.weapon?.kind === 'trident' && actor?.net?.held ? ' Holding the net halves trident attack CFs; defense is not halved (18.3 / errata).' : ''}`,
       primary: '#combat-lock',
     };
   }

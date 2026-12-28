@@ -12,6 +12,7 @@ import {
   applyCombatRotations,
   canAttackTarget,
   detectEngagements,
+  holdsNet,
   isCombatCapable,
   isInCombatFront,
   swordCombatFront,
@@ -22,6 +23,7 @@ import {cubeDistance} from './hex.js';
 import {createSeededRng, rollDice} from './rng.js';
 import {lookupCrt} from './tables.js';
 import {maxPhasesThisTurn} from './endurance.js';
+import {tridentAttackCf} from './trident.js';
 
 const isSecretPlayMode = (state) =>
   state?.playMode === 'hotseat' || state?.playMode === 'solo' || state?.playMode === 'online';
@@ -71,11 +73,13 @@ export const resolveCrtAttack = ({
   defenseCf,
   rolls,
   defenderCf = 0,
+  netLoss = 0,
 }) => {
   const dice = rolls.reduce((sum, value) => sum + value, 0);
   const {column, diceModifier, comparison, rule} = crtColumnAndModifier(attackCf, defenseCf);
   const negativeCfBonus = defenderCf < 0 ? Math.abs(defenderCf) : 0;
-  const modifiedRoll = dice + diceModifier + negativeCfBonus;
+  const netLossBonus = Math.max(0, Number(netLoss) || 0);
+  const modifiedRoll = dice + diceModifier + negativeCfBonus + netLossBonus;
   const result = lookupCrt(Math.floor(modifiedRoll), column);
   return {
     rolls,
@@ -86,6 +90,7 @@ export const resolveCrtAttack = ({
     column,
     diceModifier,
     negativeCfBonus,
+    netLossBonus,
     modifiedRoll,
     result,
     rule,
@@ -108,6 +113,7 @@ const attackCfAgainst = (attacker, defender, area, cf) => {
   if (weaponRecoveredThisPhase(attacker)) {
     next = halfInFavorOfDefender(next);
   }
+  next = tridentAttackCf(attacker, next);
   return next;
 };
 
@@ -185,6 +191,9 @@ const applyHelplessProneSurrender = (state) => {
     if (defender.posture !== 'prone' || !unableToWriteMovementOrders(defender)) {
       continue;
     }
+    if (defender.ensnared) {
+      continue;
+    }
     const opponent = living.find((gladiator) =>
       gladiator.id !== defender.id
       && isCombatCapable(gladiator)
@@ -249,10 +258,37 @@ export const beginCombatPhase = (state) => {
         currentGladiatorId: null,
       };
     }
-    next.log = [
-      ...(next.log ?? []),
-      {type: 'combatThrowWindow', rule: '12.5', reason: 'No melee engagement; throws remain available during combat resolution.'},
-    ];
+    const netHeld = (next.gladiators ?? []).some((gladiator) =>
+      gladiator.alive !== false && holdsNet(gladiator),
+    );
+    if (!netHeld) {
+      next.log = [
+        ...(next.log ?? []),
+        {type: 'combatThrowWindow', rule: '12.5', reason: 'No melee engagement; throws remain available during combat resolution.'},
+      ];
+    }
+    if (netHeld) {
+      // 18.7 abandon is at the end of the combat phase, including a skipped combat.
+      next.log = [
+        ...(next.log ?? []),
+        {type: 'combatSkipped', rule: '8.11 / 8.1', reason: 'No engaged adjacent gladiators.'},
+      ];
+      next.combat = {
+        stage: 'resolved',
+        skipped: true,
+        engagements: [],
+        rotations: [],
+        allocations: {},
+        locked: {},
+        revealed: true,
+        currentGladiatorId: null,
+        results: [],
+        cfLosses: [],
+        cancelledAttacks: {},
+        offBalance: {},
+      };
+      return {state: next, skipped: false};
+    }
     return {state: next, skipped: false};
   }
 
@@ -619,6 +655,7 @@ const resolveOneAttack = (state, combatState, attack, rng, {deferMissPenalty = f
     defenseCf,
     rolls,
     defenderCf: defender.cf?.current ?? 0,
+    netLoss: defender.netLoss ?? 0,
   });
 
   const event = {
@@ -756,6 +793,19 @@ export const resolveNextCombatAttack = (state) => {
         area: attack.area,
         subPhase: attack.subPhase,
         rule: attackerUnable ? '9.36 / 15.3' : (holdsWeapon(attacker) ? '8.461' : '12.5 / 12.2'),
+      });
+      return;
+    }
+    const defender = findGladiator(next, attack.defenderId);
+    if (!defender || !canAttackTarget(attacker, defender)) {
+      attack.cancelled = true;
+      attack.resolved = true;
+      next.log.push({
+        type: 'combatAttackCancelled',
+        attackerId: attack.attackerId,
+        area: attack.area,
+        subPhase: attack.subPhase,
+        rule: '18.2',
       });
       return;
     }

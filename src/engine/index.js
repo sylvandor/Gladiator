@@ -39,6 +39,7 @@ export {
   DEFAULT_GLADIATOR_NAMES,
   DEFAULT_GLADIATOR_TYPES,
   BASIC_GAME_TYPES,
+  ADVANCED_GAME_TYPES,
   BODY_AREAS,
   SETUP_PLAY_MODES,
   AI_STYLES as SETUP_AI_STYLES,
@@ -50,6 +51,7 @@ export {
   setSetupSeed,
   setSetupPlayerCount,
   setSetupPlayMode,
+  setSetupAdvancedGame,
   updateSetupGladiator,
   rollSetupGladiator,
   rollAllSetup,
@@ -98,6 +100,8 @@ export {
   advancePhaseStep,
   recenterIfNeeded,
   dropItem,
+  resolveNetAttacksHook,
+  continueAfterNetEscape,
 } from './turn.js';
 export {
   PLAY_MODES,
@@ -139,6 +143,7 @@ export {
   formatArmorPiece,
   formatShieldStatus,
   formatWeaponStatus,
+  formatNetStatus,
   formatStunStatus,
   gladiatorColor,
   logSheetModel,
@@ -164,6 +169,11 @@ export {
   detectEngagements,
   applyCombatRotations,
   canAttackTarget,
+  attackRangeFor,
+  holdsNet,
+  tridentRangeFor,
+  netSwingHexesLeftToRight,
+  layNetHex,
 } from './frontage.js';
 export {
   diagramPositionalAdvantage,
@@ -179,6 +189,7 @@ export {
   emptyAllocation,
   positionalAdvantageForGladiator,
   opponentOf,
+  executedOrderIsStumble,
 } from './allocation.js';
 export {
   beginCombatPhase,
@@ -246,6 +257,7 @@ export {
   commitAiTurnPlot,
   commitAiCombatAllocation,
   commitAiCombatAction,
+  commitAiNetEscape,
   advanceAiControllers,
   lastAiSummary,
 } from './ai.js';
@@ -263,4 +275,26 @@ export {
   redactRoomForSeat,
   applyOnlineAction,
 } from './online.js';
+export {
+  NET_COSTS,
+  canPlotNetAttack,
+  netAttackModifiers,
+  resolvePendingNetAttacks,
+  needsNetEscapeWindow,
+  beginNetEscapeWindow,
+  acknowledgeNetEscapeHandoff,
+  allocateNetFree,
+  lockNetFree,
+  allocateDragCf,
+  lockDragCf,
+  abandonNet,
+  dropGrabbedNet,
+  defaultResolveNetEscape,
+  netActionKind,
+  wroteRepelNet,
+} from './net.js';
+export {
+  tridentAttackCf,
+  resolveTridentBreakCheck,
+} from './trident.js';
 export {tables} from '../data/index.js';

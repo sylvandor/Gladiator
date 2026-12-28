@@ -971,6 +971,12 @@ select {
   min-height: 40px;
 }
 
+[data-testid="net-escape-panel"] .combat-stepper strong {
+  min-width: 2.2rem;
+  text-align: center;
+  font-size: 1.2rem;
+}
+
 .combat-meta,
 .combat-results {
   display: block;

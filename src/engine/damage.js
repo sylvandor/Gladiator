@@ -3,6 +3,7 @@ import {neighborInDirection} from './hex.js';
 import {rollDice, rolld6} from './rng.js';
 import {lookupCriticalHit, lookupWoundStun, netFactor, parseArmorCode} from './tables.js';
 import {allocateDroppedItemId} from './droppedItems.js';
+import {resolveTridentBreakCheck} from './trident.js';
 import {
   consumeHeldShield,
   consumeHeldWeapon,
@@ -10,6 +11,7 @@ import {
   heldWeaponItem,
   holdsShield,
   holdsWeapon,
+  weaponInUse,
 } from './possessions.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
@@ -56,6 +58,12 @@ export const armCfLoss = (gladiator) => {
   const wounds = gladiator?.wounds?.[4] ?? gladiator?.wounds?.['4'] ?? 0;
   const capacity = gladiator?.woundCapacity ?? 0;
   return cfCategoriesEntered(4, 0, wounds, capacity);
+};
+
+export const legCfLoss = (gladiator) => {
+  const wounds = gladiator?.wounds?.[5] ?? gladiator?.wounds?.['5'] ?? 0;
+  const capacity = gladiator?.woundCapacity ?? 0;
+  return cfCategoriesEntered(5, 0, wounds, capacity);
 };
 
 const shieldDisplay = (size) => shieldDamage.displays[size === 'small' ? 'small' : 'large'];
@@ -150,12 +158,16 @@ const dropHeldItem = (state, gladiator, kind, rng, rule) => {
     weaponKind: kind === 'weapon' ? (heldWeapon?.kind ?? 'sword') : undefined,
     damaged: kind === 'weapon' ? Boolean(heldWeapon?.damaged) : undefined,
     broken: kind === 'weapon' ? Boolean(heldWeapon?.broken) : undefined,
+    useless: kind === 'weapon' ? Boolean(heldWeapon?.useless) : undefined,
     shieldSize: kind === 'shield' ? (heldShield?.size ?? null) : undefined,
     shieldIntegrity: kind === 'shield' ? (heldShield?.integrity ?? 0) : undefined,
     shieldChecked: kind === 'shield' ? (heldShield?.checked ?? 0) : undefined,
   });
   if (kind === 'weapon') {
     consumeHeldWeapon(gladiator);
+  }
+  if (kind === 'net') {
+    gladiator.net = {...(gladiator.net ?? {}), held: false, dropped: true};
   }
   if (kind === 'shield') {
     consumeHeldShield(gladiator);
@@ -562,7 +574,12 @@ const resolveStatusResult = (state, context, code) => {
     if (code === 'P' && lacksWeapon) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
-    if (code === 'P*' && (lacksWeapon || lacksShield)) {
+    const heldWeapon = weaponInUse(defender);
+    const parriesWithTrident = Boolean(
+      heldWeapon?.kind === 'trident'
+      && !heldWeapon?.useless,
+    );
+    if (code === 'P*' && (lacksWeapon || (lacksShield && !parriesWithTrident))) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
     return resolveWeaponDropCheck(state, context);
@@ -694,6 +711,10 @@ export const applyCrtDamage = (state, event, rng, combatState, applyCombatCfLoss
     }
   } else if (event.result === 'P' || event.result === 'P*') {
     damage = resolveStatusResult(state, context, event.result);
+    if (event.result === 'P*' && attacker.weapon?.kind === 'trident') {
+      const broken = resolveTridentBreakCheck(state, {attacker, defender, rng});
+      damage = {...(damage ?? {}), tridentBreak: broken};
+    }
   }
   evaluateMatchEnd(state);
   return damage;

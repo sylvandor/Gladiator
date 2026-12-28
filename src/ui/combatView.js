@@ -165,6 +165,13 @@ export const renderCombatPanel = (root, state, draft) => {
         ${weaponRecoveredThisPhase(actor) ? '<li>Recovered weapon attacks are halved this phase (12.63).</li>' : ''}
         ${actor.posture === 'kneeling' ? '<li>Kneeling attacks are halved (13.3).</li>' : ''}
         ${actor.posture === 'prone' ? '<li>Prone: you cannot attack; defense is halved (15.3, 15.4).</li>' : ''}
+        ${actor.ensnared ? '<li>Ensnared: you cannot attack this phase (17.35).</li>' : ''}
+        ${actor.netLoss ? `<li>Net Loss +${actor.netLoss} on attacks against you this phase (17.351).</li>` : ''}
+        ${pool.netSpent ? `<li>Net attack spent ${pool.netSpent} CF (17.2).</li>` : ''}
+        ${pool.netFree ? `<li>Net Free spent ${pool.netFree} CF (17.351).</li>` : ''}
+        ${actor.weapon?.kind === 'trident' && actor.net?.held ? '<li>Trident attacks are halved while holding the net; defense CFs are not halved (18.3, errata 18.3).</li>' : ''}
+        ${actor.weapon?.kind === 'trident' && (actor.weapon?.broken || actor.weapon?.damaged) ? '<li>Broken trident: attack range is 1 hex (18.6).</li>' : ''}
+        ${actor.weapon?.useless ? '<li>The broken trident fragment is useless (18.6).</li>' : ''}
         ${!holdsWeapon(actor) ? '<li>Unarmed: you cannot attack until you recover a weapon (12.2).</li>' : ''}
         ${!holdsShield(actor) ? '<li>No shield: S results are treated as P (8.6).</li>' : ''}
       </ul>

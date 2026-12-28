@@ -1,9 +1,11 @@
 export const weaponIsHeld = (weapon) => Boolean(weapon?.held && !weapon?.dropped);
 
+export const weaponIsUsable = (weapon) => weaponIsHeld(weapon) && !weapon?.useless;
+
 export const shieldIsHeld = (shield) => Boolean(shield?.present && !shield?.dropped);
 
 export const holdsWeapon = (gladiator) =>
-  weaponIsHeld(gladiator?.weapon) || weaponIsHeld(gladiator?.spareWeapon);
+  weaponIsUsable(gladiator?.weapon) || weaponIsUsable(gladiator?.spareWeapon);
 
 export const holdsShield = (gladiator) =>
   shieldIsHeld(gladiator?.shield) || shieldIsHeld(gladiator?.spareShield);
@@ -16,6 +18,16 @@ export const heldWeaponItem = (gladiator) => {
     return gladiator.spareWeapon;
   }
   return null;
+};
+
+export const weaponInUse = (gladiator) => {
+  if (weaponIsUsable(gladiator?.weapon)) {
+    return gladiator.weapon;
+  }
+  if (weaponIsUsable(gladiator?.spareWeapon)) {
+    return gladiator.spareWeapon;
+  }
+  return heldWeaponItem(gladiator);
 };
 
 export const heldShieldItem = (gladiator) => {
@@ -65,7 +77,7 @@ export const consumeHeldShield = (gladiator) => {
 };
 
 export const weaponRecoveredThisPhase = (gladiator) =>
-  Boolean(heldWeaponItem(gladiator)?.recoveredThisPhase);
+  Boolean(weaponInUse(gladiator)?.recoveredThisPhase);
 
 export const clearGladiatorRecoveredWeaponFlags = (gladiator) => {
   if (gladiator?.weapon?.recoveredThisPhase) {

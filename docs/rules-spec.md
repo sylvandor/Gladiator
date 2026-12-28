@@ -83,7 +83,7 @@ Light:
 | 5 | – | – | – | – | – | Small |
 | 6 | A7 | – | C | – | – | Small |
 
-Medium (also used by the Retiarius, who always gets a small shield):
+Medium (also used by the Retiarius, who never receives a starting shield):
 
 | roll | 1 | 2 | 3 | 4 | 5 | Shield |
 |---|---|---|---|---|---|---|
@@ -156,7 +156,7 @@ Each phase, in order:
 - 6.4 Special actions (added to a standard action unless prohibited):
   - **(Q) Quick Move**: increase the standard action's movement by one hex, traveling two hexes in a given direction. Cannot combine with C, KN, or X. **Errata 6.4: add "or used more than once."**
   - **(L) Left Turn** / **(R) Right Turn**: rotate one hexside. May occur before or after the standard move; the player notes the order. If the gladiator rotates before moving, the move uses the new facing.
-  - **(TN) Toss Net**, **(LN#) Lay Net**, **(SN) Swing Net**, **(RN) Repel Net**: Advanced, Retiarius (section 17).
+  - **(TN) Toss Net**, **(LN#) Lay Net**, **(SN) Swing Net**, **(RN) Repel Net**: Advanced, Retiarius (section 17). Lay Net is placed in one of the three adjacent combat-front hexes prior to any movement that phase (6.4).
   - **(K#) Kicking**: kick a dropped shield or weapon away (12.7). Cannot combine with any backward standard action.
 - 6.5 Reaction time: optional ten-second limit for writing phase orders.
 - 6.6 Illegal moves: an illegal order is replaced by both players and revealed again. After acceptance, illegal orders are treated as no movement.
@@ -275,7 +275,7 @@ Each phase, in order:
   - **S** Shield Hit. Check for shield damage. If the defender lacks a shield, treat as a P result.
   - **S\*** Shield Edge Hit. Check for shield damage and add 1 to the shield-damage die roll. Check for shield dropped (12.1). If the defender lacks a shield, treat as a P result.
   - **P** Parried with Weapon. Check for weapon drop (12.2). If the defender lacks a weapon, treat as an H result.
-  - **P\*** Parried with Weapon and Shield. Check for weapon drop (12.2). If the defender lacks either a weapon or a shield, treat as an H result.
+  - **P\*** Parried with Weapon and Shield. Check for weapon drop (12.2). If the defender lacks either a weapon or a shield, treat as an H result. A Retiarius holding a trident parries without a shield (18.1), so P* against that defender stays a weapon-drop check rather than a hit.
   - **H** Body Hit. Check for wounds.
   - **H + #** Increased Severity Body Hit. Check for wounds with a +# DRM.
 
@@ -460,38 +460,38 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 17.41 A net swing may be used only once per two movement phases.
 - 17.42 If no opposing gladiator is in the combat front after movement, the net is still considered swung and missed, and cannot be used during the next movement phase.
 - 17.43 A net swing trips the first target, friend or foe, in its eight-hex attack area from the Retiarius left to right. It is ineffective against a kneeling or prone gladiator.
-- 17.44 A net swing resolves on CRT column 0 with different results. Any H result causes a stumble (14.1). Any P or P* result causes a stumble check (14.1). All other results except M (17.6) have no effect.
+- 17.44 A net swing resolves on CRT column 0 with different results. Any H result causes a stumble (14.3): the target must Stumble in the next movement phase, and the 14.3 fall check is made at the start of that stumble movement phase. Any P or P* result causes a stumble check (14.1). Neither result affects the current combat phase. All other results except M (17.6) have no effect.
 - 17.45 Net swing attack modifiers:
-  - +7 Positional Advantage Modifier (8.2)
+  - +? Positional Advantage Modifier (8.2)
   - −2 Per CF loss to Retiarius arms
   - +2 Per CF loss to target legs
   - −2 Target is adjacent
   - −6 Target is in written PN position
   - +3 Per hex target moved backwards
   - +2 Per hex target sidestepped
-  - −2 Per hexside target changed in the attack hex
+  - +2 Per hexside target changed in the attack hex
   - +1 Per hex moved forwards
   - +1 Target is heavy
   - −1 Target is light
-  - +7 Retiarius net defense minus target net defense
-- 17.5 Net Lay (LN#): costs 2 CFs, and may be used only against a prone/ensnared adjacent hex in the combat front. The target hex must be written (1 = left front, 2 = center, 3 = right front).
+  - Retiarius net defense minus target net defense
+- 17.5 Net Lay (LN#): costs 2 CFs, and may be used only against a prerecorded adjacent hex in the combat front. The net is laid prior to any movement that phase (6.4). The target hex must be written (1 = left front, 2 = center, 3 = right front).
 - 17.51 A net lay may be used in every phase in which the Retiarius has normal movement, unless a recent swing or toss prohibits any net attack that phase.
 - 17.52 If no opposing gladiator is in the specified hex after movement, the net is still considered laid and missed, and the CF is spent.
 - 17.53 A net lay may be made only against a gladiator who moved into the target hex during that phase. The opponent need not end the move there.
-- 17.54 A net lay resolves on CRT column 0 with different results. Any H result causes a stumble (14.3). Any P or P* result causes a stumble check (14.1). All other results except M (17.6) have no effect.
+- 17.54 A net lay resolves on CRT column 0 with different results. Any H result causes a stumble (14.3): the target must Stumble in the next movement phase, and the 14.3 fall check is made at the start of that stumble movement phase. Any P or P* result causes a stumble check (14.1). Neither result affects the current combat phase. All other results except M (17.6) have no effect.
 - 17.55 Net lay attack modifiers:
-  - +3 Positional Advantage Modifier (8.2)
+  - +? Positional Advantage Modifier (8.2)
   - −2 Per CF loss to Retiarius arm
   - +2 Per CF loss to target legs
   - −6 Target is in written PN position
-  - +3 Per hex moved directly backwards
+  - +5 Per hex moved directly backwards
   - +4 Per hex sidestepped backwards
   - +2 Per hex sidestepped forward
   - +1 Per hex moved directly forward
   - +1 Target is heavy
   - −1 Target is light
-  - +7 Retiarius net defense minus target net defense
-- 17.6 The Retiarius automatically retrieves the net after each net attack unless the result is M. In that case the target grabs the net and both players roll a die and add Strength. The higher result controls the net; the Retiarius keeps control on ties. A gladiator who controls a grabbed net may drop it in any adjacent hex. Grabbed nets may not be kicked or thrown, but may cause a stumble like a discarded shield or weapon (12.4).
+  - Retiarius net defense minus target net defense
+- 17.6 The Retiarius automatically retrieves the net after each net attack unless the result is M. In that case the target grabs the net and both players roll a die and add Strength. The higher result controls the net; the Retiarius keeps control on ties. A gladiator who controls a grabbed net may drop it in any adjacent hex. A drop with no adjacent direction is illegal. A grabbed-net holder may not abandon that net under 18.7. Grabbed nets may not be kicked or thrown, including after that voluntary drop, but may cause a stumble like a discarded shield or weapon (12.4). The original owner who later recovers that dropped net holds it as his own net, not as a grabbed net.
   - **17.6 Grabbed Net (M)**: die + ST compared with die + ST.
 - 17.7 Only one net attack is allowed per phase. A Retiarius with 6 remaining CFs may try a toss; with fewer than 6 CFs he may not.
 - 17.8 No net attack is allowed in a movement phase in which the Retiarius was involved in a collision.
@@ -507,7 +507,7 @@ The Advanced Game adds the Retiarius, armed with net and trident, and the Moment
 - 18.5 Any trident attack resulting in P* requires a break check: roll two dice and compare with the opponent's Strength. A result of 12 or more breaks the trident and causes a dropped-weapon result (12.4).
   - **18.5 Trident Parry (P\*)**: 2 dice + ST ≥ 12.
 - 18.6 If the trident breaks, roll another die. A result of 4 or less allows recovery and use at one-hex range only. A result of 5 or 6 makes the weapon useless.
-- 18.7 A Retiarius who loses the net (17.6) or abandons it at the end of combat may use the trident two-handed in any later combat phase in which it is his only weapon and he holds neither net nor shield. Trident attacks are then made at full CF.
+- 18.7 A Retiarius who loses the net (17.6) or abandons it at the end of combat may use the trident two-handed in any later combat phase in which it is his only weapon and he holds neither net nor shield. Voluntary abandon is allowed only at the end of combat, including a skipped combat phase, so two-handed full CF applies in a following combat phase. While a shield is held, trident attacks stay halved. Trident attacks are at full CF only when neither net nor shield is held.
 
 ## 19. The Moment of Truth
 
@@ -610,7 +610,11 @@ The following formerly ambiguous items are settled from the 1981 rulebook, Table
 - 12.72: kick total of 0 or less misses.
 - 17.1: Retiarius rolls armor and characteristics normally and starts with no shield.
 - 17.34 PN modifier = −6.
-- 17.351: 3 dice − NF ≤ 6 escapes.
+- 17.351: 3 dice − NF ≤ 6 escapes. NF is the CFs allotted to the freeing attempt, not the Net Defense rating.
+- 6.4 Lay Net is placed prior to any movement that phase.
+- 17.44 / 17.54: H on swing or lay schedules a stumble; the 14.3 fall check is at the start of the next stumble movement phase.
+- 18.1: a shieldless Retiarius holding a trident treats P* as a parry, not an automatic hit.
+- 18.5: 2 dice + opponent ST ≥ 12 breaks the trident.
 
 ## Display values read from the 1981 log sheet
 

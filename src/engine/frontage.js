@@ -1,12 +1,44 @@
 import {
+  cube,
   cubeDistance,
   cubeEquals,
   facingToward,
   neighborInDirection,
 } from './hex.js';
-import {holdsWeapon} from './possessions.js';
+import {holdsWeapon, weaponInUse} from './possessions.js';
 
 const normalizeFacing = (facing) => ((facing % 6) + 6) % 6;
+
+export const holdsNet = (gladiator) =>
+  Boolean(gladiator?.net?.held && !gladiator.net?.dropped);
+
+export const tridentRangeFor = (gladiator) => {
+  if (!holdsWeapon(gladiator)) {
+    return 1;
+  }
+  const weapon = weaponInUse(gladiator);
+  if (weapon?.kind === 'trident') {
+    if (weapon?.useless) {
+      return 1;
+    }
+    if (weapon?.broken || weapon?.damaged) {
+      return 1;
+    }
+    return 2;
+  }
+  return 1;
+};
+
+export const attackRangeFor = (gladiator) => {
+  if (weaponInUse(gladiator)?.kind === 'trident' || gladiator?.type === 'retiarius') {
+    return tridentRangeFor(gladiator);
+  }
+  return 1;
+};
+
+export const netTossRange = () => 3;
+
+export const netSwingRange = () => 2;
 
 export const isLivingCombatant = (gladiator) =>
   Boolean(gladiator)
@@ -17,6 +49,9 @@ export const isCombatCapable = (gladiator) =>
   isLivingCombatant(gladiator)
   && gladiator.conscious !== false;
 
+const stepHex = (hex, facing) => neighborInDirection(hex, facing, 1);
+
+// 5.2 / 17.3: range 1 = 3 hexes, range 2 = 8, range 3 = 15 (the Retiarius net-toss fan).
 export const combatFrontHexes = (gladiator, range = 1) => {
   if (!gladiator?.position) {
     return [];
@@ -24,11 +59,54 @@ export const combatFrontHexes = (gladiator, range = 1) => {
   const facing = normalizeFacing(gladiator.facing ?? 0);
   const hexes = [];
   for (let distance = 1; distance <= range; distance += 1) {
-    hexes.push(neighborInDirection(gladiator.position, (facing + 5) % 6, distance));
-    hexes.push(neighborInDirection(gladiator.position, facing, distance));
-    hexes.push(neighborInDirection(gladiator.position, (facing + 1) % 6, distance));
+    let current = neighborInDirection(gladiator.position, (facing + 5) % 6, distance);
+    hexes.push(cube(current.q, current.r, current.s));
+    for (let step = 0; step < distance; step += 1) {
+      current = stepHex(current, (facing + 1) % 6);
+      hexes.push(cube(current.q, current.r, current.s));
+    }
+    for (let step = 0; step < distance; step += 1) {
+      current = stepHex(current, (facing + 2) % 6);
+      hexes.push(cube(current.q, current.r, current.s));
+    }
   }
   return hexes;
+};
+
+const rotateCubeRight = ({q, r, s}) => cube(-r, -s, -q);
+
+const relativeToFacingZero = (origin, hex, facing) => {
+  let relative = cube(hex.q - origin.q, hex.r - origin.r, hex.s - origin.s);
+  for (let step = 0; step < normalizeFacing(facing); step += 1) {
+    relative = rotateCubeRight(relative);
+  }
+  return relative;
+};
+
+export const netSwingHexesLeftToRight = (gladiator) => {
+  const hexes = combatFrontHexes(gladiator, 2);
+  if (!gladiator?.position) {
+    return hexes;
+  }
+  return hexes.slice().sort((left, right) => {
+    const leftRel = relativeToFacingZero(gladiator.position, left, gladiator.facing ?? 0);
+    const rightRel = relativeToFacingZero(gladiator.position, right, gladiator.facing ?? 0);
+    if (leftRel.q !== rightRel.q) {
+      return leftRel.q - rightRel.q;
+    }
+    return cubeDistance(gladiator.position, left) - cubeDistance(gladiator.position, right);
+  });
+};
+
+export const layNetHex = (gladiator, layNumber) => {
+  const facing = normalizeFacing(gladiator.facing ?? 0);
+  if (layNumber === 1) {
+    return neighborInDirection(gladiator.position, (facing + 5) % 6, 1);
+  }
+  if (layNumber === 3) {
+    return neighborInDirection(gladiator.position, (facing + 1) % 6, 1);
+  }
+  return neighborInDirection(gladiator.position, facing, 1);
 };
 
 export const swordCombatFront = (gladiator) => combatFrontHexes(gladiator, 1);
@@ -47,8 +125,6 @@ export const isInCombatFront = (observer, target, range = 1) => {
   return combatFrontHexes(observer, range).some((hex) => cubeEquals(hex, target.position));
 };
 
-export const attackRangeFor = (gladiator) => (gladiator?.type === 'retiarius' ? 2 : 1);
-
 export const canAttackTarget = (attacker, defender) => {
   if (!isCombatCapable(attacker) || !isLivingCombatant(defender)) {
     return false;
@@ -56,13 +132,32 @@ export const canAttackTarget = (attacker, defender) => {
   if (attacker.posture === 'prone') {
     return false;
   }
-  if (attacker.ensnared) {
+  if (attacker.ensnared || attacker.cannotAttackThisPhase) {
     return false;
   }
   if (!holdsWeapon(attacker)) {
     return false;
   }
-  return isInCombatFront(attacker, defender, attackRangeFor(attacker));
+  if (!isInCombatFront(attacker, defender, attackRangeFor(attacker))) {
+    return false;
+  }
+  // 18.4: a sword fighter cannot attack a Retiarius who is attacking from two hexes,
+  // unless the defender also has a multi-hex weapon.
+  const distance = cubeDistance(attacker.position, defender.position);
+  if (
+    distance > 1
+    && attackRangeFor(attacker) < distance
+  ) {
+    return false;
+  }
+  if (
+    distance > 1
+    && attackRangeFor(defender) >= distance
+    && attackRangeFor(attacker) < 2
+  ) {
+    return false;
+  }
+  return true;
 };
 
 export const engagementBetween = (left, right) => {
@@ -75,27 +170,30 @@ export const engagementBetween = (left, right) => {
   if (!left.position || !right.position || cubeEquals(left.position, right.position)) {
     return null;
   }
-  if (cubeDistance(left.position, right.position) !== 1) {
+  const distance = cubeDistance(left.position, right.position);
+  const maxRange = Math.max(attackRangeFor(left), attackRangeFor(right), 1);
+  if (distance < 1 || distance > maxRange) {
     return null;
   }
 
-  const leftHasRight = isInCombatFront(left, right, 1);
-  const rightHasLeft = isInCombatFront(right, left, 1);
-  if (!leftHasRight && !rightHasLeft) {
+  const leftSees = isInCombatFront(left, right, distance === 1 ? Math.max(1, attackRangeFor(left)) : attackRangeFor(left));
+  const rightSees = isInCombatFront(right, left, distance === 1 ? Math.max(1, attackRangeFor(right)) : attackRangeFor(right));
+  if (!leftSees && !rightSees) {
     return {
       engaged: false,
       reason: '8.11',
-      leftHasRight,
-      rightHasLeft,
+      leftHasRight: leftSees,
+      rightHasLeft: rightSees,
     };
   }
 
   return {
     engaged: true,
-    leftHasRight,
-    rightHasLeft,
-    bothInFront: leftHasRight && rightHasLeft,
-    rule: leftHasRight && rightHasLeft ? '8.13' : '8.12',
+    leftHasRight: leftSees,
+    rightHasLeft: rightSees,
+    bothInFront: leftSees && rightSees,
+    rule: leftSees && rightSees ? '8.13' : '8.12',
+    range: distance,
   };
 };
 
