@@ -145,6 +145,7 @@ export const startApp = () => {
   let draft = createSetupDraft({playerCount: 2});
   let game = createEmptyState();
   let campaign = null;
+  let campaignError = '';
   let campaignSetup = {
     mode: 'experience',
     playerCount: 2,
@@ -694,7 +695,7 @@ export const startApp = () => {
       renderSetupView(setupRoot, draft);
       renderGuidedStepBanner(guidedRoot, game, 'setup');
     } else if (view === 'campaign') {
-      renderCampaignView(campaignRoot, campaign, campaignSetup);
+      renderCampaignView(campaignRoot, campaign, campaignSetup, campaignError);
       renderGuidedStepBanner(guidedRoot, game, 'campaign', campaign);
     } else if (view === 'lobby') {
       renderOnlineLobby(lobbyRoot, lobby);
@@ -1846,6 +1847,7 @@ export const startApp = () => {
     const leave = event.target.closest('[data-action="leave-campaign"]');
     if (leave) {
       campaign = null;
+      campaignError = '';
       view = 'setup';
       render({scrollTop: true});
       return;
@@ -1915,9 +1917,9 @@ export const startApp = () => {
         launchCampaignMatch();
         return;
       }
-      showHint('');
+      campaignError = '';
     } catch (error) {
-      showHint(error.message);
+      campaignError = error.message;
     }
     render();
   });
