@@ -12,6 +12,7 @@ import {
   heldWeaponItem,
   holdsShield,
   holdsWeapon,
+  weaponInUse,
 } from './possessions.js';
 
 const findGladiator = (state, id) => state.gladiators.find((gladiator) => gladiator.id === id);
@@ -574,7 +575,7 @@ const resolveStatusResult = (state, context, code) => {
     if (code === 'P' && lacksWeapon) {
       return resolveWoundCheck(state, {...context, hitBonus: 0});
     }
-    const heldWeapon = heldWeaponItem(defender);
+    const heldWeapon = weaponInUse(defender);
     const parriesWithTrident = Boolean(
       heldWeapon?.kind === 'trident'
       && !heldWeapon?.useless,
