@@ -35,7 +35,11 @@ const pathPreviewFor = (state, selectedIndex, orderDraft) => {
   }
   try {
     return previewOrderGeometry(gladiator, notation).path ?? [];
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'ORDER_PREVIEW_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return [];
   }
 };

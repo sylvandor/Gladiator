@@ -252,7 +252,11 @@ const scoreNotation = (state, gladiator, notation, profile, budget, rng) => {
   let order;
   try {
     order = parseOrder(notation);
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'AI_ORDER_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return -Infinity;
   }
 

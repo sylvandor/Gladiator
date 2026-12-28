@@ -575,7 +575,11 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
   let stumbling = false;
   try {
     stumbling = parseOrder(executed?.notation ?? '').family === 'S';
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'THROWN_WEAPON_ORDER_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     stumbling = executed?.notation === 'S';
   }
   const engagement = (state.combat?.engagements ?? []).find((entry) =>
@@ -613,6 +617,7 @@ const applyThrownWeapon = (state, thrower, target, rng, area, thrownWeapon) => {
     modifiedRoll,
     result,
     positional: pa.total,
+    attackerRotated: Boolean(engagement?.rotated?.[thrower.id] ?? state.combat?.rotated?.[thrower.id]),
     rule: '12.52 / 12.53',
   };
   state.log.push(event);

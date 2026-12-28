@@ -274,6 +274,19 @@ export {
 export {opponentsOf} from './allocation.js';
 export {applyMultiOpponentPivots, chooseMultiOpponentFacing} from './frontage.js';
 export {serializeGameState, deserializeGameState, STATE_VERSION} from './serialize.js';
+export {
+  SAVE_SCHEMA_VERSION,
+  SAVE_SLOT_IDS,
+  createMemoryStorage,
+  createSaveStore,
+  serializeSaveEnvelope,
+  deserializeSaveEnvelope,
+} from './persistence.js';
+export {
+  COMBAT_LOG_FILTERS,
+  formatCombatLogEntry,
+  combatLogEntries,
+} from './combatLog.js';
 export {reduce, createEmptyState} from './reducer.js';
 export {
   AI_STYLES,

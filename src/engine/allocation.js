@@ -102,7 +102,11 @@ export const executedOrderIsStumble = (executed) => {
   }
   try {
     return parseOrder(executed.notation).family === 'S';
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'EXECUTED_ORDER_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return executed.notation === 'S';
   }
 };

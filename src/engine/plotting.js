@@ -20,7 +20,11 @@ const isProneReplotOrder = (notation) => {
   try {
     const order = parseOrder(notation);
     return order.family === 'KN' || order.family === 'RO';
-  } catch {
+  } catch (error) {
+    console.error({
+      code: 'PRONE_REPLOT_ORDER_PARSE_FAILED',
+      errorClass: error?.name ?? 'Error',
+    });
     return false;
   }
 };
@@ -481,7 +485,11 @@ export const remainingTurnPlotAllowance = (state, gladiatorId) => {
       if (orderConsumesAllowance(order, gladiator)) {
         used += 1;
       }
-    } catch {
+    } catch (error) {
+      console.error({
+        code: 'PLOT_ALLOWANCE_PARSE_FAILED',
+        errorClass: error?.name ?? 'Error',
+      });
       // Illegal drafts still occupy the strip; allowance is enforced at lock-in.
     }
   }

@@ -2,6 +2,9 @@ const STORAGE_PREFIX = 'gladiator.online.';
 
 export const storageKeyForRoom = (code) => `${STORAGE_PREFIX}${String(code ?? '').toUpperCase()}`;
 
+export const onlineResponseIsCurrent = (startedEpoch, currentEpoch) =>
+  startedEpoch === currentEpoch;
+
 export const shouldApplyOnlinePayload = (session, payload) => {
   if (!payload) {
     return false;
